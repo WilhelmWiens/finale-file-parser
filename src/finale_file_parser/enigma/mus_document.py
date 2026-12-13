@@ -392,6 +392,12 @@ that staff's `staffSpec.defaultClef` already names. The remaining three words ar
 throughout; where a second layer's frame would live is **unknown** -- the sample has
 only one layer. See `docs/formats/mus-3x-container.md`."""
 
+_DEAD_HOLDS = """Frame holds with no measure spec, dropped by `_rows_details`.
+
+Seen in 3 of 3 examined files that failed with "gfhold places entries in measure N, which has
+no measSpec key" (Finale 2001-2006): 4 to 10 holds on staff 32767 or after the last measure
+of the piece, which has 13-17 measure specs."""
+
 _LAST_BASE_4_YEAR = 2003
 """Banner years up to this put the frame reference at +4; later ones at +6."""
 
@@ -683,8 +689,15 @@ def _rows_details(
     clef_at = _GF_3X_CLEF if legacy_3x else 0
     layers = 1 if legacy_3x else _FRAME_LAYERS
     out: list[Record] = []
+    measures = {cmper for (tag, cmper) in rows.others if tag == "MS"}
     for (tag, cmper1, cmper2), record in rows.details.items():
         if tag != "GF":
+            continue
+        if measures and cmper2 not in measures:
+            # A hold past the last measure of the piece -- or on staff 32767, which no
+            # staff spec names. "There is exactly one MS record for every measure"
+            # (etfspec.pdf), so a hold with no measure is dead data, the same kind of
+            # leftover the entry pool keeps. See `_DEAD_HOLDS`.
             continue
         fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
             "clefID": str(_u16(record.payload, clef_at, rows.byte_order))
