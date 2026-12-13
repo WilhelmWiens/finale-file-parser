@@ -102,10 +102,11 @@ def _append_part_list(root: ET.Element, score: Score) -> None:
             _append_group(part_list, score.groups[group_index], number, "start")
         score_part = ET.SubElement(part_list, "score-part", id=part.id)
         name = part.name or part.id
-        # A positional placeholder ("Staff 3") is an identifier, not a name worth printing.
+        # A positional placeholder ("Staff 3") is an identifier, not a name worth printing. An
+        # empty <part-name/> is what hides the label in MuseScore (checked by rendering):
+        # `print-object="no"` and <part-name-display> are both ignored there.
         placeholder = re.fullmatch(r"Staff \d+", name) is not None
-        attributes = {"print-object": "no"} if placeholder else {}
-        ET.SubElement(score_part, "part-name", attributes).text = name
+        ET.SubElement(score_part, "part-name").text = "" if placeholder else name
         # Innermost first, so groups close in the reverse of the order they
         # opened even where several end on the same part.
         for group_index in reversed(stopping.get(index, ())):

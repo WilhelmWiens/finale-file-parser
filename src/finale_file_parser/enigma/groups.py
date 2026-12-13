@@ -27,6 +27,10 @@ Bracket shapes are an enum this project has partial evidence for:
   are facts about the grammar of a score rather than about what this repertoire
   contains: a brace cannot span five staves or wrap another group, and a bracket
   can.
+* **2 is the ordinary bracket** -- Finale's own numbering lists "bracket with curved hooks" after
+  the thick line, before the piano brace. In the row-based eras (7,397 files) it spans one to four
+  staves and is the usual orchestral bracket of Finale 97 and 3.x, where 3 only ever spans two. The
+  2011 corpus this module was built on never used it, so it was not mapped there.
 * **8 is left unmapped.** All 20 sit nested inside another group and none is
   named, which says it is a sub-group marker but not what it is drawn as —
   MusicXML's `square` and `brace` are both consistent with that. The group is
@@ -54,7 +58,7 @@ _SCORE_LIST = "0"
 """`staffGroup.cmper1` and `instUsed.cmper` both name an instrument list; 0 is
 the score's own. Every corpus group uses it."""
 
-BRACKET_SYMBOLS = {3: "brace", 6: "bracket"}
+BRACKET_SYMBOLS = {2: "bracket", 3: "brace", 6: "bracket"}
 """Finale bracket id -> MusicXML `<group-symbol>`.
 
 Deliberately partial; see the module docstring for what each rests on and why 8

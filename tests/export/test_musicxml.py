@@ -750,3 +750,16 @@ def test_a_verse_number_is_moved_before_its_note() -> None:
     root = ET.fromstring(to_musicxml(_score(_sung(number), _sung(word), _sung(later))))
     shifts = [lyric.get("relative-x") for lyric in root.iter("lyric")]
     assert shifts == ["-20", None, None]
+
+
+def test_a_placeholder_part_name_is_empty_so_no_label_is_printed() -> None:
+    """MuseScore ignores `print-object="no"` on a part name; an empty name hides the label."""
+    measure = Measure(number=1, voices=(Voice(number=1, events=(_sung(),)),))
+    score = Score(
+        parts=(
+            Part(id="P1", name="Staff 1", measures=(measure,)),
+            Part(id="P2", name="Flute", measures=(measure,)),
+        )
+    )
+    root = ET.fromstring(to_musicxml(score))
+    assert [p.text for p in root.iter("part-name")] == [None, "Flute"]

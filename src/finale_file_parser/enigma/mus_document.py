@@ -792,6 +792,20 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
             staff_fields = _row_staff_transposition(record.payload, rows.byte_order)
             staff_fields.update(_staff_names(record.payload, rows.byte_order))
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
+        elif tag == "IU" and len(record.payload) >= _ROWS_INST_SLOT:
+            # ETF: one `IU` incidence per slot of an instrument list, its first word the staff
+            # (`^IU(0) 1 0 0 0 -80`). `staff_order` reads the list's order from these.
+            for inci in range(len(record.payload) // _ROWS_INST_SLOT):
+                staff = _u16(record.payload, inci * _ROWS_INST_SLOT, rows.byte_order)
+                if staff:
+                    out.append(
+                        Record(
+                            tag="instUsed",
+                            attrs={**attrs, "inci": str(inci)},
+                            text="",
+                            fields={"inst": str(staff)},
+                        )
+                    )
         elif tag == "IX" and len(record.payload) >= _ROWS_ARTIC_DEF_MIN:
             # ETF: an `IX` other is an articulation definition; its first word is the main
             # character (46 staccato, 62 accent, ...), at +0 in every one of 12 versions sampled.
@@ -867,10 +881,58 @@ def _rows_details(
         )
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
+    out.extend(_rows_groups(rows))
     return out
 
 
+def _rows_groups(rows: MusRows) -> list[Record]:
+    """`NG` details as `staffGroup` records: the braces and brackets down the left edge.
+
+    ETF: `^NG(0,1) 1 2 0 -48 0 / 3 -24 0 0 0 / 1088 ...` over three incidences -- start and end
+    staff, name, then the bracket type -- the order `_staff_group` already reads in the 2011
+    layout. Little-endian files only: the barline flag is a byte inside a word, and which byte
+    holds it in a big-endian file has not been checked.
+    """
+    if rows.byte_order != "little":
+        return []
+    out: list[Record] = []
+    seen: set[tuple[str, str, str]] = set()
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag != "NG" or len(record.payload) < _GROUP_BARLINE_BYTE + 1:
+            continue
+        fields = _staff_group(record.payload)
+        bracket = fields["bracket"]
+        symbol = bracket.fields.get("id", "0") if isinstance(bracket, Record) else "0"
+        if symbol not in _GROUP_SYMBOL_IDS or fields["startInst"] == fields["endInst"]:
+            continue
+        identity = (str(fields["startInst"]), str(fields["endInst"]), str(symbol))
+        if identity in seen:
+            continue
+        seen.add(identity)
+        out.append(
+            Record(
+                tag="staffGroup",
+                attrs={"cmper1": str(cmper1), "cmper2": str(cmper2)},
+                text="",
+                fields=fields,
+            )
+        )
+    return out
+
+
+_GROUP_SYMBOL_IDS = {"2", "3", "6"}
+"""The bracket ids with a known drawing (`groups.BRACKET_SYMBOLS`: 2 and 6 bracket, 3 brace).
+
+The row eras keep **stale groups** from earlier edits: a sample file holds 10 `NG` records for 6
+printed staves -- the same span three times, single-staff groups, and unnamed groups with no
+symbol. A group with no symbol only joins barlines, which could not be checked against a Finale
+export (it exports a bracket and a barline group the file has more of), so only groups that
+draw something, over more than one staff and once per span, are kept."""
+
+
 _ROWS_ARTIC_DEF_MIN = 12
+_ROWS_INST_SLOT = 12
+"""One `IU` incidence is one slot of an instrument list (the 2011 reader's slots are 24 bytes)."""
 _ROWS_ARTIC_INCIDENCE = 10
 
 
