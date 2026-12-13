@@ -184,6 +184,7 @@ def build_score(document: EnigmaDocument) -> Score:
                     directions=directions,
                     barlines=barlines,
                     expressions=expressions,
+                    transposition=transpositions.get(staff, _NO_TRANSPOSITION),
                 )
                 for index, number in enumerate(numbers)
             ),
@@ -362,6 +363,27 @@ def _apply_beams(cell: _Cell) -> None:
         ]
 
 
+_MAX_FIFTHS = 7
+_FIFTHS_PER_CYCLE = 12
+
+
+def _written_fifths(concert: int, transposition: StaffTransposition) -> int:
+    """The key signature a transposing staff prints: the concert key moved `adjust` fifths.
+
+    The shift `spell_note` already applies to the note letters, so signature and accidentals
+    agree -- before, notes were spelled in the written key under a concert-key signature. Past
+    seven accidentals the staff reads the enharmonic key, twelve fifths away. Checked against
+    a Finale-made MusicXML (`Hast du schon empfangen`): concert -3 with alterations
+    2, 2, 3, 2, 2, 0 gives -1, -1, 0, -1, -1, -3, the six keys that file carries.
+    """
+    fifths = concert + transposition.adjust
+    if fifths > _MAX_FIFTHS:
+        return fifths - _FIFTHS_PER_CYCLE
+    if fifths < -_MAX_FIFTHS:
+        return fifths + _FIFTHS_PER_CYCLE
+    return fifths
+
+
 def _transpositions(document: EnigmaDocument) -> dict[int, StaffTransposition]:
     out: dict[int, StaffTransposition] = {}
     for record in document.others.of_tag("staffSpec"):
@@ -475,6 +497,7 @@ def _measure(
     directions: dict[int, tuple[str, ...]] | None = None,
     barlines: dict[int, str] | None = None,
     expressions: dict[tuple[int, int], tuple[Expression, ...]] | None = None,
+    transposition: StaffTransposition = _NO_TRANSPOSITION,
 ) -> Measure:
     cell = cells.get((staff, number))
 
@@ -504,7 +527,8 @@ def _measure(
         ),
         # Emit an attribute only where it changes: that is what MusicXML expects,
         # and it keeps the output readable.
-        key_fifths=key.fifths if key_changed else None,
+        # A transposing staff prints its written key, not the concert key.
+        key_fifths=_written_fifths(key.fifths, transposition) if key_changed else None,
         is_minor=key.mode is Mode.MINOR,
         time=(
             TimeSignature(beats=signature.numerator, beat_type=signature.denominator)

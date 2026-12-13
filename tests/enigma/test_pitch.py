@@ -335,3 +335,17 @@ def test_a_whole_octave_transposition_is_corrected_like_any_other() -> None:
     bass = StaffTransposition(interval=7, adjust=0)
     bare = spell_pitch(note, transpose_key(concert, bass.interval, bass.adjust))
     assert spell_note(note, concert, bass).written.octave == bare.octave + 1
+
+
+def test_a_transposing_staff_prints_its_written_key() -> None:
+    from finale_file_parser.enigma.pitch import StaffTransposition
+    from finale_file_parser.enigma.to_ir import _written_fifths
+
+    def key(concert: int, adjust: int) -> int:
+        return _written_fifths(concert, StaffTransposition(interval=0, adjust=adjust))
+
+    # Concert -3 with alterations 2, 2, 3, 2, 2, 0: the six keys of a Finale-made export.
+    assert [key(-3, a) for a in (2, 2, 3, 2, 2, 0)] == [-1, -1, 0, -1, -1, -3]
+    # Past seven accidentals the staff reads the enharmonic key twelve fifths away.
+    assert key(6, 3) == -3
+    assert key(-6, -3) == 3
