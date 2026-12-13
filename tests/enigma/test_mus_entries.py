@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from finale_file_parser.enigma import blast
+from finale_file_parser.enigma import blast, mus_entries
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.mus_entries import (
     harm_lev_octave_shift,
@@ -338,3 +338,25 @@ def test_a_labelled_pool_that_is_not_entry_slots_raises(tmp_path: Path) -> None:
     path.write_bytes(_dcl_file(b"\x01\x02\x03", "big"))
     with pytest.raises(CorruptScoreError, match="does not tile as entry slots"):
         read_mus_entries(path)
+
+
+def test_a_deleted_entry_slot_is_skipped_not_fatal() -> None:
+    """A `.mus` is written in place: a deleted entry keeps its number and loses the rest."""
+    live = _entry_slot(1, dura=1024, flag=SETBIT | NOTEBIT, notes=[(48, SETBIT)])
+    free = (7).to_bytes(4, "little") + bytes(SLOT - 4)
+    other = _entry_slot(9, dura=512, flag=SETBIT | NOTEBIT, notes=[(80, SETBIT)])
+    pool = live + free + other
+    assert mus_entries._looks_like_entry_pool(pool)
+    records = mus_entries._read_pool(pool, "little")
+    assert [r.attrs["entnum"] for r in records] == ["1", "9"]
+
+
+def test_a_pool_of_nothing_but_free_slots_is_not_an_entry_pool() -> None:
+    """Sniffing must not accept a zeroed stream as the entry pool."""
+    assert not mus_entries._looks_like_entry_pool(bytes(SLOT * 3))
+
+
+def test_a_slot_without_setbit_and_with_content_still_fails() -> None:
+    live = _entry_slot(1, dura=1024, flag=SETBIT | NOTEBIT, notes=[(48, SETBIT)])
+    broken = _entry_slot(2, dura=1024, flag=NOTEBIT, notes=[(48, SETBIT)])
+    assert not mus_entries._looks_like_entry_pool(live + broken)

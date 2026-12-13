@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import replace
 
 from finale_file_parser.enigma.document import (
     DetailsPool,
@@ -89,6 +90,7 @@ from finale_file_parser.enigma.mus_others import (
 )
 from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, read_mus_streams
 from finale_file_parser.enigma.mus_rows import MusRows, read_mus_rows
+from finale_file_parser.enigma.music import duration_from_edu
 from finale_file_parser.enigma.text_fonts import is_symbol_font_text, remap_cyrillic_fonts
 from finale_file_parser.version import mus as mus_header
 
@@ -451,8 +453,12 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         # which is not valid MusicXML and is worse than saying so.
         raise CorruptScoreError(f"{path} has no frame holds; the document carries no music")
     entries = read_mus_entry_records(path)
+    original = {int(record.attrs["entnum"]): record for record in entries}
+    dead = _unrenderable_hidden(entries)
+    if dead:
+        entries = _without_entries(entries, dead)
     live = {int(record.attrs["entnum"]) for record in entries}
-    frames, dropped = _rows_frames(rows, live)
+    frames, dropped = _rows_frames(rows, live, original, dead)
     gfholds = _rows_details(rows, dropped, legacy_3x=legacy, frame_base=_frame_base(path, rows))
     kept = _live_entries(entries, frames, gfholds)
     if entries and not kept:
@@ -533,8 +539,70 @@ def _rows_frame_base(rows: MusRows) -> int:
     return _FRAME_BASE_2001 if specs and specs[0].incidences == 3 else _FRAME_BASE_2005
 
 
+def _unrenderable_hidden(entries: tuple[Record, ...]) -> set[int]:
+    """Hidden entries whose `dura` is no note value: spacers, not music.
+
+    Finale lets a hidden ("ignored") entry carry any duration -- 1, 2, 24, 85, 122, 230 EDU
+    -- and uses them as invisible spacers. Over the whole collection, **83 of 83 files
+    holding a reached entry that does not decode have it only on a hidden entry**, never on
+    a visible one, so nothing printed is lost by dropping them.
+    """
+    dead: set[int] = set()
+    for record in entries:
+        if "isHidden" not in record.fields:
+            continue
+        try:
+            duration_from_edu(int(str(record.fields.get("dura", "0"))))
+        except Exception:
+            dead.add(int(record.attrs["entnum"]))
+    return dead
+
+
+def _without_entries(entries: tuple[Record, ...], dead: set[int]) -> tuple[Record, ...]:
+    """The pool minus `dead`, with the doubly linked list closed up around each gap."""
+    by_num = {int(record.attrs["entnum"]): record for record in entries}
+
+    def skip(number: int, direction: str) -> int:
+        for _ in range(len(by_num) + 1):
+            if number not in dead or number not in by_num:
+                return number
+            number = int(by_num[number].attrs[direction])
+        return 0
+
+    out: list[Record] = []
+    for record in entries:
+        if int(record.attrs["entnum"]) in dead:
+            continue
+        prev = skip(int(record.attrs["prev"]), "prev")
+        following = skip(int(record.attrs["next"]), "next")
+        out.append(
+            replace(record, attrs={**record.attrs, "prev": str(prev), "next": str(following)})
+        )
+    return tuple(out)
+
+
+def _live_span(
+    start: int, end: int, original: dict[int, Record], dead: set[int]
+) -> tuple[int, int] | None:
+    """A frame's first and last entry once `dead` ones are gone; None if nothing is left."""
+    chain: list[int] = []
+    number = start
+    for _ in range(len(original) + 1):
+        if number not in original:
+            break
+        if number not in dead:
+            chain.append(number)
+        if number == end:
+            break
+        number = int(original[number].attrs["next"])
+    return (chain[0], chain[-1]) if chain else None
+
+
 def _rows_frames(
-    rows: MusRows, live: set[int]
+    rows: MusRows,
+    live: set[int],
+    original: dict[int, Record] | None = None,
+    dead: set[int] | None = None,
 ) -> tuple[dict[int, tuple[int, int, int | None]], set[int]]:
     """Each `FR` record's entry span, and the frames that could not be read.
 
@@ -548,6 +616,14 @@ def _rows_frames(
         if tag != "FR":
             continue
         span = _frame_span(record.payload, record.incidences, rows.byte_order)
+        if (
+            span is not None
+            and dead
+            and original is not None
+            and (span[0] in dead or span[1] in dead)
+        ):
+            trimmed = _live_span(span[0], span[1], original, dead)
+            span = None if trimmed is None else (trimmed[0], trimmed[1], span[2])
         if span is None or span[0] not in live or span[1] not in live:
             dropped.add(cmper)
             continue

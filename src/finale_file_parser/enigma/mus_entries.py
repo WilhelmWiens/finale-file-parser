@@ -60,7 +60,7 @@ from finale_file_parser.enigma.mus_payload import (
     MusPool,
     read_mus_pools,
 )
-from finale_file_parser.enigma.music import Duration, Entry, duration_from_edu, read_entry
+from finale_file_parser.enigma.music import Duration, Entry, read_entry
 
 __all__ = ["harm_lev_octave_shift", "read_mus_entries", "read_mus_entry_records"]
 
@@ -87,6 +87,9 @@ _BEATBIT = 0x00000800
 """eeppd.txt: "used to determine beaming". The entry starts a beam group;
 EnigmaXML surfaces the same bit as a `beam` field. Matches the paired `.musx`
 on 30,819 of 30,820 corpus entries."""
+_IGNOREBIT = 0x00008000
+"""eeppd.txt: "set to hide the entry"."""
+
 _GRACENOTE = 0x00800000
 """eeppd.txt: set for grace notes. Surfaced as a `graceNote` field so the
 duration model gives them zero sounded time, as it does for a `.musx`."""
@@ -222,6 +225,20 @@ def _slot_span(note_count: int) -> int:
     return 1 + -(-overflow // _CONT_SLOT_NOTES)  # ceiling division
 
 
+def _is_free_slot(stream: bytes, position: int, order: ByteOrder) -> bool:
+    """Is this slot a deleted entry? SETBIT clear and the whole body zeroed.
+
+    **A `.mus` is written in place, so a deleted entry leaves its slot behind**: the entry
+    number stays in the first six bytes and everything else is zero -- no links, no
+    duration, no flag. Of 82 corpus entry pools that did not tile, 77 broke at exactly
+    such a slot (Finale 3.5 through 2006); skipping it is what lets the walk go on. The
+    other five fail differently (a continuation slot where a first one belongs) and
+    still raise.
+    """
+    flag = _u32(stream, position + 18, order)
+    return not flag & _SETBIT and not any(stream[position + _SLOT_HEADER : position + _SLOT])
+
+
 def _looks_like_entry_pool(stream: bytes, order: ByteOrder = "little") -> bool:
     """Is this stream the entry pool, read `order`-endian?
 
@@ -238,22 +255,30 @@ def _looks_like_entry_pool(stream: bytes, order: ByteOrder = "little") -> bool:
     if not stream or len(stream) % _SLOT:
         return False
     position = 0
+    entries = 0
     while position + _SLOT <= len(stream):
         if _u16(stream, position + 4, order) != 0:
             return False  # a first slot must carry slot index 0
+        if _is_free_slot(stream, position, order):
+            position += _SLOT
+            continue
         if not _u32(stream, position + 18, order) & _SETBIT:
             return False
         count = _u16(stream, position + 24, order)
         if count > _MAX_NOTES:
             return False
         position += _SLOT * _slot_span(count)
-    return position == len(stream)
+        entries += 1
+    return position == len(stream) and entries > 0
 
 
 def _read_pool(stream: bytes, order: ByteOrder) -> list[Record]:
     records: list[Record] = []
     position = 0
     while position + _SLOT <= len(stream):
+        if _is_free_slot(stream, position, order):
+            position += _SLOT
+            continue
         stored_count = _u16(stream, position + 24, order)
         if stored_count > _MAX_NOTES:
             raise CorruptScoreError(f"entry note count {stored_count} exceeds {_MAX_NOTES}")
@@ -289,17 +314,20 @@ def _entry_record(stream: bytes, offset: int, stored_count: int, order: ByteOrde
     # Using NOTEBIT instead mis-classifies the third case (74 corpus entries).
     note_count = 0 if flag & _FLOATREST else stored_count
     edu = _u16(stream, offset + 14, order)
-    # Fail here rather than in `read_entry`, so the message names the entry.
-    try:
-        duration_from_edu(edu)
-    except Exception as exc:
-        raise CorruptScoreError(f"entry {_u32(stream, offset, order)}: bad duration {edu}") from exc
+    # A `dura` that decodes to no note value is not checked here: the pool also holds
+    # stale entries no frame reaches (see `mus_document._live_entries`), and one bad
+    # value among those must not cost the whole file. `read_entry` rejects it for the
+    # entries a frame does reach. Of 89 corpus files with such a value, the 3.5 example
+    # examined had it only on an unreachable entry.
     fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
         "dura": str(edu),
         "numNotes": str(note_count),
     }
     if flag & _BEATBIT:
         fields["beam"] = ""
+    if flag & _IGNOREBIT:
+        # EnigmaXML's `<isHidden/>`.
+        fields["isHidden"] = ""
     if flag & _GRACENOTE:
         # Presence is the signal, as it is in EnigmaXML's `<graceNote/>`.
         fields["graceNote"] = ""

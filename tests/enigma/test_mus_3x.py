@@ -144,3 +144,42 @@ def test_a_text_pool_with_no_lyrics_still_converts(tmp_path: Path) -> None:
     path.write_bytes(_file(text=b"^text"))
     root = ET.fromstring(to_musicxml(build_score(read_mus_document(path))))
     assert root.find(".//lyric") is None
+
+
+def _hidden(entnum: int, prev: int, nxt: int, dura: int) -> bytes:
+    """A hidden entry slot: IGNOREBIT set, so its `dura` may be anything."""
+    slot = bytearray(_entry(entnum, prev, nxt, dura, 4))
+    slot[18:22] = struct.pack("<I", SETBIT | NOTEBIT | 0x8000)
+    return bytes(slot)
+
+
+def test_a_hidden_spacer_with_no_note_value_is_dropped_and_the_chain_closed(tmp_path: Path) -> None:
+    """Finale keeps invisible spacer entries with any duration (here 230 EDU)."""
+    data = bytearray(_file())
+    # Replace the entry pool: entries 1, 2 (hidden, dura 230), 3 -- frame 1 spans 1..3.
+    pool = _entry(1, 0, 2, 1536, 4) + _hidden(2, 1, 3, 230) + _entry(3, 2, 0, 1536, 2)
+    start = 0x200
+    records = []
+    while start < len(data):
+        kind, length = struct.unpack_from("<HI", data, start)
+        records.append((kind, bytes(data[start + 6 : start + length])))
+        start += length
+    rebuilt = bytes(data[:0x200])
+    for kind, body in records:
+        if kind == 3:
+            body = pool
+        elif kind == 1:
+            body = body.replace(
+                _others_row(1, "FR", 1, 0, 2, 0, 0, 0), _others_row(1, "FR", 1, 0, 3, 0, 0, 0)
+            )
+            body = body.replace(
+                _others_row(2, "FR", 3, 0, 3, 0, 0, 0), _others_row(2, "FR", 3, 0, 3, 0, 0, 0)
+            )
+        rebuilt += struct.pack("<HI", kind, 6 + len(body)) + body
+    path = tmp_path / "hidden.mus"
+    path.write_bytes(rebuilt)
+    document = read_mus_document(path)
+    numbers = [r.attrs["entnum"] for r in document.entries.records]
+    assert "2" not in numbers
+    first = next(r for r in document.entries.records if r.attrs["entnum"] == "1")
+    assert first.attrs["next"] == "3"
