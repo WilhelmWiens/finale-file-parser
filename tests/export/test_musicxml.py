@@ -702,3 +702,51 @@ def test_a_word_extension_with_a_length_holds_about_that_many_notes() -> None:
     longer = Lyric(number=1, text="ah", syllabic="single", extend=True, extend_length=136)
     assert _held(_sung(short), _sung(), _sung(), _sung()) == ["start", "stop", "", ""]
     assert _held(_sung(longer), _sung(), _sung(), _sung()) == ["start", "continue", "stop", ""]
+
+
+def _hidden_after(*events: Event) -> list[bool]:
+    root = ET.fromstring(to_musicxml(_score(*events)))
+    return [
+        any(lyric.get("print-object") == "no" for lyric in note.findall("lyric"))
+        for note in root.iter("note")
+    ]
+
+
+def test_a_capped_extension_line_is_ended_by_a_hidden_lyric_on_the_next_note() -> None:
+    """MuseScore ends a line only where the verse's next lyric begins, whatever `stop` says."""
+    short = Lyric(number=1, text="ah", syllabic="single", extend=True, extend_length=54)
+    assert _hidden_after(_sung(short), _sung(), _sung()) == [False, False, True]
+
+
+def test_an_extension_line_that_ends_naturally_needs_no_hidden_lyric() -> None:
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    other = Lyric(number=1, text="oh", syllabic="single")
+    assert _hidden_after(_sung(sung), _sung(), _sung(other)) == [False, False, False]
+
+
+def test_an_extension_line_stops_at_a_double_bar() -> None:
+    """The chorus starts after a double bar: a verse's line must not run into it."""
+    sung = Lyric(number=2, text="mir", syllabic="single", extend=True)
+    first = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(_sung(sung), _sung())),),
+        barline_style="light-light",
+    )
+    second = Measure(number=2, voices=(Voice(number=1, events=(_sung(), _sung())),))
+    root = ET.fromstring(
+        to_musicxml(Score(parts=(Part(id="P1", name="Flute", measures=(first, second)),)))
+    )
+    notes = list(root.iter("note"))
+    types = [[e.get("type") for e in n.findall("lyric/extend")] for n in notes]
+    assert types == [["start"], ["stop"], [], []]
+    assert any(n.get("print-object") == "no" for n in notes[2].findall("lyric"))
+
+
+def test_a_verse_number_is_moved_before_its_note() -> None:
+    """The leading "1." of each verse is shifted left; the same text later in a verse is not."""
+    number = Lyric(number=1, text="1.", syllabic="single")
+    word = Lyric(number=1, text="Weiß", syllabic="single")
+    later = Lyric(number=1, text="2.", syllabic="single")
+    root = ET.fromstring(to_musicxml(_score(_sung(number), _sung(word), _sung(later))))
+    shifts = [lyric.get("relative-x") for lyric in root.iter("lyric")]
+    assert shifts == ["-20", None, None]

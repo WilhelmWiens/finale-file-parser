@@ -222,6 +222,11 @@ def _with_extension_roles(part: Part) -> Part:
                 streams.setdefault(voice.number, []).append((m_index, v_index, event))
 
     replaced: dict[int, tuple[Lyric, ...]] = {}
+
+    def add(event: Event, lyric: Lyric) -> None:
+        base = replaced.get(id(event), event.lyrics)
+        replaced[id(event)] = tuple(sorted((*base, lyric), key=lambda item: item.number))
+
     for stream in streams.values():
         for position, (_m, _v, event) in enumerate(stream):
             for lyric in event.lyrics:
@@ -229,23 +234,31 @@ def _with_extension_roles(part: Part) -> Part:
                     continue
                 limit = _held_note_limit(lyric.extend_length)
                 held: list[Event] = []
-                for _m2, _v2, later in stream[position + 1 :]:
+                ended_at: int | None = None
+                for index in range(position + 1, len(stream)):
+                    later = stream[index][2]
                     if later.is_rest or any(item.number == lyric.number for item in later.lyrics):
                         break
-                    if len(held) >= limit:
+                    crosses_bar = (
+                        stream[index][0] != stream[index - 1][0]
+                        and part.measures[stream[index - 1][0]].barline_style is not None
+                    )
+                    if crosses_bar or len(held) >= limit:
+                        ended_at = index
                         break
                     held.append(later)
-                if not held:
-                    replaced[id(event)] = _swap(replaced.get(id(event), event.lyrics), lyric, "")
-                    continue
-                replaced[id(event)] = _swap(replaced.get(id(event), event.lyrics), lyric, "start")
+                replaced[id(event)] = _swap(
+                    replaced.get(id(event), event.lyrics), lyric, "start" if held else ""
+                )
                 for index, later in enumerate(held):
                     role = "stop" if index == len(held) - 1 else "continue"
-                    base = replaced.get(id(later), later.lyrics)
-                    carried = Lyric(number=lyric.number, text="", extend=True, extend_role=role)
-                    replaced[id(later)] = tuple(
-                        sorted((*base, carried), key=lambda item: item.number)
-                    )
+                    add(later, Lyric(number=lyric.number, text="", extend=True, extend_role=role))
+                if held and ended_at is not None:
+                    # MuseScore draws the line until the verse's next lyric, whatever `stop`
+                    # says (checked by rendering): a hidden one on the next note ends it there.
+                    # The text must be real: a blank hidden lyric is dropped on import.
+                    add(stream[ended_at][2], Lyric(number=lyric.number, text="x", hidden=True))
+    _offset_verse_numbers(streams, replaced)
     if not replaced:
         return part
     return replace(
@@ -269,6 +282,37 @@ def _with_extension_roles(part: Part) -> Part:
             for measure in part.measures
         ),
     )
+
+
+_VERSE_NUMBER = re.compile(r"\d{1,2}\.")
+_VERSE_NUMBER_OFFSET = -20
+"""Tenths of a staff space (two spaces) to move a verse number left of its note.
+
+MuseScore centres a lyric under its note, so a verse number set as the first syllable sits
+*under* the first note; hymn books print it *before* it. `relative-x` is honoured by MuseScore
+(checked by rendering); `justify` and `default-x` are not."""
+
+
+def _offset_verse_numbers(
+    streams: dict[int, list[tuple[int, int, Event]]], replaced: dict[int, tuple[Lyric, ...]]
+) -> None:
+    """Move each verse's leading number ("1.") before its note, in `replaced`."""
+    seen: set[int] = set()
+    for stream in streams.values():
+        for _m, _v, event in stream:
+            lyrics = replaced.get(id(event), event.lyrics)
+            changed = False
+            updated = []
+            for lyric in lyrics:
+                first = lyric.number not in seen and not lyric.hidden and bool(lyric.text.strip())
+                if first:
+                    seen.add(lyric.number)
+                if first and _VERSE_NUMBER.fullmatch(lyric.text):
+                    lyric = replace(lyric, offset_x=_VERSE_NUMBER_OFFSET)
+                    changed = True
+                updated.append(lyric)
+            if changed:
+                replaced[id(event)] = tuple(updated)
 
 
 _EVPU_PER_HELD_NOTE = 70
@@ -639,6 +683,10 @@ def _append_note(
 
 def _append_lyric(note: ET.Element, lyric: Lyric) -> None:
     element = ET.SubElement(note, "lyric", number=str(lyric.number))
+    if lyric.hidden:
+        element.set("print-object", "no")
+    if lyric.offset_x:
+        element.set("relative-x", str(lyric.offset_x))
     if lyric.text:
         ET.SubElement(element, "syllabic").text = lyric.syllabic
         ET.SubElement(element, "text").text = lyric.text

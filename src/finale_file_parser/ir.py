@@ -88,6 +88,13 @@ class Lyric:
     extend_length: int = 0
     """The extension line's length in EVPUs where the source gives one, else 0 (unknown)."""
 
+    offset_x: int = 0
+    """Horizontal shift in tenths of a staff space (negative = left), written as `relative-x`."""
+
+    hidden: bool = False
+    """Not printed: a placeholder that ends an extension line in a reader which ignores
+    `<extend type="stop">` (MuseScore ends a line only where the verse's next lyric begins)."""
+
     extend_role: str = ""
     """Where this note sits in an extension line -- "start", "continue" or "stop" -- or "" for
     none. Set by the exporter, which can see the notes that follow; the source only says that a
