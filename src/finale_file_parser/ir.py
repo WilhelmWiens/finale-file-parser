@@ -85,6 +85,11 @@ class Lyric:
     extend: bool = False
     """A word extension: the line drawn under a syllable held across notes."""
 
+    extend_role: str = ""
+    """Where this note sits in an extension line -- "start", "continue" or "stop" -- or "" for
+    none. Set by the exporter, which can see the notes that follow; the source only says that a
+    syllable is extended, not for how long."""
+
 
 @dataclass(frozen=True)
 class Event:

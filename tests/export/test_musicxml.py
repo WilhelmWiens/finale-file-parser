@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from fractions import Fraction
 
 import pytest
@@ -185,16 +186,46 @@ def test_a_lyric_is_emitted_with_its_syllabic_and_text() -> None:
     assert "<text>ho</text>" in xml
 
 
-def test_a_word_extension_emits_extend() -> None:
-    score = _score(
-        Event(
-            duration=Fraction(1, 4),
-            written_duration=Fraction(1, 4),
-            pitches=(Pitch(step="C", alteration=0, octave=4),),
-            lyrics=(Lyric(number=1, text="ah", syllabic="single", extend=True),),
-        )
+def _held(*events: Event) -> list[str]:
+    root = ET.fromstring(to_musicxml(_score(*events)))
+    return [
+        ",".join(f"{e.get('type')}" for e in note.findall("lyric/extend"))
+        for note in root.iter("note")
+    ]
+
+
+def _sung(*lyrics: Lyric, rest: bool = False) -> Event:
+    return Event(
+        duration=Fraction(1, 4),
+        written_duration=Fraction(1, 4),
+        pitches=() if rest else (Pitch(step="C", alteration=0, octave=4),),
+        lyrics=lyrics,
     )
-    assert "<extend />" in to_musicxml(score).decode()
+
+
+def test_a_word_extension_runs_over_the_notes_it_holds() -> None:
+    """start on the syllable, continue through the held notes, stop on the last."""
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    assert _held(_sung(sung), _sung(), _sung()) == ["start", "continue", "stop"]
+
+
+def test_a_word_extension_over_one_held_note_starts_and_stops_there() -> None:
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    assert _held(_sung(sung), _sung()) == ["start", "stop"]
+
+
+def test_a_word_extension_ends_at_a_rest_or_the_next_syllable() -> None:
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    other = Lyric(number=1, text="oh", syllabic="single")
+    assert _held(_sung(sung), _sung(), _sung(rest=True), _sung()) == ["start", "stop", "", ""]
+    assert _held(_sung(sung), _sung(), _sung(other), _sung()) == ["start", "stop", "", ""]
+
+
+def test_a_syllable_with_nothing_to_extend_over_gets_no_line() -> None:
+    """A bare <extend/> would be drawn to the end of the system."""
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    assert _held(_sung(sung)) == [""]
+    assert _held(_sung(sung), _sung(rest=True)) == ["", ""]
 
 
 def test_a_chord_sings_its_syllable_once() -> None:

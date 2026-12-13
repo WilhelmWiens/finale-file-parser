@@ -10,7 +10,9 @@ orderings, and is validated against the official W3C schema in the tests.
 from __future__ import annotations
 
 import math
+import re
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from fractions import Fraction
 
 from finale_file_parser.errors import FinaleFileError
@@ -99,7 +101,11 @@ def _append_part_list(root: ET.Element, score: Score) -> None:
             open_numbers[group_index] = number
             _append_group(part_list, score.groups[group_index], number, "start")
         score_part = ET.SubElement(part_list, "score-part", id=part.id)
-        ET.SubElement(score_part, "part-name").text = part.name or part.id
+        name = part.name or part.id
+        # A positional placeholder ("Staff 3") is an identifier, not a name worth printing.
+        placeholder = re.fullmatch(r"Staff \d+", name) is not None
+        attributes = {"print-object": "no"} if placeholder else {}
+        ET.SubElement(score_part, "part-name", attributes).text = name
         # Innermost first, so groups close in the reverse of the order they
         # opened even where several end on the same part.
         for group_index in reversed(stopping.get(index, ())):
@@ -200,9 +206,96 @@ def _note_type(event: Event) -> str:
     return name
 
 
+def _with_extension_roles(part: Part) -> Part:
+    """`part` with each lyric extension given its extent: start, continue, stop.
+
+    The source marks a syllable as extended (a held word, a melisma) without saying where the
+    line ends, and a bare `<extend/>` makes a reader draw it to the end of the system -- in a
+    real file, across several bars. The line runs along the notes that follow in the same voice
+    until a rest, a note that sings a syllable of its own in that verse, or the end of the part.
+    A syllable with nothing to extend over gets no line.
+    """
+    streams: dict[int, list[tuple[int, int, Event]]] = {}
+    for m_index, measure in enumerate(part.measures):
+        for v_index, voice in enumerate(measure.voices):
+            for event in voice.events:
+                streams.setdefault(voice.number, []).append((m_index, v_index, event))
+
+    replaced: dict[int, tuple[Lyric, ...]] = {}
+    for stream in streams.values():
+        for position, (_m, _v, event) in enumerate(stream):
+            for lyric in event.lyrics:
+                if not lyric.extend or event.is_rest:
+                    continue
+                held: list[Event] = []
+                for _m2, _v2, later in stream[position + 1 :]:
+                    if later.is_rest or any(item.number == lyric.number for item in later.lyrics):
+                        break
+                    held.append(later)
+                if not held:
+                    replaced[id(event)] = _swap(replaced.get(id(event), event.lyrics), lyric, "")
+                    continue
+                replaced[id(event)] = _swap(replaced.get(id(event), event.lyrics), lyric, "start")
+                for index, later in enumerate(held):
+                    role = "stop" if index == len(held) - 1 else "continue"
+                    base = replaced.get(id(later), later.lyrics)
+                    carried = Lyric(number=lyric.number, text="", extend=True, extend_role=role)
+                    replaced[id(later)] = tuple(
+                        sorted((*base, carried), key=lambda item: item.number)
+                    )
+    if not replaced:
+        return part
+    return replace(
+        part,
+        measures=tuple(
+            replace(
+                measure,
+                voices=tuple(
+                    replace(
+                        voice,
+                        events=tuple(
+                            replace(event, lyrics=replaced[id(event)])
+                            if id(event) in replaced
+                            else event
+                            for event in voice.events
+                        ),
+                    )
+                    for voice in measure.voices
+                ),
+            )
+            for measure in part.measures
+        ),
+    )
+
+
+def _swap(lyrics: tuple[Lyric, ...], target: Lyric, role: str) -> tuple[Lyric, ...]:
+    """`lyrics` with `target` given `role` as its extension role."""
+    return tuple(
+        replace(item, extend_role=role)
+        if item.number == target.number and item.text == target.text
+        else item
+        for item in lyrics
+    )
+
+
+def _is_pickup(part: Part) -> bool:
+    """Is the first measure shorter than its time signature -- an upbeat?"""
+    first = part.measures[0] if part.measures else None
+    if first is None or first.time is None or not first.voices:
+        return False
+    nominal = Fraction(first.time.beats, first.time.beat_type)
+    actual = max(
+        (sum((e.duration for e in voice.events), Fraction(0)) for voice in first.voices),
+        default=nominal,
+    )
+    return 0 < actual < nominal
+
+
 def _append_part(root: ET.Element, part: Part) -> None:
     element = ET.SubElement(root, "part", id=part.id)
+    part = _with_extension_roles(part)
     divisions = _divisions_for(part)
+    pickup = _is_pickup(part)
     first = True
     for measure in part.measures:
         _append_measure(
@@ -211,6 +304,7 @@ def _append_part(root: ET.Element, part: Part) -> None:
             divisions,
             emit_divisions=first,
             transpose=part.transpose if first else None,
+            pickup=first and pickup,
         )
         first = False
 
@@ -300,8 +394,14 @@ def _append_measure(
     *,
     emit_divisions: bool,
     transpose: tuple[int, int, int] | None = None,
+    pickup: bool = False,
 ) -> None:
-    element = ET.SubElement(parent, "measure", number=str(measure.number))
+    if pickup:
+        # An upbeat is measure 0 and "implicit": MuseScore then neither numbers it nor flags it
+        # as an irregular measure, and the last bar completes it.
+        element = ET.SubElement(parent, "measure", number="0", implicit="yes")
+    else:
+        element = ET.SubElement(parent, "measure", number=str(measure.number))
     _append_barline(element, measure, "left")
     _append_attributes(
         element, measure, divisions, emit_divisions=emit_divisions, transpose=transpose
@@ -522,7 +622,8 @@ def _append_note(
 
 def _append_lyric(note: ET.Element, lyric: Lyric) -> None:
     element = ET.SubElement(note, "lyric", number=str(lyric.number))
-    ET.SubElement(element, "syllabic").text = lyric.syllabic
-    ET.SubElement(element, "text").text = lyric.text
-    if lyric.extend:
-        ET.SubElement(element, "extend")
+    if lyric.text:
+        ET.SubElement(element, "syllabic").text = lyric.syllabic
+        ET.SubElement(element, "text").text = lyric.text
+    if lyric.extend_role:
+        ET.SubElement(element, "extend", type=lyric.extend_role)
