@@ -23,6 +23,8 @@ _TAG_FIELD_SIZE = 4
 """Observed tags are three characters plus a NUL terminator."""
 
 _BANNER_YEAR = re.compile(r"Finale\(R\)\s+(\d{4})\b")
+_BANNER_RELEASE = re.compile(r"Finale\(R\)\s+(\d{1,2}\.\d{1,2})\b")
+"""Pre-2001 banners number the release: `Finale(R) 3.5 Copyright (c) 1995 Coda ...`."""
 
 
 def parse(header: bytes) -> MusDetail:
@@ -42,9 +44,11 @@ def parse(header: bytes) -> MusDetail:
     field = header[BANNER_OFFSET : BANNER_OFFSET + BANNER_FIELD_SIZE]
     banner = field.split(b"\x00", 1)[0].decode("latin-1")
     match = _BANNER_YEAR.match(banner)
+    release = _BANNER_RELEASE.match(banner)
     return MusDetail(
         banner=banner,
         year=int(match.group(1)) if match else None,
+        release=release.group(1) if release else None,
         created=_stamp(header, *_CREATED),
         modified=_stamp(header, *_MODIFIED),
     )

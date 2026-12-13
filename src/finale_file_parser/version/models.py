@@ -81,6 +81,12 @@ class MusDetail:
     year: int | None
     """Marketing year parsed from the banner, or None if it did not match."""
 
+    release: str | None = None
+    """Numbered release (`"3.5"`) from a banner that predates year naming, or None.
+
+    Finale named its releases by number until 2001 and by year after, so the two
+    are alternatives: `year` is set for 2001 and later, `release` for 3.x."""
+
     created: ProvenanceStamp | None = None
     """When and where the file was first written, or None if unparseable."""
 

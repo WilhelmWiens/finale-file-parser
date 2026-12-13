@@ -44,7 +44,12 @@ def detect_version(path: str | os.PathLike[str]) -> FileVersion:
     family = classify(header)
     if family is Family.MUS:
         detail = mus.parse(header)
-        return _assemble(Family.MUS, _mus_label(detail), detail.year is not None, detail)
+        return _assemble(
+            Family.MUS,
+            _mus_label(detail),
+            detail.year is not None or detail.release is not None,
+            detail,
+        )
 
     musx_detail = musx.read(path)
     stamp = _musx_stamp(musx_detail)
@@ -64,7 +69,11 @@ def _assemble(
 
 
 def _mus_label(detail: MusDetail) -> str:
-    return f"Finale {detail.year}" if detail.year is not None else UNKNOWN_LABEL
+    if detail.year is not None:
+        return f"Finale {detail.year}"
+    if detail.release is not None:
+        return f"Finale {detail.release}"
+    return UNKNOWN_LABEL
 
 
 def _musx_stamp(detail: MusxDetail) -> ProvenanceStamp | None:

@@ -1,10 +1,18 @@
 """Decode a legacy `.mus` file's compressed payload into its pools.
 
-Two eras, two codecs, but the same idea: the payload is a handful of compressed
-**pools**, not one blob.
+Three eras, two codecs and one plain container, but the same idea: the payload
+is a handful of **pools**, not one blob.
 
+    3.5 (1995) a chain of *uncompressed* pool records, first at 0x200, kinds 1-4
     2001-2005  a chain of PKWARE DCL ("implode") records, first at 0x200
     2011-2012  a chain of zlib streams, first found by scanning for 78 9c
+
+The 3.5 container is the DCL one with the compression and the checksum taken
+out: `kind` (2), `length` (4, the whole record, header included), then the pool
+bytes themselves -- a six-byte header, so `0x206` is where the first pool starts.
+Its kinds are 1 others, 2 details, 3 entries, 4 text; they are reported here under
+the DCL era's ids (15-18) so every reader downstream sees one labelling. See
+`docs/formats/mus-3x-container.md`.
 
 The DCL era labels its pools; the zlib era does not. A DCL chain is a run of
 records, each
@@ -54,6 +62,7 @@ from finale_file_parser.version import mus as mus_header
 
 __all__ = [
     "MAX_MUS_PAYLOAD",
+    "RAW_POOL_KINDS",
     "POOL_DETAILS",
     "POOL_ENTRIES",
     "POOL_OTHERS",
@@ -138,6 +147,13 @@ some other counter: 15 walks as the `others` pool, 16 as `details`, 17 tiles as
 """
 
 
+RAW_POOL_KINDS = {1: POOL_OTHERS, 2: POOL_DETAILS, 3: POOL_ENTRIES, 4: POOL_TEXT}
+"""The kinds a Finale 3.x container gives its pools, and the DCL-era id each maps to.
+
+Verified on one Finale 3.5 Windows file only; see `docs/formats/mus-3x-container.md`.
+"""
+
+
 @dataclass(frozen=True)
 class MusPool:
     """One decompressed pool, with whatever the container says about it."""
@@ -158,6 +174,10 @@ _CONTAINER_START = 0x200
 
 _RECORD_HEADER = 10
 """kind (2) + length (4) + checksum (4)."""
+
+_RAW_RECORD_HEADER = 6
+"""kind (2) + length (4). A 3.x pool record has no checksum and no stream: the
+pool bytes follow the header directly."""
 
 _EMPTY_RECORD = 6
 """An empty pool's record: kind and length, with no checksum and no stream."""
@@ -209,12 +229,14 @@ def read_mus_pools(path: str | os.PathLike[str]) -> tuple[MusPool, ...]:
     with open(path, "rb") as handle:
         data = handle.read()
     detail = mus_header.parse(data[: mus_header.MUS_METADATA_SIZE])
-    # An unknown banner year is not fatal: try both schemes rather than refusing
+    # An unknown banner year is not fatal: try every scheme rather than refusing
     # a variant we simply have not catalogued.
-    if detail.year is not None and detail.year <= _LAST_DCL_YEAR:
-        readers = (_dcl_pools, _zlib_pools)
+    if _starts_raw_container(data):
+        readers = (_raw_pools, _dcl_pools, _zlib_pools)
+    elif detail.year is not None and detail.year <= _LAST_DCL_YEAR:
+        readers = (_dcl_pools, _zlib_pools, _raw_pools)
     else:
-        readers = (_zlib_pools, _dcl_pools)
+        readers = (_zlib_pools, _dcl_pools, _raw_pools)
 
     failures = []
     for reader in readers:
@@ -246,25 +268,40 @@ def read_mus_payload(path: str | os.PathLike[str]) -> bytes:
     return b"".join(read_mus_streams(path))
 
 
-def _container_byte_order(data: bytes) -> ByteOrder:
+def _container_byte_order(data: bytes, first_kind: int = POOL_OTHERS) -> ByteOrder:
     """Which way round this file writes its integers.
 
-    Decided by the first pool record's kind, which is `POOL_OTHERS` in every
-    corpus file and reads as 15 exactly one way round -- 15 the other way is
-    3840. So this is a check that a container is there at all as much as it is a
-    byte-order test, which is why it raises rather than defaulting.
+    Decided by the first pool record's kind, which is `POOL_OTHERS` (15) in every
+    DCL-era file and 1 in a 3.x one. Each reads as that value exactly one way
+    round -- 15 the other way is 3840, 1 the other way is 256. So this is a check
+    that a container is there at all as much as it is a byte-order test, which is
+    why it raises rather than defaulting.
     """
     if len(data) < _CONTAINER_START + _EMPTY_RECORD:
         raise CorruptScoreError("file is too short to hold a pool container")
     head = data[_CONTAINER_START : _CONTAINER_START + 2]
-    if int.from_bytes(head, "big") == POOL_OTHERS:
+    if int.from_bytes(head, "big") == first_kind:
         return "big"
-    if int.from_bytes(head, "little") == POOL_OTHERS:
+    if int.from_bytes(head, "little") == first_kind:
         return "little"
     raise CorruptScoreError(
         f"no pool container at {_CONTAINER_START:#x}: "
-        f"first record's kind is {head.hex()} either way round, not {POOL_OTHERS}"
+        f"first record's kind is {head.hex()} either way round, not {first_kind}"
     )
+
+
+def _starts_raw_container(data: bytes) -> bool:
+    """Does the file open with a 3.x pool record -- kind 1, and a length that fits?
+
+    Only a hint for which reader to try first. The reader itself still verifies
+    the whole chain, and a file that fails it falls through to the others.
+    """
+    try:
+        order = _container_byte_order(data, first_kind=1)
+    except CorruptScoreError:
+        return False
+    length = int.from_bytes(data[_CONTAINER_START + 2 : _CONTAINER_START + 6], order)
+    return _RAW_RECORD_HEADER <= length <= len(data) - _CONTAINER_START
 
 
 def _dcl_pools(data: bytes) -> tuple[MusPool, ...]:
@@ -311,6 +348,44 @@ def _dcl_pools(data: bytes) -> tuple[MusPool, ...]:
                 ) from exc
             decoded += len(payload)
             pools.append(MusPool(data=payload, byte_order=byte_order, kind=kind))
+        position += length
+    if not pools:
+        raise CorruptScoreError("pool container holds no records")
+    return tuple(pools)
+
+
+def _raw_pools(data: bytes) -> tuple[MusPool, ...]:
+    """Walk the chain of uncompressed pool records of a Finale 3.x file.
+
+    Same framing discipline as `_dcl_pools`: the records must tile the file from
+    `_CONTAINER_START` to its last byte, and a walk that would step past the end,
+    or declares a record shorter than its own header, is refused rather than
+    truncated. Pool kinds are checked against `RAW_POOL_KINDS` so that a stream
+    of some other shape that happens to start with kind 1 is not accepted.
+    """
+    byte_order = _container_byte_order(data, first_kind=1)
+    pools: list[MusPool] = []
+    position = _CONTAINER_START
+    total = 0
+    while position < len(data):
+        if len(pools) >= _MAX_POOLS:
+            raise CorruptScoreError(f"pool chain exceeds {_MAX_POOLS} records; refusing")
+        if position + _RAW_RECORD_HEADER > len(data):
+            raise CorruptScoreError(f"pool record at {position} is truncated")
+        kind = int.from_bytes(data[position : position + 2], byte_order)
+        length = int.from_bytes(data[position + 2 : position + 6], byte_order)
+        if length < _RAW_RECORD_HEADER or position + length > len(data):
+            raise CorruptScoreError(
+                f"pool record at {position} declares length {length}, "
+                f"which does not fit the remaining {len(data) - position} bytes"
+            )
+        if kind not in RAW_POOL_KINDS:
+            raise CorruptScoreError(f"pool record at {position} has unknown kind {kind}")
+        payload = data[position + _RAW_RECORD_HEADER : position + length]
+        total += len(payload)
+        if total > MAX_MUS_PAYLOAD:
+            raise CorruptScoreError(f"payload exceeds the {MAX_MUS_PAYLOAD}-byte cap; refusing")
+        pools.append(MusPool(data=payload, byte_order=byte_order, kind=RAW_POOL_KINDS[kind]))
         position += length
     if not pools:
         raise CorruptScoreError("pool container holds no records")

@@ -327,3 +327,85 @@ def test_the_chain_stops_where_the_framing_does(tmp_path: Path) -> None:
     path = tmp_path / "trailing.mus"
     path.write_bytes(_zlib_chain(b"D" * 8000) + b"\x78\x9c" + b"\x00" * 64)
     assert [len(pool.data) for pool in read_mus_pools(path)] == [8000]
+
+
+# --- Finale 3.x: uncompressed pool records, kinds 1-4, six-byte headers ----------
+
+
+def _raw_record(kind: int, payload: bytes, order: ByteOrder = "little") -> bytes:
+    """One 3.x pool record: kind, total length, then the pool bytes themselves."""
+    return kind.to_bytes(2, order) + (6 + len(payload)).to_bytes(4, order) + payload
+
+
+def _raw_file(records: bytes) -> bytes:
+    header = bytearray(b"\x00" * CONTAINER_START)
+    header[0:18] = b"ENIGMA BINARY FILE"
+    banner = b"Finale(R) 3.5 Copyright (c) 1995 Coda Music Technology"
+    header[BANNER_OFFSET : BANNER_OFFSET + len(banner)] = banner
+    return bytes(header) + records
+
+
+@pytest.mark.parametrize("order", ["little", "big"])
+def test_reads_an_uncompressed_3x_container(tmp_path: Path, order: ByteOrder) -> None:
+    """Four pools, labelled with the DCL-era ids, bytes passed through untouched."""
+    pools = [b"others row....", b"details row...", b"entry", b"^text^block(1)^end"]
+    records = b"".join(
+        _raw_record(kind, pool, order) for kind, pool in zip((1, 2, 3, 4), pools, strict=True)
+    )
+    path = tmp_path / f"{order}.mus"
+    path.write_bytes(_raw_file(records))
+
+    result = read_mus_pools(path)
+    assert [pool.kind for pool in result] == [POOL_OTHERS, POOL_DETAILS, POOL_ENTRIES, POOL_TEXT]
+    assert [pool.data for pool in result] == pools
+    assert {pool.byte_order for pool in result} == {order}
+
+
+def test_an_empty_3x_pool_is_kept(tmp_path: Path) -> None:
+    records = _raw_record(1, b"x" * 16) + _raw_record(3, b"") + _raw_record(4, b"^text")
+    path = tmp_path / "empty.mus"
+    path.write_bytes(_raw_file(records))
+    result = read_mus_pools(path)
+    assert [pool.kind for pool in result] == [POOL_OTHERS, POOL_ENTRIES, POOL_TEXT]
+    assert result[1].data == b""
+
+
+def test_a_3x_record_running_past_the_end_is_refused(tmp_path: Path) -> None:
+    record = bytearray(_raw_record(1, b"x" * 16))
+    record[2:6] = (1 << 20).to_bytes(4, "little")
+    path = tmp_path / "overrun.mus"
+    path.write_bytes(_raw_file(bytes(record)))
+    with pytest.raises(CorruptScoreError, match="does not fit"):
+        read_mus_pools(path)
+
+
+def test_a_3x_record_too_short_to_advance_is_refused(tmp_path: Path) -> None:
+    record = bytearray(_raw_record(1, b"x" * 16))
+    record[2:6] = (2).to_bytes(4, "little")
+    path = tmp_path / "stuck.mus"
+    path.write_bytes(_raw_file(bytes(record)))
+    with pytest.raises(CorruptScoreError, match="declares length 2"):
+        read_mus_pools(path)
+
+
+def test_a_3x_chain_with_an_unknown_kind_is_refused(tmp_path: Path) -> None:
+    records = _raw_record(1, b"x" * 16) + _raw_record(9, b"y" * 16)
+    path = tmp_path / "kind.mus"
+    path.write_bytes(_raw_file(records))
+    with pytest.raises(CorruptScoreError, match="unknown kind 9"):
+        read_mus_pools(path)
+
+
+def test_a_3x_chain_with_trailing_bytes_is_refused(tmp_path: Path) -> None:
+    """A walk that cannot account for every byte is a file we do not understand."""
+    path = tmp_path / "trailing.mus"
+    path.write_bytes(_raw_file(_raw_record(1, b"x" * 16) + b"\x01\x00\x00"))
+    with pytest.raises(CorruptScoreError):
+        read_mus_pools(path)
+
+
+def test_a_3x_container_does_not_shadow_a_dcl_one(tmp_path: Path) -> None:
+    """DCL files open with kind 15, so the 3.x reader is never chosen for them."""
+    path = tmp_path / "old.mus"
+    path.write_bytes(_dcl_file())
+    assert read_mus_payload(path) == REFERENCE_TEXT

@@ -280,3 +280,10 @@ def test_musx_created_without_app_version_and_no_modified_is_unknown(
     assert result.detail.modified is None
     assert result.confidence is Confidence.UNKNOWN
     assert result.label == "unknown version"
+
+
+def test_numbered_release_banner_is_a_known_version(write_mus: Callable[..., Path]) -> None:
+    path = write_mus(b"Finale(R) 3.5 Copyright (c) 1995 Coda Music Technology")
+    result = detect_version(path)
+    assert result.label == "Finale 3.5"
+    assert result.confidence is Confidence.EXACT
