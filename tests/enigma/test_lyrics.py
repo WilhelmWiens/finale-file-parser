@@ -151,3 +151,14 @@ def test_a_detail_without_an_assignment_is_ignored() -> None:
 def test_an_assignment_with_no_verse_text_is_dropped() -> None:
     doc = document(details=(assignment(2, 1, 1),))
     assert lyrics_by_entry(doc) == {}
+
+
+def test_a_non_breaking_space_joins_words_into_one_syllable() -> None:
+    """Finale sings `1.<NBSP>Nie-mand` with the number on the first word's note, not before it."""
+    doc = document(verses={1: "1. Nie-mand ist so"})
+    assert verse_syllables(doc, LyricKind.VERSE, 1) == ("1. Nie", "mand", "ist", "so")
+
+
+def test_ordinary_spaces_still_separate_syllables() -> None:
+    doc = document(verses={1: "Weiße Je-sus  auch\r\nwenn"})
+    assert verse_syllables(doc, LyricKind.VERSE, 1) == ("Weiße", "Je", "sus", "auch", "wenn")

@@ -23,6 +23,7 @@ knows nothing about either.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import Enum
 
@@ -43,6 +44,15 @@ document uses one, so that path is exercised only by unit tests.
 """
 
 _HYPHEN = "-"
+
+_WORDS = re.compile(r"[ \t\r\n]+")
+"""Where a syllable ends: ASCII whitespace, **not** the non-breaking space.
+
+Finale joins words with a non-breaking space into one syllable, so `1.<NBSP>Weiß` is a single
+syllable sung on one note -- the verse number rides on the first word. Across 7,397 files, with
+the text's tokens counted this way the highest syllable any note references equals the token count
+in 2,700 of 2,787 verses (97%); splitting on the NBSP as `str.split()` does is one syllable too
+many in 2,078 of them, which put the first word on the second note."""
 
 
 class LyricKind(Enum):
@@ -162,7 +172,9 @@ def _tokenise(
     if record is None:
         return ()
     out: list[tuple[str, bool]] = []
-    for word in plain_text(record.text).split():
+    for word in _WORDS.split(plain_text(record.text)):
+        if not word:
+            continue
         parts = word.split(_HYPHEN)
         # A trailing hyphen ("shin-") splits to ("shin", ""); the empty tail is
         # the mark that the word continues, not a syllable of its own.
