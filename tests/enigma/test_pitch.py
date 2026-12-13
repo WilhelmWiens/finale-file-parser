@@ -349,3 +349,18 @@ def test_a_transposing_staff_prints_its_written_key() -> None:
     # Past seven accidentals the staff reads the enharmonic key twelve fifths away.
     assert key(6, 3) == -3
     assert key(-6, -3) == 3
+
+
+def test_musicxml_transpose_matches_the_shapes_of_a_finale_export() -> None:
+    from finale_file_parser.enigma.pitch import StaffTransposition
+    from finale_file_parser.enigma.to_ir import _musicxml_transpose
+
+    def tr(interval: int, adjust: int) -> tuple[int, int, int] | None:
+        return _musicxml_transpose(StaffTransposition(interval=interval, adjust=adjust))
+
+    assert tr(1, 2) == (-1, -2, 0)  # B-flat clarinet
+    assert tr(8, 2) == (-1, -2, -1)  # B-flat tenor horn, a ninth down
+    assert tr(-2, 3) == (2, 3, 0)  # E-flat clarinet
+    assert tr(4, 1) == (-4, -7, 0)  # F horn
+    assert tr(7, 0) == (0, 0, -1)  # double bass, an octave
+    assert tr(0, 0) is None  # no interval: unknown, not "none"

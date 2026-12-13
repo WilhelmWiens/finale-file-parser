@@ -732,7 +732,7 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                 )
             )
         elif tag == "IS":
-            staff_fields = _staff_spec(record.payload, rows.byte_order)
+            staff_fields = _row_staff_transposition(record.payload, rows.byte_order)
             staff_fields.update(_staff_names(record.payload, rows.byte_order))
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
         elif tag == "TX":
@@ -1264,6 +1264,56 @@ def _staff_spec(
     if not adjust:
         return {}
     keysig = Record(tag="keysig", attrs={}, text="", fields={"adjust": str(adjust)})
+    return {
+        "transposition": Record(tag="transposition", attrs={}, text="", fields={"keysig": keysig})
+    }
+
+
+_SIX_BITS = 0x3F
+_SIX_BIT_SIGN = 0x20
+_INTERVAL_SHIFT = 6
+
+
+def _signed_six(value: int) -> int:
+    return value - (_SIX_BITS + 1) if value & _SIX_BIT_SIGN else value
+
+
+def _row_staff_transposition(
+    payload: bytes, order: ByteOrder = "little"
+) -> dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]]:
+    """A row-era staff's transposition: key alteration **and** diatonic interval.
+
+    The `u16` at `IS+20` holds two signed 6-bit fields: the alteration in bits 0-5 and the
+    diatonic interval in bits 6-11 (bits 12-15 are flags, uninterpreted). Read across 27,184
+    row-era staves in 7,397 files, the same words keep meeting the same instruments, with the
+    instrument names read from the file itself:
+
+        0x0042 interval 1, alteration +2    B-flat clarinets and trumpets (3,228 staves)
+        0x0101 interval 4, alteration +1    F horns
+        0x0143 interval 5, alteration +3    E-flat horns, alto saxophone
+        0x8202 interval 8, alteration +2    tenor horn, bass clarinet (a ninth: an octave)
+        0x01C0 interval 7, alteration  0    double bass, guitar
+        0x0E40 interval -7, alteration 0    piccolo, recorders
+        0x0C80 interval -14, alteration 0   glockenspiel
+        0x00BD interval 2, alteration -3    clarinet in A
+
+    The alteration is **six-bit two's complement, not the four-bit sign-and-magnitude the
+    2011 reader uses**: for the A clarinet that gives -3 (a third down is three flats), where
+    four bits read -5. It also turns a French horn's 0x00FF into -1 rather than -7, which is
+    what produced "transposed key out of range" on the files that use it.
+
+    The 2011-era `.mus` stores the interval folded into -4..+2 (`docs/formats/
+    mus-binary-notes.md`), so `_staff_spec` leaves it absent there. The row eras do not fold.
+    """
+    raw = _u16(payload, _STAFF_TRANSPOSITION, order)
+    adjust = _signed_six(raw & _SIX_BITS)
+    interval = _signed_six((raw >> _INTERVAL_SHIFT) & _SIX_BITS)
+    if not adjust and not interval:
+        return {}
+    fields = {"adjust": str(adjust)}
+    if interval:
+        fields["interval"] = str(interval)
+    keysig = Record(tag="keysig", attrs={}, text="", fields=fields)
     return {
         "transposition": Record(tag="transposition", attrs={}, text="", fields={"keysig": keysig})
     }

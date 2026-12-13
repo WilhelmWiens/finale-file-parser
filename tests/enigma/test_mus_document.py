@@ -1055,3 +1055,26 @@ def test_the_tag_map_names_the_raw_tags_the_adapter_reads() -> None:
         "tupletDef": TAG_TUPLET_DEF,
         "lyrDataVerse": TAG_LYRIC_VERSE,
     }
+
+
+def test_a_row_era_staff_reads_its_transposition_as_two_signed_six_bit_fields() -> None:
+    """Words seen across 27,184 staves: 0x0042 B-flat, 0x8202 a ninth, 0x00BD A clarinet."""
+    from finale_file_parser.enigma.mus_document import _row_staff_transposition
+
+    def read(word: int) -> tuple[str | None, str | None]:
+        payload = bytes(20) + word.to_bytes(2, "little") + bytes(60)
+        fields = _row_staff_transposition(payload)
+        record = fields.get("transposition")
+        if record is None or isinstance(record, (str, tuple)):
+            return (None, None)
+        keysig = record.fields["keysig"]
+        assert not isinstance(keysig, (str, tuple))
+        adjust, interval = keysig.fields.get("adjust"), keysig.fields.get("interval")
+        return (str(adjust), str(interval) if interval is not None else None)
+
+    assert read(0x0000) == (None, None)
+    assert read(0x0042) == ("2", "1")
+    assert read(0x8202) == ("2", "8")
+    assert read(0x00BD) == ("-3", "2")  # clarinet in A: four-bit sign-magnitude would say -5
+    assert read(0x00FF) == ("-1", "3")  # French horn: four bits would say -7
+    assert read(0x0E40) == ("0", "-7")  # piccolo, sounds an octave higher

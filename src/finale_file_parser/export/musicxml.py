@@ -205,7 +205,13 @@ def _append_part(root: ET.Element, part: Part) -> None:
     divisions = _divisions_for(part)
     first = True
     for measure in part.measures:
-        _append_measure(element, measure, divisions, emit_divisions=first)
+        _append_measure(
+            element,
+            measure,
+            divisions,
+            emit_divisions=first,
+            transpose=part.transpose if first else None,
+        )
         first = False
 
 
@@ -288,11 +294,18 @@ def _is_glyph(text: str) -> bool:
 
 
 def _append_measure(
-    parent: ET.Element, measure: Measure, divisions: int, *, emit_divisions: bool
+    parent: ET.Element,
+    measure: Measure,
+    divisions: int,
+    *,
+    emit_divisions: bool,
+    transpose: tuple[int, int, int] | None = None,
 ) -> None:
     element = ET.SubElement(parent, "measure", number=str(measure.number))
     _append_barline(element, measure, "left")
-    _append_attributes(element, measure, divisions, emit_divisions=emit_divisions)
+    _append_attributes(
+        element, measure, divisions, emit_divisions=emit_divisions, transpose=transpose
+    )
     for words in measure.directions:
         # Before the notes: the marking applies to the measure, and a direction
         # placed after them would read as belonging to the next bar.
@@ -368,10 +381,16 @@ def _ending_text(ending: Ending) -> str:
 
 
 def _append_attributes(
-    element: ET.Element, measure: Measure, divisions: int, *, emit_divisions: bool
+    element: ET.Element,
+    measure: Measure,
+    divisions: int,
+    *,
+    emit_divisions: bool,
+    transpose: tuple[int, int, int] | None = None,
 ) -> None:
     needed = (
         emit_divisions
+        or transpose is not None
         or measure.key_fifths is not None
         or measure.time is not None
         or measure.clef_sign is not None
@@ -395,6 +414,13 @@ def _append_attributes(
         ET.SubElement(clef, "sign").text = measure.clef_sign
         if measure.clef_line is not None:
             ET.SubElement(clef, "line").text = str(measure.clef_line)
+    if transpose is not None:
+        diatonic, chromatic, octave_change = transpose
+        transposing = ET.SubElement(attributes, "transpose")
+        ET.SubElement(transposing, "diatonic").text = str(diatonic)
+        ET.SubElement(transposing, "chromatic").text = str(chromatic)
+        if octave_change:
+            ET.SubElement(transposing, "octave-change").text = str(octave_change)
 
 
 def _append_event(element: ET.Element, event: Event, voice: Voice, divisions: int) -> None:

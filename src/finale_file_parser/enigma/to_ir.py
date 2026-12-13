@@ -170,6 +170,7 @@ def build_score(document: EnigmaDocument) -> Score:
             name=names[staff].full or names[staff].abbreviated
             if staff in names
             else f"Staff {staff}",
+            transpose=_musicxml_transpose(transpositions.get(staff, _NO_TRANSPOSITION)),
             measures=tuple(
                 _measure(
                     staff=staff,
@@ -365,6 +366,31 @@ def _apply_beams(cell: _Cell) -> None:
 
 _MAX_FIFTHS = 7
 _FIFTHS_PER_CYCLE = 12
+_STEPS_PER_OCTAVE = 7
+_SEMITONES_PER_OCTAVE = 12
+_SEMITONES_PER_FIFTH = 7
+
+
+def _musicxml_transpose(transposition: StaffTransposition) -> tuple[int, int, int] | None:
+    """`<transpose>` as (diatonic, chromatic, octave-change), or None where the interval is unknown.
+
+    The sounding offset is the negation of the written one, with the whole octaves moved to
+    `octave-change`. Interval 1 with alteration +2 (B-flat) gives (-1, -2, 0); interval 8 with
+    +2 (a ninth: tenor horn) gives (-1, -2, -1); interval -2 with +3 (E-flat clarinet) gives
+    (+2, +3, 0): the three shapes in a Finale-made MusicXML of `Hast du schon empfangen`.
+    A staff whose source does not state an interval (the 2011-era `.mus`) gets None.
+    """
+    interval = transposition.interval
+    if not interval:
+        return None
+    octaves = int(interval / _STEPS_PER_OCTAVE)
+    below = (_SEMITONES_PER_FIFTH * transposition.adjust) % _SEMITONES_PER_OCTAVE
+    below += _SEMITONES_PER_OCTAVE * (interval // _STEPS_PER_OCTAVE)
+    return (
+        octaves * _STEPS_PER_OCTAVE - interval,
+        octaves * _SEMITONES_PER_OCTAVE - below,
+        -octaves,
+    )
 
 
 def _written_fifths(concert: int, transposition: StaffTransposition) -> int:

@@ -308,6 +308,11 @@ class Part:
     name: str
     measures: tuple[Measure, ...] = ()
 
+    transpose: tuple[int, int, int] | None = None
+    """MusicXML's `<transpose>` as (diatonic, chromatic, octave-change), where the source
+    states the staff's interval, else None. Either way the measures' `key_fifths` are the
+    *written* key."""
+
 
 @dataclass(frozen=True)
 class PartGroup:
