@@ -93,7 +93,8 @@ def _named(document: EnigmaDocument, record_field: object) -> str:
         number = int(record_field)
     except ValueError:
         return ""
-    return plain_text(text_block(document, number) or "")
+    # A name set over two lines reads as one: "Es-Horn 1\rEs-Horn 2" -> "Es-Horn 1 Es-Horn 2".
+    return " ".join(plain_text(text_block(document, number) or "").split())
 
 
 def staff_names(document: EnigmaDocument) -> dict[int, StaffNames]:

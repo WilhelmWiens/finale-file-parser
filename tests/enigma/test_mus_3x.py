@@ -48,7 +48,7 @@ def _entry(entnum: int, prev: int, nxt: int, dura: int, harm: int, alt: int = 0)
     return struct.pack("<IH", entnum, 0) + body.ljust(SLOT - 6, b"\x00")
 
 
-def _file(*, text: bytes | None = None, banner: bytes | None = None) -> bytes:
+def _file(*, text: bytes | None = None, banner: bytes | None = None, named: bool = False) -> bytes:
     """A 6/8 piece in C minor: two measures, three dotted-quarter-grouped notes."""
     others = (
         # MS: measpace, key (minor bank 1, three flats), beats 2 x divbeat 1536, flags
@@ -57,11 +57,14 @@ def _file(*, text: bytes | None = None, banner: bytes | None = None) -> bytes:
         # IS: three incidences, as in the ETF spec's worked example (clef 0 = treble)
         + _others_row(1, "IS", 0, 0, 0, 0, 0, 0)
         + _others_row(1, "IS", 0, 0, 5, 0, 0, 0)
-        + _others_row(1, "IS", -772, -772, -4, 0, 0, 0)
+        + _others_row(1, "IS", -772, -772, -4, 5 if named else 0, 0, 0)
         # FR: startEntry, endEntry as u32 pairs
         + _others_row(1, "FR", 1, 0, 2, 0, 0, 0)
         + _others_row(2, "FR", 3, 0, 3, 0, 0, 0)
     )
+    if named:
+        # TX(5): text block 5 shows ^block(7), as in the ETF spec's `^TX(1) 1 0 0 0 100 0`.
+        others += _others_row(5, "TX", 7, 0, 0, 0, 100, 0)
     details = (
         # 3.x GF: [frame1, clefID, ...] in a single incidence
         _details_row(1, 1, "GF", 1)
@@ -72,6 +75,11 @@ def _file(*, text: bytes | None = None, banner: bytes | None = None) -> bytes:
         + _details_row(0, 3, "ve", 1, 3)
     )
     entries = _entry(1, 0, 2, 1536, 4) + _entry(2, 1, 3, 1536, 2) + _entry(3, 2, 0, 3072, 0)
+    if named:
+        text = (
+            "^block(7)^font(Times)^size(12)Fl\xf6te\r\nzwei^end"
+            "^text^lyrics^verse(1)Gr\xfc-\xdfe Gott\r\n"
+        ).encode("latin-1")
     if text is None:
         # No `^end`: Finale 97 added it; a 3.x pool has none.
         text = "^text^lyrics^verse(1)Grü-ße Gott\r\n".encode("cp1252")
@@ -183,3 +191,16 @@ def test_a_hidden_spacer_with_no_note_value_is_dropped_and_the_chain_closed(tmp_
     assert "2" not in numbers
     first = next(r for r in document.entries.records if r.attrs["entnum"] == "1")
     assert first.attrs["next"] == "3"
+
+
+def test_a_staff_name_follows_staff_spec_to_text_block_to_block_text(tmp_path: Path) -> None:
+    """IS fullName -> TX row -> `^block(N)` in the text pool, two lines read as one."""
+    path = tmp_path / "named.mus"
+    path.write_bytes(_file(named=True))
+    score = build_score(read_mus_document(path))
+    assert [part.name for part in score.parts] == ["Flöte zwei"]
+
+
+def test_an_unnamed_staff_keeps_its_positional_label(mus: Path) -> None:
+    score = build_score(read_mus_document(mus))
+    assert [part.name for part in score.parts] == ["Staff 1"]

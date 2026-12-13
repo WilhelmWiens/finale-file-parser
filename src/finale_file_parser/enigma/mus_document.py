@@ -265,7 +265,7 @@ _TEXT_STREAM = 3
 """The payload stream holding ETF tagged text (`^verse(1)...^end`)."""
 
 _TEXT_SECTION = re.compile(
-    rb"\^(verse|chorus|section|expression|fileInfo)\((\d+)\)(.*?)\^end", re.DOTALL
+    rb"\^(verse|chorus|section|expression|fileInfo|block)\((\d+)\)(.*?)\^end", re.DOTALL
 )
 """One tagged text section. The body keeps its markup; `plain_text` strips it."""
 
@@ -732,12 +732,17 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                 )
             )
         elif tag == "IS":
+            staff_fields = _staff_spec(record.payload, rows.byte_order)
+            staff_fields.update(_staff_names(record.payload, rows.byte_order))
+            out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
+        elif tag == "TX":
+            # ETF: `^TX(cmper) textID ...`: the first field is the `^block(N)` the row shows.
             out.append(
                 Record(
-                    tag="staffSpec",
+                    tag="textBlock",
                     attrs=attrs,
                     text="",
-                    fields=_staff_spec(record.payload, rows.byte_order),
+                    fields={"textID": str(_u16(record.payload, 0, rows.byte_order))},
                 )
             )
         elif tag == "FR" and cmper in frames:
@@ -859,14 +864,14 @@ def _u32(payload: bytes, offset: int, order: ByteOrder = "little") -> int:
 _LYRIC_TEXT_TAGS = ("verse", "chorus", "section")
 
 _TEXT_SECTION_3X = re.compile(
-    rb"\^(verse|chorus|section)\((\d+)\)(.*?)(?=\^(?:verse|chorus|section|block|end)\b|\Z)",
+    rb"\^(verse|chorus|section|block)\((\d+)\)(.*?)(?=\^(?:verse|chorus|section|block|end)\b|\Z)",
     re.DOTALL,
 )
 """A 3.x text section runs to the next section or the end of the pool.
 
 Finale 97 added `^end` (`etfspec.pdf`: "added for Finale97"); a 3.x pool has none, so
-`_TEXT_SECTION` finds nothing in it. Only lyric sections are read: the sample holds
-nothing else, and `^block` text is not yet seen in a 3.x file."""
+`_TEXT_SECTION` finds nothing in it. Finale 97 does write `^end` and `^block` sections (staff
+names), and this pattern reads those too; the 3.5 sample holds lyrics only."""
 
 
 def _texts_records(path: str | os.PathLike[str], legacy_3x: bool = False) -> list[Record]:
@@ -888,6 +893,8 @@ def _texts_records(path: str | os.PathLike[str], legacy_3x: bool = False) -> lis
     section = _TEXT_SECTION_3X if legacy_3x else _TEXT_SECTION
     for match in section.finditer(streams[_TEXT_STREAM]):
         tag = match.group(1).decode("ascii")
+        # `^block` is `blockText` in a `.musx`, and `enigma.text.text_block` reads that name.
+        tag = "blockText" if tag == "block" else tag
         number = match.group(2).decode("ascii")
         if tag == "fileInfo":
             kind = _FILE_INFO_TYPES.get(match.group(2))
@@ -1260,6 +1267,26 @@ def _staff_spec(
     return {
         "transposition": Record(tag="transposition", attrs={}, text="", fields={"keysig": keysig})
     }
+
+
+_STAFF_FULL_NAME = 30
+_STAFF_ABBRV_NAME = 32
+"""`staffSpec`'s `fullName` and `abbrvName`, the last two fields of ETF's `^IS` order
+(`... stemReversal fullName abbrvName`). Each is a `^TX` row's number."""
+
+
+def _staff_names(payload: bytes, order: ByteOrder = "little") -> dict[str, str]:
+    """`fullName` and `abbrvName` where set, for the row eras.
+
+    Not used for a 2011-era record: there the same offsets did not resolve (a saxophone part
+    came out as 'B-flat Trumpet'), which is why names stay untranslated for that era.
+    """
+    out: dict[str, str] = {}
+    for name, offset in (("fullName", _STAFF_FULL_NAME), ("abbrvName", _STAFF_ABBRV_NAME)):
+        block = _u16(payload, offset, order)
+        if block:
+            out[name] = str(block)
+    return out
 
 
 def _meas_spec(
