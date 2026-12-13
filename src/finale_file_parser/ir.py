@@ -158,6 +158,10 @@ class Event:
     """Which finger plays this note, one entry per fingered pitch, in document
     order. Digits rather than numbers: MusicXML prints the text as given."""
 
+    slurs: tuple[tuple[str, int], ...] = ()
+    """Slur ends on this event, as ("start" | "stop", number): the number pairs a start with
+    its stop, so two slurs open together stay distinct."""
+
     articulations: tuple[str, ...] = ()
     """MusicXML articulation names -- "staccato", "accent", "tenuto",
     "strong-accent", "breath-mark" -- in document order."""

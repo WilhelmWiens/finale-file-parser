@@ -33,6 +33,8 @@ __all__ = ["MUSICXML_VERSION", "ExportError", "prints_as_words", "to_musicxml"]
 
 MUSICXML_VERSION = "4.0"
 
+_INVALID_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
 _DOCTYPE = (
     '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML '
     f'{MUSICXML_VERSION} Partwise//EN" '
@@ -80,7 +82,9 @@ def to_musicxml(score: Score) -> bytes:
         _append_part(root, part)
 
     ET.indent(root, space="  ")
-    body = ET.tostring(root, encoding="unicode")
+    # Text from a `.mus` can carry control bytes no XML 1.0 document may hold; one would make the
+    # whole file unreadable, so they are dropped here whatever field they reached.
+    body = _INVALID_XML.sub("", ET.tostring(root, encoding="unicode"))
     return f'<?xml version="1.0" encoding="UTF-8"?>\n{_DOCTYPE}\n{body}\n'.encode()
 
 
@@ -260,7 +264,8 @@ def _with_extension_roles(part: Part) -> Part:
                     # The text must be real: a blank hidden lyric is dropped on import.
                     add(stream[ended_at][2], Lyric(number=lyric.number, text="x", hidden=True))
     _offset_verse_numbers(streams, replaced)
-    if not replaced:
+    numbered = _number_slurs(part)
+    if not replaced and not numbered:
         return part
     return replace(
         part,
@@ -270,12 +275,7 @@ def _with_extension_roles(part: Part) -> Part:
                 voices=tuple(
                     replace(
                         voice,
-                        events=tuple(
-                            replace(event, lyrics=replaced[id(event)])
-                            if id(event) in replaced
-                            else event
-                            for event in voice.events
-                        ),
+                        events=tuple(_rebuilt(event, replaced, numbered) for event in voice.events),
                     )
                     for voice in measure.voices
                 ),
@@ -283,6 +283,66 @@ def _with_extension_roles(part: Part) -> Part:
             for measure in part.measures
         ),
     )
+
+
+def _rebuilt(
+    event: Event,
+    lyrics: dict[int, tuple[Lyric, ...]],
+    slurs: dict[int, tuple[tuple[str, int], ...]],
+) -> Event:
+    changes: dict[str, object] = {}
+    if id(event) in lyrics:
+        changes["lyrics"] = lyrics[id(event)]
+    if id(event) in slurs:
+        changes["slurs"] = slurs[id(event)]
+    return replace(event, **changes) if changes else event  # type: ignore[arg-type]
+
+
+_MAX_SLUR_NUMBER = 16
+"""MusicXML allows slur numbers 1-16."""
+
+
+def _number_slurs(part: Part) -> dict[int, tuple[tuple[str, int], ...]]:
+    """Slur ends with MusicXML numbers: the lowest not held by a slur that is still open.
+
+    Ids arrive from the source; numbers are assigned in the order the notes are written, so two
+    slurs open at once never share one (a count handed out in shape order collided in 32 of
+    1,487 files) and a staff with no overlap uses 1 throughout. A slur that finds all 16 taken is
+    dropped, and its stop with it.
+    """
+    open_numbers: dict[int, int] = {}
+    shape_of: dict[tuple[int, int], int] = {}
+    out: dict[int, tuple[tuple[str, int], ...]] = {}
+    for measure in part.measures:
+        for voice in measure.voices:
+            for event in voice.events:
+                if not event.slurs:
+                    continue
+                marks: list[tuple[str, int]] = []
+                # Stops first, so a note that ends one slur and begins another can reuse its number.
+                for role, shape in sorted(event.slurs, key=lambda mark: mark[0] != "stop"):
+                    if role == "stop":
+                        number = open_numbers.pop(shape, None)
+                        if number is not None:
+                            marks.append(("stop", number))
+                        continue
+                    taken = set(open_numbers.values())
+                    free = next((n for n in range(1, _MAX_SLUR_NUMBER + 1) if n not in taken), None)
+                    if free is None:
+                        continue
+                    open_numbers[shape] = free
+                    shape_of[(id(event), free)] = shape
+                    marks.append(("start", free))
+                out[id(event)] = tuple(marks)
+    # A slur whose stop came before its start in writing order is still open here: a start with
+    # no stop would be dropped or stretched by a reader, so it goes.
+    unmatched = {
+        (key, number) for (key, number), shape in shape_of.items() if shape in open_numbers
+    }
+    return {
+        key: tuple(mark for mark in marks if (key, mark[1]) not in unmatched or mark[0] != "start")
+        for key, marks in out.items()
+    }
 
 
 _VERSE_NUMBER = re.compile(r"\d{1,2}\.")
@@ -656,12 +716,15 @@ def _append_note(
     # them -- repeating per pitch would print the staccato three times.
     marks = () if chord else event.articulations
     digits = () if chord else event.fingerings
-    if event.tie_start or event.tie_end or marks or digits:
+    slurs = () if chord else event.slurs
+    if event.tie_start or event.tie_end or marks or digits or slurs:
         notations = ET.SubElement(note, "notations")
         if event.tie_end:
             ET.SubElement(notations, "tied", type="stop")
         if event.tie_start:
             ET.SubElement(notations, "tied", type="start")
+        for role, number in slurs:
+            ET.SubElement(notations, "slur", type=role, number=str(number))
         if marks:
             articulations = ET.SubElement(notations, "articulations")
             for name in marks:

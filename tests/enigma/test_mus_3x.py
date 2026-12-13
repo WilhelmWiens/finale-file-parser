@@ -54,6 +54,7 @@ def _file(
     banner: bytes | None = None,
     named: bool = False,
     articulated: bool = False,
+    slurred: bool = False,
 ) -> bytes:
     """A 6/8 piece in C minor: two measures, three dotted-quarter-grouped notes."""
     others = (
@@ -76,6 +77,15 @@ def _file(
         others += _others_row(1, "IX", 62, 6144, 0, 0, 0, 536) + b"".join(
             _others_row(1, "IX", 62, 6144, 0, -4, 16, 97) for _ in range(3)
         )
+    if slurred:
+        # Sx(507): a smart shape of type 15 (a slur) from entry 1 to entry 2, over 8 incidences.
+        words = [0] * 48
+        words[0], words[5], words[20] = 15, 1, 2
+        others += b"".join(_others_row(507, "Sx", *words[i : i + 6]) for i in range(0, 48, 6))
+        # A stale shape no entry points at must not become a slur.
+        stale = [0] * 48
+        stale[0], stale[5], stale[20] = 15, 2, 3
+        others += b"".join(_others_row(508, "Sx", *stale[i : i + 6]) for i in range(0, 48, 6))
     details = (
         # 3.x GF: [frame1, clefID, ...] in a single incidence
         _details_row(1, 1, "GF", 1)
@@ -85,6 +95,8 @@ def _file(
         + _details_row(0, 2, "ve", 1, 2)
         + _details_row(0, 3, "ve", 1, 3)
     )
+    if slurred:
+        details += _details_row(0, 1, "Ex", 507) + _details_row(0, 2, "Ex", 507)
     if articulated:
         # IM(0,1): entry 1 stores the same assignment twice, as real files do.
         details += _details_row(0, 1, "IM", 1, 2, 0, 0, 0) + _details_row(0, 1, "IM", 1, 6, 0, 0, 0)
@@ -227,3 +239,14 @@ def test_a_duplicated_articulation_assignment_prints_once(tmp_path: Path) -> Non
     first = next(root.iter("note"))
     assert [child.tag for child in first.find("notations/articulations") or []] == ["accent"]
     assert len(list(root.iter("accent"))) == 1
+
+
+def test_a_smart_shape_an_entry_points_at_is_a_slur_and_a_stale_one_is_not(tmp_path: Path) -> None:
+    path = tmp_path / "slur.mus"
+    path.write_bytes(_file(slurred=True))
+    root = ET.fromstring(to_musicxml(build_score(read_mus_document(path))))
+    marks = [
+        [(s.get("type"), s.get("number")) for s in note.findall("notations/slur")]
+        for note in root.iter("note")
+    ]
+    assert marks == [[("start", "1")], [("stop", "1")], []]

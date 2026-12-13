@@ -34,6 +34,7 @@ from finale_file_parser.enigma.lyrics import lyrics_by_entry
 from finale_file_parser.enigma.music import read_entry
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
+from finale_file_parser.enigma.slurs import slurs_by_entry
 from finale_file_parser.enigma.text import file_info, staff_names
 from finale_file_parser.enigma.timesig import TimeSignature as EnigmaTimeSignature
 from finale_file_parser.enigma.timesig import time_signatures
@@ -113,6 +114,7 @@ def build_score(document: EnigmaDocument) -> Score:
     lyrics = lyrics_by_entry(document)
     articulations = articulations_by_entry(document)
     fingerings = fingerings_by_entry(document)
+    slurs = slurs_by_entry(document, location, {n: i for i, n in enumerate(chain.order)})
 
     # One pass, in chain order, so a measure's notes come out in playing order
     # rather than document order.
@@ -141,6 +143,7 @@ def build_score(document: EnigmaDocument) -> Score:
                     lyrics=lyrics.get(entnum, ()),
                     articulations=articulations.get(entnum, ()),
                     fingerings=fingerings.get(entnum, ()),
+                    slurs=slurs.get(entnum, ()),
                 )
             )
 
@@ -431,6 +434,7 @@ def _event(
     lyrics: tuple[EnigmaLyric, ...] = (),
     articulations: tuple[str, ...] = (),
     fingerings: tuple[str, ...] = (),
+    slurs: tuple[tuple[str, int], ...] = (),
 ) -> Event:
     entry = read_entry(record)
     key = decode_key(key_raw)
@@ -468,6 +472,7 @@ def _event(
             for lyric in sorted(lyrics, key=lambda item: item.number)
         ),
         articulations=articulations,
+        slurs=slurs,
         fingerings=fingerings,
     )
 

@@ -763,3 +763,46 @@ def test_a_placeholder_part_name_is_empty_so_no_label_is_printed() -> None:
     )
     root = ET.fromstring(to_musicxml(score))
     assert [p.text for p in root.iter("part-name")] == [None, "Flute"]
+
+
+def test_a_control_character_in_text_never_reaches_the_xml() -> None:
+    """XML 1.0 cannot hold it; one stray byte would make MuseScore refuse the whole file."""
+    measure = Measure(number=1, voices=(Voice(number=1, events=(_sung(),)),))
+    score = Score(
+        parts=(Part(id="P1", name="Horn\x10\x01 1", measures=(measure,)),),
+        title="Tuba\x04 2",
+    )
+    root = ET.fromstring(to_musicxml(score))
+    assert root.findtext("work/work-title") == "Tuba 2"
+    assert root.findtext("part-list/score-part/part-name") == "Horn 1"
+
+
+def _slur_marks(*events: Event) -> list[list[tuple[str, int]]]:
+    root = ET.fromstring(to_musicxml(_score(*events)))
+    return [
+        [(s.get("type") or "", int(s.get("number") or 0)) for s in note.findall("notations/slur")]
+        for note in root.iter("note")
+    ]
+
+
+def _with_slurs(*marks: tuple[str, int]) -> Event:
+    return Event(
+        duration=Fraction(1, 4),
+        written_duration=Fraction(1, 4),
+        pitches=(Pitch(step="C", alteration=0, octave=4),),
+        slurs=marks,
+    )
+
+
+def test_overlapping_slurs_get_different_numbers_and_sequential_ones_reuse_them() -> None:
+    assert _slur_marks(
+        _with_slurs(("start", 7)),
+        _with_slurs(("start", 9)),
+        _with_slurs(("stop", 7)),
+        _with_slurs(("stop", 9), ("start", 11)),
+        _with_slurs(("stop", 11)),
+    ) == [[("start", 1)], [("start", 2)], [("stop", 1)], [("stop", 2), ("start", 1)], [("stop", 1)]]
+
+
+def test_a_slur_that_never_closes_is_dropped() -> None:
+    assert _slur_marks(_with_slurs(("start", 3)), _with_slurs()) == [[], []]

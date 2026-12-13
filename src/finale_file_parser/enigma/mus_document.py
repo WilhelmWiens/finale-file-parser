@@ -775,8 +775,18 @@ def _3x_clef_options() -> Record:
     return Record(tag="clefOptions", attrs={}, text="", fields={"clefDef": tuple(definitions)})
 
 
+def _attached_shapes(rows: MusRows) -> set[int]:
+    """Smart shape ids some entry points at, through its `Ex` detail (first word = the id)."""
+    return {
+        _u16(record.payload, 0, rows.byte_order)
+        for (tag, _a, _b), record in rows.details.items()
+        if tag == "Ex" and len(record.payload) >= 2
+    }
+
+
 def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) -> list[Record]:
     out: list[Record] = []
+    attached = _attached_shapes(rows)
     for (tag, cmper), record in rows.others.items():
         attrs = {"cmper": str(cmper)}
         if tag == "MS":
@@ -806,6 +816,26 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                             fields={"inst": str(staff)},
                         )
                     )
+        elif tag == "Sx" and cmper in attached and len(record.payload) >= _SX_END_ENTRY + 4:
+            # ETF smart shape: a type word, then the left and right endpoints, each naming its
+            # entry as a u32 (`Sx(507)` = type 15, start entry 3914, end entry 3918). Type 15 is
+            # a slur: all 10 shapes the sample attaches are, at the measures of the 10 slurs
+            # in a Finale-made export of the same piece. Other types are not translated.
+            if _u16(record.payload, 0, rows.byte_order) == _SX_SLUR:
+                out.append(
+                    Record(
+                        tag="smartShape",
+                        attrs=attrs,
+                        text="",
+                        fields={
+                            "kind": "slur",
+                            "startEntry": str(
+                                _u32(record.payload, _SX_START_ENTRY, rows.byte_order)
+                            ),
+                            "endEntry": str(_u32(record.payload, _SX_END_ENTRY, rows.byte_order)),
+                        },
+                    )
+                )
         elif tag == "IX" and len(record.payload) >= _ROWS_ARTIC_DEF_MIN:
             # ETF: an `IX` other is an articulation definition; its first word is the main
             # character (46 staccato, 62 accent, ...), at +0 in every one of 12 versions sampled.
@@ -929,6 +959,11 @@ symbol. A group with no symbol only joins barlines, which could not be checked a
 export (it exports a bracket and a barline group the file has more of), so only groups that
 draw something, over more than one staff and once per span, are kept."""
 
+
+_SX_SLUR = 15
+_SX_START_ENTRY = 10
+_SX_END_ENTRY = 40
+"""Byte offsets of the two endpoints' entry numbers inside an `Sx` payload (words 5 and 20)."""
 
 _ROWS_ARTIC_DEF_MIN = 12
 _ROWS_INST_SLOT = 12

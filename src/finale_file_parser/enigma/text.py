@@ -28,9 +28,11 @@ _MARKUP = re.compile(r"\^[A-Za-z]+\([^)]*\)")
 """An Enigma text command as EnigmaXML writes it: a caret, a name, and
 parenthesised arguments."""
 
-_BINARY_MARKUP = re.compile(r"\^[^\x00-\x7f].{4}", re.DOTALL)
+_BINARY_MARKUP = re.compile(r"\^(?:\ufffd.{8}|[^\x00-\x7f].{4})", re.DOTALL)
 """The same command in the dialect a `.mus` text stream uses: a caret, a
-high-byte opcode, and four argument bytes.
+high-byte opcode, and four argument bytes -- eight for the font command, whose opcode 0x81 is
+undefined in cp1252 and so decodes to U+FFFD (`^\x81\x10\x10\x10\x10\x10\x10\x0f\x04` set a
+font in 29 of 1,487 sampled files).
 
 A `.mus` writes `^\x85\x01\x01\x02\x08` where a `.musx` writes `^size(13)`.
 Both are commands rather than content, so both are stripped. The pattern is
@@ -43,6 +45,10 @@ U+2026, U+2020 and U+201E, all outside Latin-1. Matching the Latin-1 range left
 that markup in the text, which is why a `.mus` staff name came back as
 `^\u2026\x01\x01\x01\n^\u2020\x01\x01\x01\rScore` rather than `Score`.
 """
+
+_CONTROL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
+"""Control characters left once the markup is gone: arguments of a command whose length this does
+not know. They are never text, and XML cannot hold them."""
 
 _TEXT_BLOCK = "textBlock"
 _BLOCK_TEXT = "blockText"
@@ -69,7 +75,8 @@ def plain_text(markup: str) -> str:
     Handles both dialects: EnigmaXML's `^name(args)` and the binary
     `^<opcode><4 bytes>` a `.mus` text stream uses.
     """
-    return _BINARY_MARKUP.sub("", _MARKUP.sub("", markup)).strip()
+    text = _BINARY_MARKUP.sub("", _MARKUP.sub("", markup.replace("^\u2019", "\u266d")))
+    return _CONTROL.sub("", text).strip()
 
 
 def text_block(document: EnigmaDocument, number: int) -> str | None:
