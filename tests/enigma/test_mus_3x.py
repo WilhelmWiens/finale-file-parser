@@ -1,0 +1,146 @@
+"""End-to-end tests for a Finale 3.x `.mus`, built from a synthetic file.
+
+Nothing here is copied from a real score: every value is authored for the test, in
+the layout `docs/formats/mus-3x-container.md` describes. The container is four
+uncompressed pool records (kinds 1-4); the rows are ETF's 16-byte rows.
+"""
+
+from __future__ import annotations
+
+import struct
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+from finale_file_parser import build_score, detect_version, to_musicxml
+from finale_file_parser.enigma.mus_document import read_mus_document
+from finale_file_parser.enigma.mus_payload import read_mus_pools
+
+SLOT = 38
+SETBIT = 0x80000000
+NOTEBIT = 0x40000000
+BEATBIT = 0x00000800
+OPTIONS = 65534
+
+
+def _others_row(cmper: int, tag: str, *words: int) -> bytes:
+    """An `others` row: cmper, the tag stored reversed (little-endian), 6 words."""
+    padded = list(words) + [0] * (6 - len(words))
+    return struct.pack("<H", cmper) + tag.encode()[::-1] + struct.pack("<6h", *padded)
+
+
+def _details_row(cmper1: int, cmper2: int, tag: str, *words: int) -> bytes:
+    padded = list(words) + [0] * (5 - len(words))
+    return struct.pack("<HH", cmper1, cmper2) + tag.encode()[::-1] + struct.pack("<5h", *padded)
+
+
+def _entry(entnum: int, prev: int, nxt: int, dura: int, harm: int, alt: int = 0) -> bytes:
+    """One 38-byte entry slot holding a single note."""
+    tcd = (harm << 4) | (alt & 0xF)
+    body = (
+        struct.pack("<II", prev, nxt)
+        + struct.pack("<HH", dura, 0)
+        + struct.pack("<I", SETBIT | NOTEBIT | BEATBIT)
+        + struct.pack("<HH", 0, 1)
+        + struct.pack("<HI", tcd, SETBIT | (1 << 16))
+    )
+    return struct.pack("<IH", entnum, 0) + body.ljust(SLOT - 6, b"\x00")
+
+
+def _file(*, text: bytes | None = None, banner: bytes | None = None) -> bytes:
+    """A 6/8 piece in C minor: two measures, three dotted-quarter-grouped notes."""
+    others = (
+        # MS: measpace, key (minor bank 1, three flats), beats 2 x divbeat 1536, flags
+        _others_row(1, "MS", 300, 0x01FD, 2, 1536, 6, 16)
+        + _others_row(2, "MS", 300, 0x01FD, 2, 1536, 6, 16)
+        # IS: three incidences, as in the ETF spec's worked example (clef 0 = treble)
+        + _others_row(1, "IS", 0, 0, 0, 0, 0, 0)
+        + _others_row(1, "IS", 0, 0, 5, 0, 0, 0)
+        + _others_row(1, "IS", -772, -772, -4, 0, 0, 0)
+        # FR: startEntry, endEntry as u32 pairs
+        + _others_row(1, "FR", 1, 0, 2, 0, 0, 0)
+        + _others_row(2, "FR", 3, 0, 3, 0, 0, 0)
+    )
+    details = (
+        # 3.x GF: [frame1, clefID, ...] in a single incidence
+        _details_row(1, 1, "GF", 1)
+        + _details_row(1, 2, "GF", 2)
+        # lyrics: verse 1, syllable n on entry n (entry key = two words, high first)
+        + _details_row(0, 1, "ve", 1, 1)
+        + _details_row(0, 2, "ve", 1, 2)
+        + _details_row(0, 3, "ve", 1, 3)
+    )
+    entries = _entry(1, 0, 2, 1536, 4) + _entry(2, 1, 3, 1536, 2) + _entry(3, 2, 0, 3072, 0)
+    if text is None:
+        # No `^end`: Finale 97 added it; a 3.x pool has none.
+        text = "^text^lyrics^verse(1)Grü-ße Gott\r\n".encode("cp1252")
+    header = bytearray(b"\x00" * 0x200)
+    header[0:18] = b"ENIGMA BINARY FILE"
+    banner = banner or b"Finale(R) 3.5 Copyright (c) 1995 Coda Music Technology"
+    header[0x20 : 0x20 + len(banner)] = banner
+    header[0x66:0x69] = bytes([95, 1, 1])
+    header[0x70:0x74] = b"FIN\x00"
+    header[0x74:0x78] = b"WIN\x00"
+    out = bytes(header)
+    for kind, pool in enumerate((others, details, entries, text), start=1):
+        out += struct.pack("<HI", kind, 6 + len(pool)) + pool
+    return out
+
+
+@pytest.fixture
+def mus(tmp_path: Path) -> Path:
+    path = tmp_path / "piece.mus"
+    path.write_bytes(_file())
+    return path
+
+
+def test_the_version_is_reported_as_a_numbered_release(mus: Path) -> None:
+    assert detect_version(mus).label == "Finale 3.5"
+
+
+def test_the_pools_are_found_without_decompression(mus: Path) -> None:
+    sizes = {pool.kind: len(pool.data) for pool in read_mus_pools(mus)}
+    assert sizes[15] == 16 * 7  # others rows
+    assert sizes[17] == SLOT * 3  # entries
+
+
+def test_a_3x_gf_names_its_frame_at_offset_zero(mus: Path) -> None:
+    document = read_mus_document(mus)
+    first = document.details.get("gfhold", 1, 1)
+    second = document.details.get("gfhold", 1, 2)
+    assert first is not None and second is not None
+    assert first.fields["frame1"] == "1"
+    assert second.fields["frame1"] == "2"
+
+
+def test_lyrics_are_assigned_per_entry_and_decoded_as_cp1252(mus: Path) -> None:
+    root = ET.fromstring(to_musicxml(build_score(read_mus_document(mus))))
+    syllables = [
+        (n.findtext("lyric/syllabic"), n.findtext("lyric/text")) for n in root.iter("note")
+    ]
+    assert syllables == [("begin", "Grü"), ("end", "ße"), ("single", "Gott")]
+
+
+def test_the_piece_converts_with_its_key_time_clef_and_pitches(mus: Path) -> None:
+    root = ET.fromstring(to_musicxml(build_score(read_mus_document(mus))))
+    attributes = root.find("part/measure/attributes")
+    assert attributes is not None
+    assert attributes.findtext("key/fifths") == "-3"
+    assert attributes.findtext("key/mode") == "minor"
+    assert attributes.findtext("time/beats") == "6"
+    assert attributes.findtext("time/beat-type") == "8"
+    assert attributes.findtext("clef/sign") == "G"
+    # harmLev 4, 2, 0 from the C-minor tonic at middle C: G4, Eb4, C4
+    pitches = [
+        (p.findtext("step"), p.findtext("alter"), p.findtext("octave")) for p in root.iter("pitch")
+    ]
+    assert pitches == [("G", None, "4"), ("E", "-1", "4"), ("C", None, "4")]
+    assert len(root.findall("part/measure")) == 2
+
+
+def test_a_text_pool_with_no_lyrics_still_converts(tmp_path: Path) -> None:
+    path = tmp_path / "plain.mus"
+    path.write_bytes(_file(text=b"^text"))
+    root = ET.fromstring(to_musicxml(build_score(read_mus_document(path))))
+    assert root.find(".//lyric") is None

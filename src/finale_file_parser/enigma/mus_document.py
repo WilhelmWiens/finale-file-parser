@@ -379,6 +379,18 @@ bytes ahead of it, and the staff spec's incidence count is what tells the eras
 apart -- three in a 2001 file, six in a 2005 one. See
 `docs/formats/mus-dcl-container.md`."""
 
+_GF_3X_FRAME = 0
+_GF_3X_CLEF = 2
+"""Where a Finale 3.x `GF` record keeps its one frame reference and its clef.
+
+A 3.x `GF` is a single 10-byte incidence, not the 2001-2005 era's two or three:
+`[frame1, clefID, ...]`. Evidence is one file (Finale 3.5): staff 1, measure *m*
+holds `(m, 0, 0, 0, 0)` -- frame *m* with the default clef, 17 of 17 -- and staff 2
+holds a single record `(0, 3, 0, 0, 0)`, no frame and clef 3, which is the bass clef
+that staff's `staffSpec.defaultClef` already names. The remaining three words are 0
+throughout; where a second layer's frame would live is **unknown** -- the sample has
+only one layer. See `docs/formats/mus-3x-container.md`."""
+
 _FRAME_LAYERS = 4
 """Frame slots per `GF` record, one per Finale layer.
 
@@ -421,6 +433,7 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     differ, and the field decoders above are shared rather than reimplemented.
     """
     rows = read_mus_rows(path)
+    legacy = _is_3x(path)
     if not any(tag == "GF" for tag, _, _ in rows.details):
         # No frame holds means nothing places music on a staff. Three corpus
         # documents are like this, and all three also carry an empty entry pool:
@@ -430,7 +443,7 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     entries = read_mus_entry_records(path)
     live = {int(record.attrs["entnum"]) for record in entries}
     frames, dropped = _rows_frames(rows, live)
-    gfholds = _rows_details(rows, dropped)
+    gfholds = _rows_details(rows, dropped, legacy_3x=legacy)
     kept = _live_entries(entries, frames, gfholds)
     if entries and not kept:
         # The pool holds music but no frame reaches any of it. Pruning would
@@ -445,11 +458,11 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         version=_VERSION,
         header=Pool(records=_EMPTY),
         mappings=Pool(records=_EMPTY),
-        options=OptionsPool(records=tuple(_rows_options(rows))),
+        options=OptionsPool(records=tuple(_rows_options(rows, legacy_3x=legacy))),
         others=OthersPool(records=tuple(_rows_others(rows, frames))),
         details=DetailsPool(records=tuple(gfholds)),
         entries=EntriesPool(records=kept),
-        texts=TextsPool(records=tuple(_texts_records(path))),
+        texts=TextsPool(records=tuple(_texts_records(path, legacy_3x=legacy))),
     )
 
 
@@ -574,9 +587,23 @@ length -- 288 and 324 are both divisible by 18 and by 12 -- but from the byte
 identity above: these are the 2011 era's own 18-byte entries."""
 
 
-def _rows_options(rows: MusRows) -> list[Record]:
+_3X_CLEFS = {0: (-10, 38), 3: (2, 63)}
+"""Finale 3.x's clefs by index: `(adjust, Maestro character)`.
+
+A 3.x file carries **no clef table** -- no options record holds a Maestro clef
+character, and the clef indices are fixed by the program. Index 0 is treble and 3 is
+bass: `staffSpec.defaultClef` 0 and 3 in the sample (ETF's own `IS` example says
+"clefs: 0 (treble clef)"), and the same two indices are the ones the 2011 corpus
+selects, with the same `adjust` the module derives for them (`to_ir._CLEF_ANCHORS`).
+Other indices are left undefined rather than guessed, so a staff selecting one gets
+no clef rather than a wrong one."""
+
+
+def _rows_options(rows: MusRows, legacy_3x: bool = False) -> list[Record]:
     """The document-wide options the 2001-2005 reader can translate: the clef
     table, so far -- and, until this, nothing at all."""
+    if legacy_3x:
+        return [_3x_clef_options()]
     record = rows.others.get((_ROWS_CLEF_OPTIONS, OPTIONS_CMPER))
     if record is None or not record.payload:
         return []
@@ -590,6 +617,19 @@ def _rows_options(rows: MusRows) -> list[Record]:
         for at in range(0, len(record.payload), _ROWS_CLEF_STRIDE)
     )
     return [Record(tag="clefOptions", attrs={}, text="", fields={"clefDef": definitions})]
+
+
+def _3x_clef_options() -> Record:
+    """An 18-entry clef table holding the clefs a 3.x file can select."""
+    stride = _ROWS_CLEF_STRIDE
+    definitions = []
+    for index in range(18):
+        adjust, char = _3X_CLEFS.get(index, (0, 0))
+        entry = bytearray(stride)
+        entry[0:2] = adjust.to_bytes(2, "little", signed=True)
+        entry[2:4] = char.to_bytes(2, "little")
+        definitions.append(_clef_def(bytes(entry), stride))
+    return Record(tag="clefOptions", attrs={}, text="", fields={"clefDef": tuple(definitions)})
 
 
 def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) -> list[Record]:
@@ -626,16 +666,18 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
     return out
 
 
-def _rows_details(rows: MusRows, dropped: set[int]) -> list[Record]:
-    base = _rows_frame_base(rows)
+def _rows_details(rows: MusRows, dropped: set[int], legacy_3x: bool = False) -> list[Record]:
+    base = _GF_3X_FRAME if legacy_3x else _rows_frame_base(rows)
+    clef_at = _GF_3X_CLEF if legacy_3x else 0
+    layers = 1 if legacy_3x else _FRAME_LAYERS
     out: list[Record] = []
     for (tag, cmper1, cmper2), record in rows.details.items():
         if tag != "GF":
             continue
         fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
-            "clefID": str(_u16(record.payload, 0, rows.byte_order))
+            "clefID": str(_u16(record.payload, clef_at, rows.byte_order))
         }
-        for layer in range(_FRAME_LAYERS):
+        for layer in range(layers):
             frame = _u16(record.payload, base + 2 * layer, rows.byte_order)
             # A dropped frame's reference goes too: a gfhold naming a frameSpec
             # that is not there is rejected the same way a broken chain is.
@@ -649,6 +691,59 @@ def _rows_details(rows: MusRows, dropped: set[int]) -> list[Record]:
                 fields=fields,
             )
         )
+    if legacy_3x:
+        out.extend(_3x_lyrics(rows))
+    return out
+
+
+_3X_LYRIC_TAGS = {"ve": "lyrDataVerse", "ch": "lyrDataChorus", "se": "lyrDataSection"}
+"""ETF's lyric entry details: `ve` verse, `ch` chorus, `se` section (etfspec.pdf)."""
+
+_3X_LYRIC_INCIDENCE = 10
+"""One assignment per incidence: `[verse, syllable, 0, 0, wext]`, five u16s.
+`^ve(0,1) 1 1 0 0 0` in the ETF spec is "verse 1, syllable n"; the last word is the
+word extension, matching `_LYRIC_WEXT` (byte 8) in the packed 2011 layout."""
+
+
+def _3x_lyrics(rows: MusRows) -> list[Record]:
+    """The lyric assignments of a 3.x file, one record per (entry, verse).
+
+    Entry details are keyed by entry number split into two words, high first. Each
+    incidence names a verse and a 1-based syllable of that verse's text. Verified
+    on one file: every `ve` and `ch` assignment indexes a syllable of its own verse
+    (verse maximums 34/33/36/35 against 34/34/36/36 tokens; chorus 31 against 31),
+    and the syllables land on consecutive entries in playing order.
+    """
+    out: list[Record] = []
+    seen: set[tuple[str, int, int]] = set()
+    counts: dict[tuple[str, int], int] = {}
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        name = _3X_LYRIC_TAGS.get(tag)
+        if name is None:
+            continue
+        entnum = (cmper1 << 16) | cmper2
+        for index in range(len(record.payload) // _3X_LYRIC_INCIDENCE):
+            at = index * _3X_LYRIC_INCIDENCE
+            number = _u16(record.payload, at, rows.byte_order)
+            if not number or (name, entnum, number) in seen:
+                continue
+            seen.add((name, entnum, number))
+            fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
+                "lyricNumber": str(number),
+                "syll": str(_u16(record.payload, at + 2, rows.byte_order)),
+            }
+            if _u16(record.payload, at + 8, rows.byte_order):
+                fields["wext"] = ""
+            inci = counts.get((name, entnum), 0)
+            counts[(name, entnum)] = inci + 1
+            out.append(
+                Record(
+                    tag=name,
+                    attrs={"entnum": str(entnum), "inci": str(inci)},
+                    text="",
+                    fields=fields,
+                )
+            )
     return out
 
 
@@ -660,7 +755,18 @@ def _u32(payload: bytes, offset: int, order: ByteOrder = "little") -> int:
     return int.from_bytes(payload[offset : offset + 4], order)
 
 
-def _texts_records(path: str | os.PathLike[str]) -> list[Record]:
+_TEXT_SECTION_3X = re.compile(
+    rb"\^(verse|chorus|section)\((\d+)\)(.*?)(?=\^(?:verse|chorus|section|block|end)\b|\Z)",
+    re.DOTALL,
+)
+"""A 3.x text section runs to the next section or the end of the pool.
+
+Finale 97 added `^end` (`etfspec.pdf`: "added for Finale97"); a 3.x pool has none, so
+`_TEXT_SECTION` finds nothing in it. Only lyric sections are read: the sample holds
+nothing else, and `^block` text is not yet seen in a 3.x file."""
+
+
+def _texts_records(path: str | os.PathLike[str], legacy_3x: bool = False) -> list[Record]:
     """The text stream's tagged sections as Enigma text records.
 
     A `.mus` keeps these as ETF tagged text rather than as binary records, so
@@ -676,7 +782,8 @@ def _texts_records(path: str | os.PathLike[str]) -> list[Record]:
     fallback = _FALLBACK_ENCODING.get(_banner_platform(path) or "", "cp1252")
     out: list[Record] = []
     seen: set[tuple[str, str]] = set()
-    for match in _TEXT_SECTION.finditer(streams[_TEXT_STREAM]):
+    section = _TEXT_SECTION_3X if legacy_3x else _TEXT_SECTION
+    for match in section.finditer(streams[_TEXT_STREAM]):
         tag = match.group(1).decode("ascii")
         number = match.group(2).decode("ascii")
         if tag == "fileInfo":
@@ -708,6 +815,12 @@ def _banner_platform(path: str | os.PathLike[str]) -> str | None:
     with open(path, "rb") as handle:
         stamp = mus_header.parse(handle.read(mus_header.MUS_METADATA_SIZE))
     return stamp.created.platform if stamp.created else None
+
+
+def _is_3x(path: str | os.PathLike[str]) -> bool:
+    """Was this file written by a numbered Finale release (3.x), not a year-named one?"""
+    with open(path, "rb") as handle:
+        return mus_header.parse(handle.read(mus_header.MUS_METADATA_SIZE)).release is not None
 
 
 def _banner_year(path: str | os.PathLike[str]) -> int | None:

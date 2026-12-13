@@ -45,14 +45,36 @@ characters are stored reversed. Both are ETF's "6 twobytes" / "5 twobytes" per i
 
 ## What differs from the DCL era in the rows
 
-Recorded as found; see `ARCHITECTURE.md` once decoded.
+All of it observed on the one sample; each point says what evidence it rests on.
 
-- `GF` (frame hold) is **one 10-byte incidence** here. In the sample, staff 1 measure *m*
-  holds `(m, 0, 0, 0, 0)`; staff 2 measure 1 holds `(0, 3, 0, 0, 0)`. Frame numbers start at
-  +0, not at +4 (3-incidence `IS`) or +6 as `_rows_frame_base` assumes.
-- `FR(3)` spans entries 7..69 although `FR(4)` starts at 11: spans overlap.
+- **`GF` (frame hold) is one 10-byte incidence: `[frame1, clefID, 0, 0, 0]`.** Staff 1,
+  measure *m* holds `(m, 0, 0, 0, 0)` for all 17 measures; staff 2 holds one record,
+  `(0, 3, 0, 0, 0)` -- no frame, clef 3, the bass clef its `IS` already names as default.
+  So frame numbers start at +0, not at +4 (3-incidence `IS`) or +6 as `_rows_frame_base`
+  assumes. **Unknown: where a second layer's frame would go** -- the sample has one layer.
+  The reader takes `frame1` only.
+- **The entry chain is one list with later edits spliced in.** The sample has entries 1-68 in
+  order plus 69, 70, 71 inserted at `10->69->11`, `7->70->8`, `13->71->14`. So `FR(3)` is
+  "entries 7..69" and is *not* an overlap with `FR(4)` (11..): walking `next` from 7 gives
+  `7,70,8,9,10,69`, six entries, one 6/8 measure. Frames must be read by walking the chain,
+  never as a numeric range -- which is what `_live_entries` and `locate_entries` do.
+- **No clef table.** No options record holds a Maestro clef character (38/63/66). Clef indices
+  are fixed: 0 treble, 3 bass (`_3X_CLEFS`). Others are left undefined.
+- **Lyrics** are ETF entry details, one incidence per assignment: `ve` verse, `ch` chorus,
+  `se` section, keyed `(0, entnum)`, payload `[verse, syllable, 0, 0, wext]`. The text pool
+  holds `^verse(n)...` / `^chorus(n)...` sections with **no `^end`** (Finale 97 added it), so a
+  section runs to the next `^verse|^chorus|^section|^block|^end` or the end of the pool.
+  Evidence: every assignment indexes a syllable of its own verse and the syllables land on
+  consecutive entries in playing order, giving the sample's full hymn text (4 verses and a
+  chorus). Syllable 1 of each verse is the verse number (`1.`), and the file itself assigns
+  it to the pickup note -- that is the file, not a decoding error.
+- Text is **cp1252** here (`ß`, `ü`, NBSP after the verse number); the platform stamp reads `WIN`.
 - `IS` is 3 incidences per staff, as in a 2001 file; its third incidence `-772 -772 -4 0 0 0`
-  matches the ETF spec's worked example exactly.
+  matches the ETF spec's worked example exactly, and `defaultClef` (+12) reads 0 and 3.
+- `MS` key word 509 = `0x01FD`: bank 1 (minor), -3 accidentals = C minor. `beats 2 x divbeat
+  1536` = 6/8. A leading `FR` incidence carries `startTime` 2560: an eighth-note pickup.
+- Not translated: staff and group names (no `TX` blocks in the sample), chorus numbering
+  distinct from verses, articulations, expressions, shapes (`sL`/`sb`/`SD`), repeats.
 
 ## Sources
 
