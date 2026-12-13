@@ -504,10 +504,10 @@ def _page_title(rows: MusRows, texts: list[Record]) -> str:
     """The literal text of the largest block on page 1, or "" if there is none.
 
     A page-text block names a `TX` row, whose first word is the `^block(N)` it shows. Page 1 is
-    where `first page <= 1 <= last page`; a block with an insert (`^page(0)`, `^title()`) is a
-    running head or a placeholder for File Info, which these eras do not store, so it is not a
-    title. Verified by eye on 3 files only (e.g. `^size(24)^efx(bold)` over the song's name), so
-    treat the result as a best guess.
+    where `first page <= 1 <= last page`. A block with `^page(0)` is a running head; one with
+    `^title()` is a placeholder for File Info, which these eras do not store. Biggest wins, longer
+    text on a tie. Checked by eye on a handful of files only, so treat the result as a best guess.
+    A file with numeric markup (`^\\x85...`) carries no readable size and so ties at zero.
     """
     text_of = {r.attrs.get("number"): r.text for r in texts if r.tag == "blockText"}
     block_of = {
@@ -515,7 +515,7 @@ def _page_title(rows: MusRows, texts: list[Record]) -> str:
         for (tag, cmper), record in rows.others.items()
         if tag == "TX"
     }
-    best: tuple[int, str] | None = None
+    best: tuple[int, int, str] | None = None
     for (tag, _cmper), record in rows.others.items():
         if tag != "pT":
             continue
@@ -525,17 +525,18 @@ def _page_title(rows: MusRows, texts: list[Record]) -> str:
             if not first <= 1 <= last:
                 continue
             raw = text_of.get(block_of.get(_u16(record.payload, at, rows.byte_order), ""), "")
-            if "^page(" in raw or "^title(" in raw:
-                continue
-            body = " ".join(plain_text(raw).split())
+            if "^page(" in raw:
+                continue  # a running head, never a title
             size = re.search(r"\^size\((\d+)\)", raw)
-            if (
-                body
-                and "^" not in body
-                and (best is None or int(size.group(1) if size else 0) > best[0])
-            ):
-                best = (int(size.group(1)) if size else 0, body)
-    return best[1] if best else ""
+            body = " ".join(plain_text(raw).split())
+            # An insert (`^title()`) takes part in the contest: when the biggest block is the
+            # placeholder for File Info, the file has no literal title, and a smaller line such
+            # as the composer credit must not stand in for it.
+            literal = bool(body) and "^" not in body and "^title(" not in raw
+            key = (int(size.group(1)) if size else 0, len(body) if literal else -1)
+            if best is None or key > best[:2]:
+                best = (*key, body if literal else "")
+    return best[2] if best else ""
 
 
 def _live_entries(
