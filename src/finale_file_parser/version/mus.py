@@ -22,9 +22,11 @@ _MIN_YEAR, _MAX_YEAR = 1980, 2030
 _TAG_FIELD_SIZE = 4
 """Observed tags are three characters plus a NUL terminator."""
 
-_BANNER_YEAR = re.compile(r"Finale\(R\)\s+(\d{4})\b")
-_BANNER_RELEASE = re.compile(r"Finale\(R\)\s+(\d{1,2}\.\d{1,2})\b")
-"""Pre-2001 banners number the release: `Finale(R) 3.5 Copyright (c) 1995 Coda ...`."""
+_BANNER_YEAR = re.compile(r"Finale\(R\)\s+(\d{4})[a-z]?\b")
+"""`2004b` is a real banner (163 files in one collection): the year with a revision letter."""
+_BANNER_RELEASE = re.compile(r"Finale\(R\)\s+(\d{1,2}(?:\.\d{1,2})?)\b")
+"""Pre-2000 banners number the release: `Finale(R) 3.5 ...`, and the two after 3.7 are
+the two-digit years `97` and `98`."""
 
 
 def parse(header: bytes) -> MusDetail:

@@ -392,6 +392,9 @@ that staff's `staffSpec.defaultClef` already names. The remaining three words ar
 throughout; where a second layer's frame would live is **unknown** -- the sample has
 only one layer. See `docs/formats/mus-3x-container.md`."""
 
+_LAST_BASE_4_YEAR = 2003
+"""Banner years up to this put the frame reference at +4; later ones at +6."""
+
 _FRAME_LAYERS = 4
 """Frame slots per `GF` record, one per Finale layer.
 
@@ -444,7 +447,7 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     entries = read_mus_entry_records(path)
     live = {int(record.attrs["entnum"]) for record in entries}
     frames, dropped = _rows_frames(rows, live)
-    gfholds = _rows_details(rows, dropped, legacy_3x=legacy)
+    gfholds = _rows_details(rows, dropped, legacy_3x=legacy, frame_base=_frame_base(path, rows))
     kept = _live_entries(entries, frames, gfholds)
     if entries and not kept:
         # The pool holds music but no frame reaches any of it. Pruning would
@@ -667,8 +670,16 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
     return out
 
 
-def _rows_details(rows: MusRows, dropped: set[int], legacy_3x: bool = False) -> list[Record]:
-    base = _GF_3X_FRAME if legacy_3x else _rows_frame_base(rows)
+def _rows_details(
+    rows: MusRows, dropped: set[int], legacy_3x: bool = False, frame_base: int | None = None
+) -> list[Record]:
+    base = (
+        _GF_3X_FRAME
+        if legacy_3x
+        else frame_base
+        if frame_base is not None
+        else _rows_frame_base(rows)
+    )
     clef_at = _GF_3X_CLEF if legacy_3x else 0
     layers = 1 if legacy_3x else _FRAME_LAYERS
     out: list[Record] = []
@@ -827,9 +838,32 @@ def _banner_platform(path: str | os.PathLike[str]) -> str | None:
 
 
 def _is_3x(path: str | os.PathLike[str]) -> bool:
-    """Was this file written by a numbered Finale release (3.x), not a year-named one?"""
+    """Was this file written by Finale 3.x or 97, which share the one-record `GF` layout?
+
+    Finale 98 names its release the same way but belongs with 2000-2003 (see
+    `_frame_base`), so it is excluded."""
     with open(path, "rb") as handle:
-        return mus_header.parse(handle.read(mus_header.MUS_METADATA_SIZE)).release is not None
+        release = mus_header.parse(handle.read(mus_header.MUS_METADATA_SIZE)).release
+    return release is not None and release != "98"
+
+
+def _frame_base(path: str | os.PathLike[str], rows: MusRows) -> int:
+    """Where a `GF` record's frame array starts, chosen by the Finale version.
+
+    Measured over a collection of 7,393 files (25 per version, 12 versions): the frame
+    reference sits at +4 in 98 and 2000-2003 and at +6 in 2004-2006, and 22-25 of 25
+    files agree in every version but 2001 (14 of 24 name +4 alone, the rest name +4
+    among others). **The staff spec's incidence count does not tell them apart**: 2003
+    writes six incidences, as 2004 does, and still uses +4, which sent 2003 down the
+    wrong layout. An unrecognised banner falls back to that count, as before.
+    """
+    with open(path, "rb") as handle:
+        detail = mus_header.parse(handle.read(mus_header.MUS_METADATA_SIZE))
+    if detail.release == "98" or (detail.year is not None and detail.year <= _LAST_BASE_4_YEAR):
+        return _FRAME_BASE_2001
+    if detail.year is not None:
+        return _FRAME_BASE_2005
+    return _rows_frame_base(rows)
 
 
 def _banner_year(path: str | os.PathLike[str]) -> int | None:
