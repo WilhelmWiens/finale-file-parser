@@ -75,6 +75,9 @@ class Lyric:
     extend: bool
     """A word extension -- the line drawn under a held syllable (a melisma)."""
 
+    extend_length: int = 0
+    """The line's length in EVPUs where the file states one (the row-based eras), else 0."""
+
 
 def verse_syllables(document: EnigmaDocument, kind: LyricKind, number: int) -> tuple[str, ...]:
     """The syllables of one verse, in order, ready to index by `syll`.
@@ -133,6 +136,7 @@ def _resolve(
         text=text,
         syllabic=_syllabic(previous_continues, continues),
         extend="wext" in record.fields,
+        extend_length=field_int(record.fields.get("wext")) or 0,
     )
 
 

@@ -227,9 +227,12 @@ def _with_extension_roles(part: Part) -> Part:
             for lyric in event.lyrics:
                 if not lyric.extend or event.is_rest:
                     continue
+                limit = _held_note_limit(lyric.extend_length)
                 held: list[Event] = []
                 for _m2, _v2, later in stream[position + 1 :]:
                     if later.is_rest or any(item.number == lyric.number for item in later.lyrics):
+                        break
+                    if len(held) >= limit:
                         break
                     held.append(later)
                 if not held:
@@ -266,6 +269,20 @@ def _with_extension_roles(part: Part) -> Part:
             for measure in part.measures
         ),
     )
+
+
+_EVPU_PER_HELD_NOTE = 70
+"""Heuristic: how many EVPUs of extension line one held note is taken to cover.
+
+The file gives only a length (54, 83, 129, 136 ... in the sample file, where a line holds one to
+three notes), not which notes it reaches, so the count is estimated from the length. Without a
+length (a 2011-era file) a line is not capped except by a rest or the next syllable."""
+
+
+def _held_note_limit(length: int) -> int:
+    if not length:
+        return 1 << 30
+    return max(1, -(-length // _EVPU_PER_HELD_NOTE))
 
 
 def _swap(lyrics: tuple[Lyric, ...], target: Lyric, role: str) -> tuple[Lyric, ...]:

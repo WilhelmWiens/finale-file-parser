@@ -91,6 +91,7 @@ from finale_file_parser.enigma.mus_others import (
 from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, read_mus_streams
 from finale_file_parser.enigma.mus_rows import MusRows, read_mus_rows
 from finale_file_parser.enigma.music import duration_from_edu
+from finale_file_parser.enigma.text import plain_text
 from finale_file_parser.enigma.text_fonts import is_symbol_font_text, remap_cyrillic_fonts
 from finale_file_parser.version import mus as mus_header
 
@@ -478,8 +479,63 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         others=OthersPool(records=tuple(_rows_others(rows, frames))),
         details=DetailsPool(records=tuple(gfholds)),
         entries=EntriesPool(records=kept),
-        texts=TextsPool(records=tuple(_texts_records(path, legacy_3x=legacy))),
+        texts=TextsPool(
+            records=tuple(_texts_with_title(rows, _texts_records(path, legacy_3x=legacy)))
+        ),
     )
+
+
+_PAGE_TEXT_BLOCK = 24
+"""A `pT` block is two 12-byte incidences: `[TX id, x, y, first page, last page, flags]` then a
+second incidence of placement detail (`^pT(1) 3 592 -904 1 1 0` in etfspec.pdf)."""
+
+
+def _texts_with_title(rows: MusRows, texts: list[Record]) -> list[Record]:
+    """`texts`, plus a `fileInfo` title taken from the page text where the file has none."""
+    if any(r.tag == "fileInfo" and r.attrs.get("type") == "title" for r in texts):
+        return texts
+    title = _page_title(rows, texts)
+    if not title:
+        return texts
+    return [*texts, Record(tag="fileInfo", attrs={"type": "title"}, text=title, fields={})]
+
+
+def _page_title(rows: MusRows, texts: list[Record]) -> str:
+    """The literal text of the largest block on page 1, or "" if there is none.
+
+    A page-text block names a `TX` row, whose first word is the `^block(N)` it shows. Page 1 is
+    where `first page <= 1 <= last page`; a block with an insert (`^page(0)`, `^title()`) is a
+    running head or a placeholder for File Info, which these eras do not store, so it is not a
+    title. Verified by eye on 3 files only (e.g. `^size(24)^efx(bold)` over the song's name), so
+    treat the result as a best guess.
+    """
+    text_of = {r.attrs.get("number"): r.text for r in texts if r.tag == "blockText"}
+    block_of = {
+        cmper: str(_u16(record.payload, 0, rows.byte_order))
+        for (tag, cmper), record in rows.others.items()
+        if tag == "TX"
+    }
+    best: tuple[int, str] | None = None
+    for (tag, _cmper), record in rows.others.items():
+        if tag != "pT":
+            continue
+        for at in range(0, len(record.payload) - _PAGE_TEXT_BLOCK + 1, _PAGE_TEXT_BLOCK):
+            first = _u16(record.payload, at + 6, rows.byte_order)
+            last = _u16(record.payload, at + 8, rows.byte_order)
+            if not first <= 1 <= last:
+                continue
+            raw = text_of.get(block_of.get(_u16(record.payload, at, rows.byte_order), ""), "")
+            if "^page(" in raw or "^title(" in raw:
+                continue
+            body = " ".join(plain_text(raw).split())
+            size = re.search(r"\^size\((\d+)\)", raw)
+            if (
+                body
+                and "^" not in body
+                and (best is None or int(size.group(1) if size else 0) > best[0])
+            ):
+                best = (int(size.group(1)) if size else 0, body)
+    return best[1] if best else ""
 
 
 def _live_entries(
@@ -888,8 +944,11 @@ def _rows_lyrics(rows: MusRows) -> list[Record]:
                 "lyricNumber": str(number),
                 "syll": str(_u16(record.payload, at + 2, rows.byte_order)),
             }
-            if _u16(record.payload, at + 8, rows.byte_order):
-                fields["wext"] = ""
+            length = _u16(record.payload, at + 8, rows.byte_order)
+            if length:
+                # The value is the line's length in EVPUs (54, 83, 129, 136 ... in the sample),
+                # not a flag: kept so the exporter can end the line near the right note.
+                fields["wext"] = str(length)
             inci = counts.get((name, entnum), 0)
             counts[(name, entnum)] = inci + 1
             out.append(
@@ -974,7 +1033,33 @@ def _decode(raw: bytes, fallback: str) -> str:
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        return raw.decode(fallback, errors="replace")
+        text = raw.decode(fallback, errors="replace")
+        return _cyrillic_if_that_reads_better(raw, text) if fallback == "cp1252" else text
+
+
+_GERMAN_LATIN = set("äöüÄÖÜßéèàáâêëîïôûçñ")
+
+
+def _cyrillic_if_that_reads_better(raw: bytes, latin: str) -> str:
+    """Windows-1251 text that was read as Windows-1252, and decoded the right way instead.
+
+    A file records its platform (`WIN`) but not the code page, and a Russian user's Windows
+    writes Cyrillic as single bytes of 0xC0-0xFF -- which cp1252 turns into `Íà ðàññâåòå ëè
+    äíÿ` for `На рассвете ли дня`. Used only when the cp1252 reading is mostly accented Latin
+    letters other than the usual German and French ones **and** the cp1251 reading is almost
+    entirely Cyrillic, so ordinary German text (umlauts, eszett) is never touched.
+    """
+    letters = [c for c in latin if c.isalpha()]
+    if len(letters) < 3:
+        return latin
+    odd = sum(1 for c in letters if ord(c) > 127 and c not in _GERMAN_LATIN)
+    if odd / len(letters) < 0.4:
+        return latin
+    cyrillic = raw.decode("cp1251", errors="replace")
+    letters_c = [c for c in cyrillic if c.isalpha()]
+    if letters_c and sum("\u0400" <= c <= "\u04ff" for c in letters_c) / len(letters_c) >= 0.9:
+        return cyrillic
+    return latin
 
 
 def _banner_platform(path: str | os.PathLike[str]) -> str | None:

@@ -463,6 +463,7 @@ def _event(
                 text=lyric.text,
                 syllabic=lyric.syllabic.value,
                 extend=lyric.extend,
+                extend_length=lyric.extend_length,
             )
             for lyric in sorted(lyrics, key=lambda item: item.number)
         ),

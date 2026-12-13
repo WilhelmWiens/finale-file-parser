@@ -694,3 +694,11 @@ def test_a_rehearsal_mark_is_not_words() -> None:
     assert direction.findtext("./direction-type/rehearsal") == "A"
     assert direction.find("./direction-type/words") is None
     assert prints_as_words(mark) is False
+
+
+def test_a_word_extension_with_a_length_holds_about_that_many_notes() -> None:
+    """54 EVPUs is about one note, 136 about two: the line does not run to the end of the part."""
+    short = Lyric(number=1, text="ah", syllabic="single", extend=True, extend_length=54)
+    longer = Lyric(number=1, text="ah", syllabic="single", extend=True, extend_length=136)
+    assert _held(_sung(short), _sung(), _sung(), _sung()) == ["start", "stop", "", ""]
+    assert _held(_sung(longer), _sung(), _sung(), _sung()) == ["start", "continue", "stop", ""]

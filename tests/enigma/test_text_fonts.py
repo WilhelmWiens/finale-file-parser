@@ -37,3 +37,17 @@ def test_a_music_font_run_is_recognised_as_symbols() -> None:
     assert is_symbol_font_text("^font(Petrucci)q")
     assert not is_symbol_font_text("^font(Times,4096)Weiß")
     assert not is_symbol_font_text("no font at all")
+
+
+def test_windows_1251_text_read_as_1252_is_decoded_as_cyrillic() -> None:
+    from finale_file_parser.enigma.mus_document import _decode
+
+    russian = "На рассвете ли дня".encode("cp1251")
+    assert _decode(russian, "cp1252") == "На рассвете ли дня"
+
+
+def test_german_text_is_never_taken_for_cyrillic() -> None:
+    from finale_file_parser.enigma.mus_document import _decode
+
+    german = "Weiß Jesus auch, für müde Füße".encode("cp1252")
+    assert _decode(german, "cp1252") == "Weiß Jesus auch, für müde Füße"

@@ -85,6 +85,9 @@ class Lyric:
     extend: bool = False
     """A word extension: the line drawn under a syllable held across notes."""
 
+    extend_length: int = 0
+    """The extension line's length in EVPUs where the source gives one, else 0 (unknown)."""
+
     extend_role: str = ""
     """Where this note sits in an extension line -- "start", "continue" or "stop" -- or "" for
     none. Set by the exporter, which can see the notes that follow; the source only says that a
