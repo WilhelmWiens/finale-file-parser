@@ -735,6 +735,17 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
             staff_fields = _row_staff_transposition(record.payload, rows.byte_order)
             staff_fields.update(_staff_names(record.payload, rows.byte_order))
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
+        elif tag == "IX" and len(record.payload) >= _ROWS_ARTIC_DEF_MIN:
+            # ETF: an `IX` other is an articulation definition; its first word is the main
+            # character (46 staccato, 62 accent, ...), at +0 in every one of 12 versions sampled.
+            out.append(
+                Record(
+                    tag="articDef",
+                    attrs=attrs,
+                    text="",
+                    fields={"charMain": str(_u16(record.payload, 0, rows.byte_order))},
+                )
+            )
         elif tag == "TX":
             # ETF: `^TX(cmper) textID ...`: the first field is the `^block(N)` the row shows.
             out.append(
@@ -798,6 +809,45 @@ def _rows_details(
             )
         )
     out.extend(_rows_lyrics(rows))
+    out.extend(_rows_articulations(rows))
+    return out
+
+
+_ROWS_ARTIC_DEF_MIN = 12
+_ROWS_ARTIC_INCIDENCE = 10
+
+
+def _rows_articulations(rows: MusRows) -> list[Record]:
+    """`IM` entry details as `articAssign` records, one per (entry, definition).
+
+    ETF: `^IM(0,1) 1 0 0 10 0` -- entry 1 carries articulation definition 1. Each incidence is
+    one assignment whose first word is the definition. A file stores an assignment **twice** on
+    the notes that carry it (`accent, accent`): in the oracle, 38 notes with two identical
+    incidences each, and a Finale-made export repeating the mark. Printing one is right, and is
+    what the 2011 reader does with the same artifact.
+    """
+    out: list[Record] = []
+    seen: set[tuple[int, int]] = set()
+    counts: dict[int, int] = {}
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag != "IM":
+            continue
+        entnum = (cmper1 << 16) | cmper2
+        for index in range(len(record.payload) // _ROWS_ARTIC_INCIDENCE):
+            definition = _u16(record.payload, index * _ROWS_ARTIC_INCIDENCE, rows.byte_order)
+            if not definition or (entnum, definition) in seen:
+                continue
+            seen.add((entnum, definition))
+            inci = counts.get(entnum, 0)
+            counts[entnum] = inci + 1
+            out.append(
+                Record(
+                    tag="articAssign",
+                    attrs={"entnum": str(entnum), "inci": str(inci)},
+                    text="",
+                    fields={"articDef": str(definition)},
+                )
+            )
     return out
 
 

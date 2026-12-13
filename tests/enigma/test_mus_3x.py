@@ -48,7 +48,13 @@ def _entry(entnum: int, prev: int, nxt: int, dura: int, harm: int, alt: int = 0)
     return struct.pack("<IH", entnum, 0) + body.ljust(SLOT - 6, b"\x00")
 
 
-def _file(*, text: bytes | None = None, banner: bytes | None = None, named: bool = False) -> bytes:
+def _file(
+    *,
+    text: bytes | None = None,
+    banner: bytes | None = None,
+    named: bool = False,
+    articulated: bool = False,
+) -> bytes:
     """A 6/8 piece in C minor: two measures, three dotted-quarter-grouped notes."""
     others = (
         # MS: measpace, key (minor bank 1, three flats), beats 2 x divbeat 1536, flags
@@ -65,6 +71,11 @@ def _file(*, text: bytes | None = None, banner: bytes | None = None, named: bool
     if named:
         # TX(5): text block 5 shows ^block(7), as in the ETF spec's `^TX(1) 1 0 0 0 100 0`.
         others += _others_row(5, "TX", 7, 0, 0, 0, 100, 0)
+    if articulated:
+        # IX(1): articulation definition 1 is character 62 ('>', an accent): 4 incidences.
+        others += _others_row(1, "IX", 62, 6144, 0, 0, 0, 536) + b"".join(
+            _others_row(1, "IX", 62, 6144, 0, -4, 16, 97) for _ in range(3)
+        )
     details = (
         # 3.x GF: [frame1, clefID, ...] in a single incidence
         _details_row(1, 1, "GF", 1)
@@ -74,6 +85,9 @@ def _file(*, text: bytes | None = None, banner: bytes | None = None, named: bool
         + _details_row(0, 2, "ve", 1, 2)
         + _details_row(0, 3, "ve", 1, 3)
     )
+    if articulated:
+        # IM(0,1): entry 1 stores the same assignment twice, as real files do.
+        details += _details_row(0, 1, "IM", 1, 2, 0, 0, 0) + _details_row(0, 1, "IM", 1, 6, 0, 0, 0)
     entries = _entry(1, 0, 2, 1536, 4) + _entry(2, 1, 3, 1536, 2) + _entry(3, 2, 0, 3072, 0)
     if named:
         text = (
@@ -204,3 +218,12 @@ def test_a_staff_name_follows_staff_spec_to_text_block_to_block_text(tmp_path: P
 def test_an_unnamed_staff_keeps_its_positional_label(mus: Path) -> None:
     score = build_score(read_mus_document(mus))
     assert [part.name for part in score.parts] == ["Staff 1"]
+
+
+def test_a_duplicated_articulation_assignment_prints_once(tmp_path: Path) -> None:
+    path = tmp_path / "accent.mus"
+    path.write_bytes(_file(articulated=True))
+    root = ET.fromstring(to_musicxml(build_score(read_mus_document(path))))
+    first = next(root.iter("note"))
+    assert [child.tag for child in first.find("notations/articulations") or []] == ["accent"]
+    assert len(list(root.iter("accent"))) == 1
