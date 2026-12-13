@@ -1,0 +1,39 @@
+"""Font-dependent text: keyboard-mapped Cyrillic and symbol-font runs."""
+
+from __future__ import annotations
+
+from finale_file_parser.enigma.text_fonts import is_symbol_font_text, remap_cyrillic_fonts
+
+
+def test_a_mapped_cyrillic_font_run_becomes_russian() -> None:
+    markup = "^font(Times,4096)^size(12)1.\xa0^font(MurmanskFLF,8392)pyf-tn Ujc-gjlm>"
+    assert remap_cyrillic_fonts(markup) == (
+        "^font(Times,4096)^size(12)1.\xa0^font(MurmanskFLF,8392)зна-ет Гос-подь,"
+    )
+
+
+def test_only_the_mapped_font_is_remapped() -> None:
+    markup = "^font(MurmanskFLF,8392)ytn^font(Times,4096) ytn"
+    assert remap_cyrillic_fonts(markup) == "^font(MurmanskFLF,8392)нет^font(Times,4096) ytn"
+
+
+def test_commands_inside_a_mapped_run_are_left_alone() -> None:
+    markup = "^font(MurmanskFLF)^size(12)^efx(plain)ytn"
+    assert remap_cyrillic_fonts(markup) == "^font(MurmanskFLF)^size(12)^efx(plain)нет"
+
+
+def test_punctuation_choices_read_from_the_sample() -> None:
+    # `=` is yo, `>` a comma, `.` stays a full stop, `,` is the letter b.
+    assert remap_cyrillic_fonts("^font(MurmanskFLF)dc=. xnj,") == "^font(MurmanskFLF)всё. чтоб"
+
+
+def test_text_without_a_mapped_font_is_unchanged() -> None:
+    markup = "^font(Times,4096)Weiß Je-sus"
+    assert remap_cyrillic_fonts(markup) == markup
+
+
+def test_a_music_font_run_is_recognised_as_symbols() -> None:
+    assert is_symbol_font_text("^font(New_1,8192)^size(12)to ep t QO")
+    assert is_symbol_font_text("^font(Petrucci)q")
+    assert not is_symbol_font_text("^font(Times,4096)Weiß")
+    assert not is_symbol_font_text("no font at all")

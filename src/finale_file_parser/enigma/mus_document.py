@@ -89,6 +89,7 @@ from finale_file_parser.enigma.mus_others import (
 )
 from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, read_mus_streams
 from finale_file_parser.enigma.mus_rows import MusRows, read_mus_rows
+from finale_file_parser.enigma.text_fonts import is_symbol_font_text, remap_cyrillic_fonts
 from finale_file_parser.version import mus as mus_header
 
 __all__ = ["UNTRANSLATED", "read_mus_document"]
@@ -691,22 +692,22 @@ def _rows_details(rows: MusRows, dropped: set[int], legacy_3x: bool = False) -> 
                 fields=fields,
             )
         )
-    if legacy_3x:
-        out.extend(_3x_lyrics(rows))
+    out.extend(_rows_lyrics(rows))
     return out
 
 
-_3X_LYRIC_TAGS = {"ve": "lyrDataVerse", "ch": "lyrDataChorus", "se": "lyrDataSection"}
+_ROWS_LYRIC_TAGS = {"ve": "lyrDataVerse", "ch": "lyrDataChorus", "se": "lyrDataSection"}
 """ETF's lyric entry details: `ve` verse, `ch` chorus, `se` section (etfspec.pdf)."""
 
-_3X_LYRIC_INCIDENCE = 10
+_ROWS_LYRIC_INCIDENCE = 10
 """One assignment per incidence: `[verse, syllable, 0, 0, wext]`, five u16s.
 `^ve(0,1) 1 1 0 0 0` in the ETF spec is "verse 1, syllable n"; the last word is the
 word extension, matching `_LYRIC_WEXT` (byte 8) in the packed 2011 layout."""
 
 
-def _3x_lyrics(rows: MusRows) -> list[Record]:
-    """The lyric assignments of a 3.x file, one record per (entry, verse).
+def _rows_lyrics(rows: MusRows) -> list[Record]:
+    """The lyric assignments of a row-based file (3.x and 2000-2005), one record per
+    (entry, verse).
 
     Entry details are keyed by entry number split into two words, high first. Each
     incidence names a verse and a 1-based syllable of that verse's text. Verified
@@ -718,12 +719,12 @@ def _3x_lyrics(rows: MusRows) -> list[Record]:
     seen: set[tuple[str, int, int]] = set()
     counts: dict[tuple[str, int], int] = {}
     for (tag, cmper1, cmper2), record in rows.details.items():
-        name = _3X_LYRIC_TAGS.get(tag)
+        name = _ROWS_LYRIC_TAGS.get(tag)
         if name is None:
             continue
         entnum = (cmper1 << 16) | cmper2
-        for index in range(len(record.payload) // _3X_LYRIC_INCIDENCE):
-            at = index * _3X_LYRIC_INCIDENCE
+        for index in range(len(record.payload) // _ROWS_LYRIC_INCIDENCE):
+            at = index * _ROWS_LYRIC_INCIDENCE
             number = _u16(record.payload, at, rows.byte_order)
             if not number or (name, entnum, number) in seen:
                 continue
@@ -754,6 +755,8 @@ def _u16(payload: bytes, offset: int, order: ByteOrder = "little") -> int:
 def _u32(payload: bytes, offset: int, order: ByteOrder = "little") -> int:
     return int.from_bytes(payload[offset : offset + 4], order)
 
+
+_LYRIC_TEXT_TAGS = ("verse", "chorus", "section")
 
 _TEXT_SECTION_3X = re.compile(
     rb"\^(verse|chorus|section)\((\d+)\)(.*?)(?=\^(?:verse|chorus|section|block|end)\b|\Z)",
@@ -800,7 +803,13 @@ def _texts_records(path: str | os.PathLike[str], legacy_3x: bool = False) -> lis
             # the writer's business rather than something to fail a read over.
             continue
         seen.add(identity)
-        out.append(Record(tag=tag, attrs=attrs, text=_decode(match.group(3), fallback), fields={}))
+        body = _decode(match.group(3), fallback)
+        if tag in _LYRIC_TEXT_TAGS and is_symbol_font_text(body):
+            # Glyphs in a music font, not words: reading them as a verse would
+            # print junk under every note that references the slot.
+            continue
+        body = remap_cyrillic_fonts(body)
+        out.append(Record(tag=tag, attrs=attrs, text=body, fields={}))
     return out
 
 
