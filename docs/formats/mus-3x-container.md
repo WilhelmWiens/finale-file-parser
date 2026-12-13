@@ -5,6 +5,15 @@
 sample or a `.musx` oracle, so treat each fact as "true of that file" until another
 agrees. Byte order for Mac files is assumed big-endian by analogy with the DCL era.
 
+## Samples seen
+
+1. Finale 3.5, Windows (little-endian): a hymn, 17 measures, one melody staff with lyrics. All
+   findings below come from it.
+2. Finale 3.7, Mac (**big-endian**), from the PRONOM research samples: the same container (kinds
+   1-4, 6-byte headers, tiling the file), pools of 40,224 / 13,472 / 0 / 113 bytes. It is an empty
+   template -- one measure, no entries, no frame holds -- so it confirms the container and byte
+   order only; the reader refuses it as carrying no music.
+
 ## Header
 
 Same as every `.mus`: `ENIGMA BINARY FILE` at 0x00, banner at 0x20, provenance stamps
