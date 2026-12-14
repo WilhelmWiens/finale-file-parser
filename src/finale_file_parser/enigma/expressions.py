@@ -126,7 +126,11 @@ from finale_file_parser.formats.dynamics import (
 )
 from finale_file_parser.ir import Expression
 
-__all__ = ["SCORE_WIDE_STAFF", "expressions_by_measure"]
+__all__ = ["EVERY_STAFF", "SCORE_WIDE_STAFF", "expressions_by_measure"]
+
+EVERY_STAFF = 0
+"""The `staffAssign` the row-based eras write for every score expression: not a staff, and read
+as "all of them" (a Finale-made export puts each on every part)."""
 
 SCORE_WIDE_STAFF = -1
 """The `staffAssign` a score expression carries instead of a staff number.
@@ -228,7 +232,7 @@ def expressions_by_measure(
                 category=category,
                 marking=marking,
                 velocity=field_int(definition.fields.get("value")),
-                score_wide=staff == SCORE_WIDE_STAFF,
+                score_wide=staff in (SCORE_WIDE_STAFF, EVERY_STAFF),
                 is_rehearsal=label is not None,
                 layer=field_int(record.fields.get("layer")),
             )

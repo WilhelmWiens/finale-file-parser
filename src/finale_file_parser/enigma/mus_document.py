@@ -93,6 +93,7 @@ from finale_file_parser.enigma.mus_rows import MusRows, read_mus_rows
 from finale_file_parser.enigma.music import duration_from_edu
 from finale_file_parser.enigma.text import plain_text
 from finale_file_parser.enigma.text_fonts import is_symbol_font_text, remap_cyrillic_fonts
+from finale_file_parser.formats.dynamics import dynamic_for
 from finale_file_parser.version import mus as mus_header
 
 __all__ = ["UNTRANSLATED", "read_mus_document"]
@@ -480,7 +481,16 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         details=DetailsPool(records=tuple(gfholds)),
         entries=EntriesPool(records=kept),
         texts=TextsPool(
-            records=tuple(_texts_with_title(rows, _texts_records(path, legacy_3x=legacy)))
+            records=tuple(
+                _texts_with_title(
+                    rows,
+                    _with_expression_texts(
+                        rows,
+                        _texts_records(path, legacy_3x=legacy),
+                        _FALLBACK_ENCODING.get(_banner_platform(path) or "", "cp1252"),
+                    ),
+                )
+            )
         ),
     )
 
@@ -488,6 +498,39 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
 _PAGE_TEXT_BLOCK = 24
 """A `pT` block is two 12-byte incidences: `[TX id, x, y, first page, last page, flags]` then a
 second incidence of placement detail (`^pT(1) 3 592 -904 1 1 0` in etfspec.pdf)."""
+
+
+def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) -> list[Record]:
+    """`texts` with every expression's text, and a music-font marker on a lone dynamics glyph.
+
+    A text expression stores its text one of two ways: in the text pool as `^expression(N)`
+    (51 of 200 sampled files), or inline after the first incidence of its `DT` row (the glyph
+    byte of a dynamic, or the words of `cresc.`). A first byte below 0x20 there marks the pool
+    form -- `\x03` in the sample -- and is not text.
+
+    A one-character text that is in the shipped dynamics library (`Ä` for ff, `p`, `f`...) is
+    marked `^fontMus(` so `enigma.expressions` reads it as a glyph. These eras do not say which
+    font the text is in, and an expression that is exactly one such character is a dynamic.
+    """
+    present = {r.attrs.get("number") for r in texts if r.tag == "expression"}
+    out = list(texts)
+    for (tag, cmper), record in rows.others.items():
+        if tag != "DT" or str(cmper) in present or len(record.payload) <= _ROWS_EXPR_SLOT:
+            continue
+        raw = record.payload[_ROWS_EXPR_SLOT:].split(b"\x00")[0]
+        if not raw or raw[0] < 0x20:
+            continue
+        text = _decode(raw, fallback).strip()
+        if text:
+            out.append(Record(tag="expression", attrs={"number": str(cmper)}, text=text, fields={}))
+    marked = []
+    for item in out:
+        if item.tag == "expression" and "fontMus" not in item.text:
+            glyph = plain_text(item.text)
+            if len(glyph) == 1 and dynamic_for(glyph) is not None:
+                item = replace(item, text="^fontMus(0)" + glyph)
+        marked.append(item)
+    return marked
 
 
 def _texts_with_title(rows: MusRows, texts: list[Record]) -> list[Record]:
@@ -802,6 +845,41 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
             staff_fields = _row_staff_transposition(record.payload, rows.byte_order)
             staff_fields.update(_staff_names(record.payload, rows.byte_order))
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
+        elif tag == "DT" and len(record.payload) >= _ROWS_EXPR_SLOT:
+            # ETF: the first incidence of a text expression is placement and font; its text
+            # follows (see `_rows_expression_texts`). Word 2 of that first incidence is the
+            # playback velocity (127 in a sample file's dynamics).
+            expr_fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
+                "textIDKey": str(cmper)
+            }
+            value = _u16(record.payload, 4, rows.byte_order)
+            if value:
+                expr_fields["value"] = str(value)
+            out.append(Record(tag="textExprDef", attrs=attrs, text="", fields=expr_fields))
+        elif tag == "DY":
+            # ETF: one incidence per score expression in a measure: `[expression id, horizontal,
+            # vertical, ..., flags]`. In the row eras the staff word is always 0 and the file
+            # does not say which staves a score expression covers; a Finale-made export puts
+            # each one on every part (53 marks for 9 assignments over 6 parts), so 0 here
+            # means "every staff". An assignment of a *shape* (flag bit 0x20 of the high byte)
+            # is a hairpin or similar and is not read.
+            for inci in range(len(record.payload) // _ROWS_EXPR_SLOT):
+                at = inci * _ROWS_EXPR_SLOT
+                expr_id = _u16(record.payload, at, rows.byte_order)
+                flags = _u16(record.payload, at + 10, rows.byte_order)
+                if not expr_id or (flags >> 8) & _ROWS_EXPR_SHAPE:
+                    continue
+                # The low byte of the flag word is the staff number (`0x1404` = staff 4, `0x040B` =
+                # staff 11, `0x0441` = staff 65); 0 means every staff. A mark on several staves is
+                # one row per staff, each with its own offsets.
+                out.append(
+                    Record(
+                        tag="measExprAssign",
+                        attrs={**attrs, "inci": str(inci)},
+                        text="",
+                        fields={"textExprID": str(expr_id), "staffAssign": str(flags & 0xFF)},
+                    )
+                )
         elif tag == "IU" and len(record.payload) >= _ROWS_INST_SLOT:
             # ETF: one `IU` incidence per slot of an instrument list, its first word the staff
             # (`^IU(0) 1 0 0 0 -80`). `staff_order` reads the list's order from these.
@@ -964,6 +1042,10 @@ _SX_SLUR = 15
 _SX_START_ENTRY = 10
 _SX_END_ENTRY = 40
 """Byte offsets of the two endpoints' entry numbers inside an `Sx` payload (words 5 and 20)."""
+
+_ROWS_EXPR_SLOT = 12
+_ROWS_EXPR_SHAPE = 0x20
+"""`DY`/`DT` incidences are 12 bytes; bit 0x20 in a `DY` flag word's high byte marks a shape."""
 
 _ROWS_ARTIC_DEF_MIN = 12
 _ROWS_INST_SLOT = 12

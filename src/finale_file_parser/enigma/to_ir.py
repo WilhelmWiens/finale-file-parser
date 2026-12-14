@@ -23,7 +23,11 @@ from finale_file_parser.enigma.clef import (
     default_clefs,
 )
 from finale_file_parser.enigma.document import EnigmaDocument, Record
-from finale_file_parser.enigma.expressions import SCORE_WIDE_STAFF, expressions_by_measure
+from finale_file_parser.enigma.expressions import (
+    EVERY_STAFF,
+    SCORE_WIDE_STAFF,
+    expressions_by_measure,
+)
 from finale_file_parser.enigma.fingerings import fingerings_by_entry
 from finale_file_parser.enigma.groups import staff_groups, staff_order
 from finale_file_parser.enigma.jumps import jumps_by_measure
@@ -506,12 +510,21 @@ def _place_score_wide(
     score-wide copy of an expression the same measure assigns to a real staff.
     """
     score_wide = {key: items for key, items in expressions.items() if key[0] == SCORE_WIDE_STAFF}
-    if not score_wide or not staves:
+    every = {key: items for key, items in expressions.items() if key[0] == EVERY_STAFF}
+    if (not score_wide and not every) or not staves:
         return expressions
     top = staves[0]
-    out = {key: items for key, items in expressions.items() if key[0] != SCORE_WIDE_STAFF}
+    out = {
+        key: items
+        for key, items in expressions.items()
+        if key[0] not in (SCORE_WIDE_STAFF, EVERY_STAFF)
+    }
     for (_staff, measure), items in score_wide.items():
         out[(top, measure)] = out.get((top, measure), ()) + items
+    # A row-era score expression goes on every staff: what the Finale export does with it.
+    for (_staff, measure), items in every.items():
+        for staff in staves:
+            out[(staff, measure)] = out.get((staff, measure), ()) + items
     return out
 
 

@@ -55,6 +55,7 @@ def _file(
     named: bool = False,
     articulated: bool = False,
     slurred: bool = False,
+    dynamic_flags: int | None = None,
 ) -> bytes:
     """A 6/8 piece in C minor: two measures, three dotted-quarter-grouped notes."""
     others = (
@@ -86,6 +87,11 @@ def _file(
         stale = [0] * 48
         stale[0], stale[5], stale[20] = 15, 2, 3
         others += b"".join(_others_row(508, "Sx", *stale[i : i + 6]) for i in range(0, 48, 6))
+    if dynamic_flags is not None:
+        # DT(1): a text expression whose first incidence carries the playback velocity (word 2)
+        # and whose second starts with its glyph: 'p'. DY(1): measure 1 assigns it.
+        others += _others_row(1, "DT", 0x1800, 0, 49, 0, 0, 2) + _others_row(1, "DT", 0x70)
+        others += _others_row(1, "DY", 1, 0, -150, 0, 0, dynamic_flags)
     details = (
         # 3.x GF: [frame1, clefID, ...] in a single incidence
         _details_row(1, 1, "GF", 1)
@@ -237,7 +243,9 @@ def test_a_duplicated_articulation_assignment_prints_once(tmp_path: Path) -> Non
     path.write_bytes(_file(articulated=True))
     root = ET.fromstring(to_musicxml(build_score(read_mus_document(path))))
     first = next(root.iter("note"))
-    assert [child.tag for child in first.find("notations/articulations") or []] == ["accent"]
+    marks = first.find("notations/articulations")
+    assert marks is not None
+    assert [child.tag for child in marks] == ["accent"]
     assert len(list(root.iter("accent"))) == 1
 
 
@@ -250,3 +258,30 @@ def test_a_smart_shape_an_entry_points_at_is_a_slur_and_a_stale_one_is_not(tmp_p
         for note in root.iter("note")
     ]
     assert marks == [[("start", "1")], [("stop", "1")], []]
+
+
+def _dynamics(path: Path) -> list[str]:
+    root = ET.fromstring(to_musicxml(build_score(read_mus_document(path))))
+    return [child.tag for d in root.iter("dynamics") for child in d]
+
+
+def test_a_score_expression_with_staff_zero_goes_on_every_staff(tmp_path: Path) -> None:
+    """The glyph is the text itself (`p`): the first byte after the `DT` velocity row."""
+    path = tmp_path / "dyn.mus"
+    path.write_bytes(_file(dynamic_flags=0x0800))
+    assert _dynamics(path) == ["p"]
+
+
+def test_a_score_expression_names_its_staff_in_the_flag_low_byte(tmp_path: Path) -> None:
+    on = tmp_path / "on.mus"
+    on.write_bytes(_file(dynamic_flags=0x0801))
+    off = tmp_path / "off.mus"
+    off.write_bytes(_file(dynamic_flags=0x0803))  # staff 3 holds no music here
+    assert _dynamics(on) == ["p"]
+    assert _dynamics(off) == []
+
+
+def test_a_shape_assignment_is_not_a_text_expression(tmp_path: Path) -> None:
+    path = tmp_path / "shape.mus"
+    path.write_bytes(_file(dynamic_flags=0x2800))  # bit 0x20 of the high byte: a shape
+    assert _dynamics(path) == []
