@@ -784,3 +784,15 @@ the subtitle (checked by re-export: `<credit-type>subtitle`). Other right-edge b
 **Consequence.** Of the 22 reference pairs, 9 files yield a number and all 9 equal the reference's
 subtitle; one more (o10) yields `Nr. 113` where the reference has none; the 7 references whose
 subtitle we miss have no such block in the `.MUS`.
+
+## 2026-12-14 — DECIDED: the cp1251 test ignores markup commands
+
+**Context.** `_cyrillic_if_that_reads_better` counted every letter of a text section, including
+the ASCII of its markup (`^font(Times New Roman,8192)^size(24)^efx(plain)`). A short Russian title
+was outvoted by its font name and stayed `Æåëàåì ñ÷àñòüÿ`.
+
+**Decision.** Commands are removed before counting; the thresholds are unchanged.
+
+**Consequence.** In the 140-file set, 11 files change and every change is a title or verse that now
+reads as Russian (reference pairs o18, o19, o22 match their references' titles). Keyboard-mapped
+Cyrillic fonts named by number (2001+ numeric markup) are a separate problem.

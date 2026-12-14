@@ -1688,6 +1688,10 @@ def _decode(raw: bytes, fallback: str) -> str:
         return _cyrillic_if_that_reads_better(raw, text) if fallback == "cp1252" else text
 
 
+_MARKUP_COMMAND = re.compile(r"\^[A-Za-z]+\([^)]*\)|\^[A-Za-z]+")
+"""Markup commands (`^font(Times New Roman,8192)`, `^end`), whose letters are no part of the
+text: counted, a title block's font name outweighed its 13 Cyrillic letters."""
+
 _GERMAN_LATIN = set("äöüÄÖÜßéèàáâêëîïôûçñ")
 
 
@@ -1700,14 +1704,14 @@ def _cyrillic_if_that_reads_better(raw: bytes, latin: str) -> str:
     letters other than the usual German and French ones **and** the cp1251 reading is almost
     entirely Cyrillic, so ordinary German text (umlauts, eszett) is never touched.
     """
-    letters = [c for c in latin if c.isalpha()]
+    letters = [c for c in _MARKUP_COMMAND.sub("", latin) if c.isalpha()]
     if len(letters) < 3:
         return latin
     odd = sum(1 for c in letters if ord(c) > 127 and c not in _GERMAN_LATIN)
     if odd / len(letters) < 0.4:
         return latin
     cyrillic = raw.decode("cp1251", errors="replace")
-    letters_c = [c for c in cyrillic if c.isalpha()]
+    letters_c = [c for c in _MARKUP_COMMAND.sub("", cyrillic) if c.isalpha()]
     if letters_c and sum("\u0400" <= c <= "\u04ff" for c in letters_c) / len(letters_c) >= 0.9:
         return cyrillic
     return latin

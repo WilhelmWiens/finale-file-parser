@@ -1253,3 +1253,12 @@ def test_a_top_staff_with_music_keeps_its_marks() -> None:
     others = tuple(_assign(expr, 1) for expr in (1, 2))
     kept = adapter._lift_silent_top_staff_marks(_expr_rows(), others, [_hold(1, True)])
     assert kept == others
+
+
+def test_cp1251_text_is_recognised_inside_its_markup() -> None:
+    """A title block names its font in ASCII; those letters must not outvote the text."""
+    raw = "^font(Times New Roman,8192)^size(24)^efx(plain)Желаем счастья^end".encode("cp1251")
+    latin = raw.decode("cp1252")
+    assert adapter._cyrillic_if_that_reads_better(raw, latin).endswith("Желаем счастья^end")
+    german = "^font(Times New Roman,8192)Grüße aus Köln".encode("cp1252")
+    assert adapter._cyrillic_if_that_reads_better(german, german.decode("cp1252")).endswith("Köln")
