@@ -414,3 +414,18 @@ def test_a_slur_shape_with_no_attachment_is_not_a_wedge(tmp_path: Path) -> None:
     path.write_bytes(_file(slurred=True))
     measures = build_score(read_mus_document(path)).parts[0].measures
     assert all(not m.wedges for m in measures)
+
+
+def test_a_frameless_hold_takes_the_frame_of_its_measure_number(tmp_path: Path) -> None:
+    """Measure 1 names frame 1; measure 2's hold carries 0 while frame 2 fills measure 2."""
+    path = _write(tmp_path / "half.mus", _file().replace(_gf(2, 2), _gf(2, 0)))
+    assert _notes(path) == 3
+
+
+def test_a_frameless_hold_keeps_no_frame_whose_length_differs(tmp_path: Path) -> None:
+    data = (
+        _file()
+        .replace(_gf(2, 2), _gf(2, 0))
+        .replace(_entry(3, 2, 0, 3072, 0), _entry(3, 2, 0, 1536, 0))
+    )
+    assert _notes(_write(tmp_path / "short.mus", data)) == 2

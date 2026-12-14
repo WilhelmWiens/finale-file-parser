@@ -487,6 +487,10 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         ranked = _rows_details(rows, dropped, legacy_3x=legacy, frame_base=base, ranked=frames)
         if ranked != gfholds:
             gfholds, kept = ranked, _live_entries(entries, frames, ranked)
+    if legacy and kept:
+        filled = _holds_by_measure_number(rows, gfholds, frames, entries)
+        if filled != gfholds:
+            gfholds, kept = filled, _live_entries(entries, frames, filled)
     if entries and not kept:
         # The pool holds music but no frame reaches any of it. Pruning would
         # leave an empty pool and `build_score` would return a Score with no
@@ -1366,6 +1370,81 @@ EDU against 4608/4096) in 6 files, and one measure 512 EDU over. Holds that skip
 pickup, which another order would not. **Unverified:** that frames are in measure order in
 every such file -- no oracle exists for any of them, and in files that do name their frames
 the numbers do not always rise with the measure."""
+
+
+_FRAME_IS_MEASURE = """A 3.x hold whose word 0 is 0, on a staff whose other holds name frame m in
+measure m: frame m is its frame.
+
+Seen in `LEHR006.MUS` (Finale 3.x, one staff): holds 1-16 name frames 1-16, holds 17-48 carry 0,
+and frames 17-48 exist, are named by no hold, and each fills its measure (3072 EDU). Without
+the rule the export kept 52 of 154 notes and printed 32 empty measures. Taken only when the
+staff's named holds all follow frame = measure, the frame is unclaimed, and its entries sum
+to the measure's length. **Unverified:** one file, no reference pair."""
+
+
+def _holds_by_measure_number(
+    rows: MusRows,
+    gfholds: list[Record],
+    frames: dict[int, tuple[int, int, int | None]],
+    entries: tuple[Record, ...],
+) -> list[Record]:
+    """`gfholds`, with frameless 3.x holds given frame = measure where `_FRAME_IS_MEASURE` holds."""
+    holds = [r for r in gfholds if r.tag == "gfhold"]
+    claimed = {int(str(r.fields["frame1"])) for r in holds if "frame1" in r.fields}
+    named: dict[int, list[tuple[int, int]]] = {}
+    for record in holds:
+        if "frame1" in record.fields:
+            named.setdefault(int(record.attrs["cmper1"]), []).append(
+                (int(record.attrs["cmper2"]), int(str(record.fields["frame1"])))
+            )
+    patterned = {staff for staff, pairs in named.items() if all(m == f for m, f in pairs)}
+    by_num = {int(r.attrs["entnum"]): r for r in entries}
+    out: list[Record] = []
+    for record in gfholds:
+        staff = int(record.attrs.get("cmper1", "0"))
+        measure = int(record.attrs.get("cmper2", "0"))
+        raw = rows.details.get(("GF", staff, measure))
+        if (
+            record.tag == "gfhold"
+            and "frame1" not in record.fields
+            and staff in patterned
+            and raw is not None
+            and raw.payload[:2] == b"\x00\x00"
+            and measure in frames
+            and measure not in claimed
+            and _frame_edu(frames[measure], by_num) == _measure_edu(rows, measure)
+        ):
+            claimed.add(measure)
+            record = Record(
+                tag=record.tag,
+                attrs=record.attrs,
+                text=record.text,
+                fields={**record.fields, "frame1": str(measure)},
+            )
+        out.append(record)
+    return out
+
+
+def _frame_edu(span: tuple[int, int, int | None], by_num: dict[int, Record]) -> int:
+    """The time a frame's entries take, grace notes aside; -1 if its chain does not close."""
+    total, number = 0, span[0]
+    for _ in range(len(by_num) + 1):
+        record = by_num.get(number)
+        if record is None:
+            return -1
+        if "graceNote" not in record.fields:
+            total += int(str(record.fields.get("dura", "0")))
+        if number == span[1]:
+            return total
+        number = int(record.attrs["next"])
+    return -1
+
+
+def _measure_edu(rows: MusRows, measure: int) -> int:
+    spec = rows.others.get(("MS", measure))
+    if spec is None:
+        return -2
+    return _u16(spec.payload, 4, rows.byte_order) * _u16(spec.payload, 6, rows.byte_order)
 
 
 def _ranked_frames(

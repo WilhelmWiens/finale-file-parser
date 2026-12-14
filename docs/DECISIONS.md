@@ -810,3 +810,17 @@ number (`^<0x85>` + four digit bytes) and is `Cyrillic`/`Cyrillic-Normal`, not `
 references' own numbering aside); in the 140-file set 8 files change, all titles. Open: `/` in
 `оставл/` is probably `ю` in the `Cyrillic` font (one word; not mapped), and `RussianRome-*`
 fonts hold transliteration, which stays as it is.
+
+## 2026-12-14 — DECIDED: a frameless 3.x hold takes frame = measure when its staff follows that pattern
+
+**Context.** A new survey metric (notes in the entry pool vs notes exported) found Finale 3.x files
+that convert but lose music. Most of the gap is correct: stale copies (`_live_entries`) and the
+reserved staff 32767. `LEHR006.MUS` is real loss: holds 17-48 carry frame 0 while frames 17-48
+exist unclaimed, and 32 measures came out empty.
+
+**Decision.** See `_FRAME_IS_MEASURE`: only on a staff whose named holds all read frame m in
+measure m, only an unclaimed frame, and only when its entries sum to the measure's length.
+
+**Consequence.** In the 140-file set, 2 files change: `LEHR006.MUS` keeps 154 of 154 notes (was
+52) and `amazi_cl.mus` gains a bass line in measures 57-65 that was empty. **Unverified:** no
+reference pair. `G_GNA001.MUS` and "Blagadarju tebja" lose music by other layouts, still open.
