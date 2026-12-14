@@ -837,9 +837,9 @@ with nothing chosen the output is byte-for-byte unchanged. `mus_document.text_fo
 lists the fonts that set words, with a preview per reading, the default, and `doubtful`: read
 as stored but either looking like Russian typed on a Latin keyboard (few vowels in words of
 four letters or more) or holding letters outside German and French. Music-symbol fonts and
-`Font0` are left out. In the 140-file set, 3 files are doubtful, and all 3 are real
-(`SvobodaFLF`, and two short cp1251 titles).
+`Font0` are left out. Over the whole collection, 14 of 7,397 files have a doubtful font after the fixes below, and all 14 are real (Windows-1251 mixed with Latin, `CyrilloSSK`, short Russian titles)
 
-Two heuristic fixes came out of that check: fonts named `…FLF` are keyboard-mapped
+
+Heuristic fixes from that check: fonts with `FLF` at the end of a word of their name are keyboard-mapped (`GlasnostFLF-Demibold` too)
 (`SvobodaFLF`, `VremyaFLF`, `MurmanskFLF`), and text of five or more letters, none of them
 ASCII, is tested as cp1251 even when its letters look French (`Î ìîëèòâà` = `О молитва`).

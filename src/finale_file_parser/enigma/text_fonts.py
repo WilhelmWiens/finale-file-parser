@@ -54,9 +54,9 @@ def is_keyboard_font(font: str) -> bool:
     """Is `font` one that keeps Russian letters on the keys of a ЙЦУКЕН keyboard?
 
     By name: the prefixes in `_FONTS`, and the `…FLF` family (`MurmanskFLF`, `VremyaFLF`,
-    `SvobodaFLF`: `Gtcyz vjkxbn` reads `Песня молчит`)."""
+    `SvobodaFLF`, `GlasnostFLF-Demibold`: `Gtcyz vjkxbn` reads `Песня молчит`)."""
     name = font.strip().lower()
-    return name.startswith(_FONTS) or name.endswith("flf")
+    return name.startswith(_FONTS) or re.search(r"flf\b", name) is not None
 
 
 _LAYOUT = {
@@ -186,12 +186,16 @@ def looks_keyboard_mapped(text: str) -> bool:
     """Does Latin text look like Russian typed on a ЙЦУКЕН keyboard?
 
     Russian vowels sit on the keys `f t b j e s ' . z`, so its words have few Latin vowels:
-    `Rfpybkb hbcnf` has one in twelve letters, German and English words about two in five.
-    Only words of four letters or more count, so abbreviations (`Trp.`, `Hrn.`) do not.
+    `Rfpybkb hbcnf` has one in twelve letters, German and English text about two in five
+    (`ich zu für den` as much as `schwach Kampf` count). Abbreviations (`Trp.`, `Hrn.`: four
+    letters or fewer before a full stop) are left out.
     """
     words = [
-        w for w in re.findall(r"[A-Za-z\[\];',.<>{}]+", text) if sum(c.isalpha() for c in w) >= 4
-    ]  # noqa: E501
+        w
+        for w in re.findall(r"[A-Za-z\[\];'<>{}]+\.?", text)
+        if sum(c.isalpha() for c in w) >= 2  # noqa: PLR2004
+        and not (w.endswith(".") and len(w) <= 5)  # noqa: PLR2004
+    ]
     letters = [c for w in words for c in w if c.isalpha()]
     return len(letters) >= 12 and sum(c in _VOWELS for c in letters) / len(letters) < 0.2  # noqa: PLR2004
 

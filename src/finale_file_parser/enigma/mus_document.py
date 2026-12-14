@@ -1874,7 +1874,8 @@ def text_font_uses(path: str | os.PathLike[str]) -> list[FontUse]:
             "latin",
         )
         latin = previews["latin"]
-        odd = any(c.isalpha() and ord(c) > 127 and c not in _GERMAN_LATIN for c in latin)
+        # Two or more: one Italian `più` is no sign of Cyrillic.
+        odd = sum(c.isalpha() and ord(c) > 127 and c not in _GERMAN_LATIN for c in latin) >= 2  # noqa: PLR2004
         out.append(
             FontUse(
                 font=font,

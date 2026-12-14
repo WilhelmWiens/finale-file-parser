@@ -111,3 +111,12 @@ def test_russian_typed_on_a_latin_keyboard_looks_so_and_german_does_not() -> Non
     assert looks_keyboard_mapped("Rfpybkb hbcnf / Gtcyz vjkxbn")
     assert not looks_keyboard_mapped("Erwache, Welt / Deutsch: J. Penner")
     assert not looks_keyboard_mapped("Trp. / Hrn. / Pos. / Fl.")  # abbreviations do not count
+
+
+def test_short_german_words_keep_german_text_from_looking_keyboard_mapped() -> None:
+    from finale_file_parser.enigma.text_fonts import looks_keyboard_mapped
+
+    assert not looks_keyboard_mapped("1. Bin ich zu schwach für den Kampf mit der Sünd', weiß")
+    assert remap_cyrillic_fonts("^font(GlasnostFLF-Demibold,0)Genm") == (
+        "^font(GlasnostFLF-Demibold,0)Путь"
+    )
