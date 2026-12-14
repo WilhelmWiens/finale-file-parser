@@ -699,3 +699,21 @@ with 87 bytes of stray text before its first pool record, and 7 blank templates.
 **Consequence.** 25 of the 33 convert; 083_bas (22 holds, 24 frames) stays refused as
 ambiguous, the 7 blank templates stay refused as correct. **Unverified:** none of these files has
 a reference, so the measure order of unnamed frames rests on the duration evidence alone.
+
+## 2026-12-14 — DECIDED: credits only from labelled page-1 lines; titles skip part names
+
+**Context.** Row-era files store no File Info; title and credits exist only as page-1 text
+blocks. The title heuristic (largest block) picked a staff name in 8 of 147 sampled files and a
+number (`Nr. 6`, `V 7`) in 3.
+
+**Decision.** Page text alignment (flags & 0x3C: 0x00 left, 0x14 right, 0x28 centre; 107 files,
+no other value) and the numeric-markup size (`^`0x86 + four hex digits, each plus one; one file
+checked against its Finale export) feed the title choice: right-aligned blocks, left-aligned
+blocks equal to a staff name, and left blocks beyond x = 1500 are skipped. Composer, lyricist and
+arranger are read **only** from a line that labels them (`Text:`, `Musik:`, `Melodie:`, `Satz:`,
+`Arr.` ...), never from a bare name; "unbekannt", Latin-1 gibberish and blocks with two fonts are
+rejected.
+
+**Consequence.** 23 of 23 credit values in the sample read the labelled line correctly; no
+reference carries `<creator>`, so the person named is a transcription, not a verified fact.
+Bare right-aligned names stay unassigned.

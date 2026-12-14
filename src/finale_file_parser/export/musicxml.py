@@ -157,11 +157,17 @@ def _append_identification(root: ET.Element, score: Score) -> None:
     if score.title:
         work = ET.SubElement(root, "work")
         ET.SubElement(work, "work-title").text = score.title
-    if not score.composer:
+    creators = [
+        ("composer", score.composer),
+        ("lyricist", score.lyricist),
+        ("arranger", score.arranger),
+    ]
+    if not any(name for _, name in creators):
         return
     identification = ET.SubElement(root, "identification")
-    creator = ET.SubElement(identification, "creator", type="composer")
-    creator.text = score.composer
+    for kind, name in creators:
+        if name:
+            ET.SubElement(identification, "creator", type=kind).text = name
 
 
 def _divisions_for(part: Part) -> int:

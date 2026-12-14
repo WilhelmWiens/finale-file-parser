@@ -361,6 +361,8 @@ class Score:
 
     title: str = ""
     composer: str = ""
+    lyricist: str = ""
+    arranger: str = ""
     metadata: dict[str, str] = field(default_factory=dict)
     """Anything a reader recovered that the IR does not model yet. Kept so
     information is not silently discarded on the way in -- the decision above

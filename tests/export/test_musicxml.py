@@ -824,3 +824,11 @@ def test_a_fermata_is_its_own_notation_not_an_articulation() -> None:
     articulations = notations.find("articulations")
     assert articulations is not None
     assert [c.tag for c in articulations] == ["accent"]
+
+
+def test_composer_lyricist_and_arranger_are_creators() -> None:
+    from dataclasses import replace
+
+    score = replace(_score(_note()), composer="A", lyricist="B", arranger="C")
+    creators = {c.get("type"): c.text for c in _tree(score).iter("creator")}
+    assert creators == {"composer": "A", "lyricist": "B", "arranger": "C"}

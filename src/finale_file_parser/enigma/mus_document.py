@@ -49,7 +49,7 @@ from __future__ import annotations
 import math
 import os
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from finale_file_parser.enigma.document import (
     DetailsPool,
@@ -92,7 +92,7 @@ from finale_file_parser.enigma.mus_others import (
 from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, read_mus_streams
 from finale_file_parser.enigma.mus_rows import MusRows, read_mus_rows
 from finale_file_parser.enigma.music import duration_from_edu
-from finale_file_parser.enigma.text import plain_text
+from finale_file_parser.enigma.text import plain_text, staff_names
 from finale_file_parser.enigma.text_fonts import is_symbol_font_text, remap_cyrillic_fonts
 from finale_file_parser.formats.dynamics import dynamic_for
 from finale_file_parser.version import mus as mus_header
@@ -495,27 +495,29 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         raise CorruptScoreError(
             f"{path} has {len(entries)} entries but no frame reaches any of them"
         )
-    return EnigmaDocument(
-        version=_VERSION,
-        header=Pool(records=_EMPTY),
-        mappings=Pool(records=_EMPTY),
-        options=OptionsPool(records=tuple(_rows_options(rows, legacy_3x=legacy))),
-        others=OthersPool(records=tuple(_rows_others(rows, frames))),
-        details=DetailsPool(records=tuple(gfholds)),
-        entries=EntriesPool(records=kept),
-        texts=TextsPool(
-            records=tuple(
-                _texts_with_title(
-                    rows,
-                    _with_expression_texts(
-                        rows,
-                        _texts_records(path, legacy_3x=legacy),
-                        _FALLBACK_ENCODING.get(_banner_platform(path) or "", "cp1252"),
-                    ),
-                )
-            )
-        ),
-    )
+    fallback = _FALLBACK_ENCODING.get(_banner_platform(path) or "", "cp1252")
+    texts = _with_expression_texts(rows, _texts_records(path, legacy_3x=legacy), fallback)
+
+    def build(records: list[Record]) -> EnigmaDocument:
+        return EnigmaDocument(
+            version=_VERSION,
+            header=Pool(records=_EMPTY),
+            mappings=Pool(records=_EMPTY),
+            options=OptionsPool(records=tuple(_rows_options(rows, legacy_3x=legacy))),
+            others=OthersPool(records=tuple(_rows_others(rows, frames))),
+            details=DetailsPool(records=tuple(gfholds)),
+            entries=EntriesPool(records=kept),
+            texts=TextsPool(records=tuple(records)),
+        )
+
+    # The page text is read against the staff names, so the document is built once without the
+    # credits to read them from.
+    names = {
+        _fold(name)
+        for each in staff_names(build(texts)).values()
+        for name in (each.full, each.abbreviated)
+    } - {""}
+    return build(_texts_with_credits(rows, texts, names, fallback))
 
 
 _PAGE_TEXT_BLOCK = 24
@@ -556,24 +558,78 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
     return marked
 
 
-def _texts_with_title(rows: MusRows, texts: list[Record]) -> list[Record]:
-    """`texts`, plus a `fileInfo` title taken from the page text where the file has none."""
-    if any(r.tag == "fileInfo" and r.attrs.get("type") == "title" for r in texts):
-        return texts
-    title = _page_title(rows, texts)
-    if not title:
-        return texts
-    return [*texts, Record(tag="fileInfo", attrs={"type": "title"}, text=title, fields={})]
+@dataclass(frozen=True)
+class _PageBlock:
+    """One text block shown on page 1."""
+
+    body: str
+    """The literal text, one line. Empty when the block is only inserts."""
+    literal: bool
+    """False for an insert (`^title()`, or the numeric `^\u2122`) that File Info would fill."""
+    size: int
+    align: int
+    x: int
+    fonts: int
+    """How many distinct fonts the block sets. A name in a second font may be a Cyrillic font read
+    as Latin letters (`Arr.: F Lfdsltyrj`), which no text check can tell from a name."""
 
 
-def _page_title(rows: MusRows, texts: list[Record]) -> str:
-    """The literal text of the largest block on page 1, or "" if there is none.
+_PAGE_ALIGN = 0x3C
+_ALIGN_LEFT = 0x00
+_ALIGN_RIGHT = 0x14
+"""Bits 2-5 of a page text block's flags: left 0x00, right 0x14, centre 0x28. Counted over 107
+files (2000-2006): 70 left, 52 right, 122 centre, and no other value under the mask. Higher bits
+(0x100, 0x200, 0x400) also occur and are ignored; centre and bottom-of-page blocks carry them."""
+
+_FAR_RIGHT_X = 1500
+"""A left-aligned block this far from the margin is a number or credit set at the right edge
+('Nr. 6' at 2144, 'V 7' at 2050, 'Arr. A. E.' at 2694); the 12 titles seen sit at x <= 600."""
+
+_NUMERIC_SIZE = re.compile(r"\^([^\x00-\x7f])([\x01-\x11]{4})")
+_FONT_OPCODE = b"\x85"
+_SIZE_OPCODE = b"\x86"
+"""The size command of the numeric dialect: `^<0x86>` and four bytes, each a hex digit plus one,
+most significant first. In `000 Hast du schon empfangen.MUS`, 5 of 5 blocks agree with the
+paired Finale export's `font-size` at one scale (sizes 9, 8, 9, 16, 16 against 14.8, 13.2, 14.8,
+26.4, 26.4: 1.65 each). One file; no other numeric-dialect file has a size to check against."""
+
+
+def _fold(name: str) -> str:
+    return " ".join(name.lower().split())
+
+
+def _markup_size(raw: str, fallback: str) -> int:
+    """The point size a block's text starts in, or 0 when the markup carries none."""
+    named = re.search(r"\^size\((\d+)\)", raw)
+    if named:
+        return int(named.group(1))
+    for match in _NUMERIC_SIZE.finditer(raw):
+        try:
+            opcode = match.group(1).encode(fallback)
+        except UnicodeEncodeError:
+            continue
+        if opcode == _SIZE_OPCODE:
+            return sum((ord(c) - 1) << (4 * (3 - i)) for i, c in enumerate(match.group(2)))
+    return 0
+
+
+def _font_count(raw: str, fallback: str) -> int:
+    """How many distinct fonts a block's markup sets, named (`^font(`) or numeric (`^<0x85>`)."""
+    fonts = set(re.findall(r"\^font\(([^)]*)\)", raw))
+    for match in _NUMERIC_SIZE.finditer(raw):
+        try:
+            if match.group(1).encode(fallback) == _FONT_OPCODE:
+                fonts.add(match.group(2))
+        except UnicodeEncodeError:
+            continue
+    return len(fonts)
+
+
+def _page_blocks(rows: MusRows, texts: list[Record], fallback: str) -> list[_PageBlock]:
+    """The text blocks shown on page 1, in row order, without running heads.
 
     A page-text block names a `TX` row, whose first word is the `^block(N)` it shows. Page 1 is
-    where `first page <= 1 <= last page`. A block with `^page(0)` is a running head; one with
-    `^title()` is a placeholder for File Info, which these eras do not store. Biggest wins, longer
-    text on a tie. Checked by eye on a handful of files only, so treat the result as a best guess.
-    A file with numeric markup (`^\\x85...`) carries no readable size and so ties at zero.
+    where `first page <= 1 <= last page`. A block with `^page(` is a running head.
     """
     text_of = {r.attrs.get("number"): r.text for r in texts if r.tag == "blockText"}
     block_of = {
@@ -581,7 +637,7 @@ def _page_title(rows: MusRows, texts: list[Record]) -> str:
         for (tag, cmper), record in rows.others.items()
         if tag == "TX"
     }
-    best: tuple[int, int, str] | None = None
+    out: list[_PageBlock] = []
     for (tag, _cmper), record in rows.others.items():
         if tag != "pT":
             continue
@@ -592,17 +648,142 @@ def _page_title(rows: MusRows, texts: list[Record]) -> str:
                 continue
             raw = text_of.get(block_of.get(_u16(record.payload, at, rows.byte_order), ""), "")
             if "^page(" in raw:
-                continue  # a running head, never a title
-            size = re.search(r"\^size\((\d+)\)", raw)
+                continue
             body = " ".join(plain_text(raw).split())
-            # An insert (`^title()`) takes part in the contest: when the biggest block is the
-            # placeholder for File Info, the file has no literal title, and a smaller line such
-            # as the composer credit must not stand in for it.
-            literal = bool(body) and "^" not in body and "^title(" not in raw
-            key = (int(size.group(1)) if size else 0, len(body) if literal else -1)
-            if best is None or key > best[:2]:
-                best = (*key, body if literal else "")
+            x = _u16(record.payload, at + 2, rows.byte_order)
+            out.append(
+                _PageBlock(
+                    body=body if body and "^" not in body and "^title(" not in raw else "",
+                    literal=bool(body) and "^" not in body and "^title(" not in raw,
+                    size=_markup_size(raw, fallback),
+                    align=_u16(record.payload, at + 10, rows.byte_order) & _PAGE_ALIGN,
+                    x=x - 0x10000 if x >= 0x8000 else x,
+                    fonts=_font_count(raw, fallback),
+                )
+            )
+    return out
+
+
+def _page_title(blocks: list[_PageBlock], part_names: set[str]) -> str:
+    """The literal text of the largest title-like block on page 1, or "" if there is none.
+
+    Right-aligned blocks are numbers and credits, never titles (52 of 52 seen: `Nr. 98`, `Lb. 21`,
+    composer lines). A left-aligned block that reads as a staff name is the part's name
+    (`Violine I`), and one at the far right edge is a number; both are skipped. Without that the
+    part name won in 7 of 107 sampled files because it is set larger than the title, and a stray
+    `V 7` or `Nr. 6` in 3 more. An insert (`^title()`) takes part in the contest: when the biggest
+    block is the placeholder for File Info, the file has no literal title, and a smaller line must
+    not stand in for it. Biggest wins, longer text on a tie.
+    """
+    best: tuple[int, int, str] | None = None
+    for block in blocks:
+        if block.align == _ALIGN_RIGHT:
+            continue
+        if block.align == _ALIGN_LEFT and (
+            block.x > _FAR_RIGHT_X or _fold(block.body) in part_names
+        ):
+            continue
+        key = (block.size, len(block.body) if block.literal else -1)
+        if best is None or key > best[:2]:
+            best = (*key, block.body)
     return best[2] if best else ""
+
+
+_CREDIT_KIND = {
+    "text und melodie": ("lyricist", "composer"),
+    "text u. melodie": ("lyricist", "composer"),
+    "wort und weise": ("lyricist", "composer"),
+    "worte und weise": ("lyricist", "composer"),
+    "text and music": ("lyricist", "composer"),
+    "text/melodie": ("lyricist", "composer"),
+    "text/musik": ("lyricist", "composer"),
+    "text/weise": ("lyricist", "composer"),
+    "wort/weise": ("lyricist", "composer"),
+    "worte/weise": ("lyricist", "composer"),
+    "words and music": ("lyricist", "composer"),
+    "text": ("lyricist",),
+    "worte": ("lyricist",),
+    "wort": ("lyricist",),
+    "dichter": ("lyricist",),
+    "words": ("lyricist",),
+    "lyrics": ("lyricist",),
+    "musik": ("composer",),
+    "melodie": ("composer",),
+    "mel.": ("composer",),
+    "komponist": ("composer",),
+    "komposition": ("composer",),
+    "weise": ("composer",),
+    "music": ("composer",),
+    "melody": ("composer",),
+    "composer": ("composer",),
+    "satz": ("arranger",),
+    "arr.": ("arranger",),
+    "arrangement": ("arranger",),
+    "bearbeitung": ("arranger",),
+    "bearb.": ("arranger",),
+    "arranged by": ("arranger",),
+    "deutsch": (),
+    "übers.": (),
+    "übersetzung": (),
+    "translation": (),
+}
+"""Credit labels and who they name. An empty tuple is a label that ends the previous value but is
+no credit this reader keeps (a translator)."""
+
+_CREDIT_LABEL = re.compile(
+    r"(?<![\w./])("
+    + "|".join(re.escape(label) for label in sorted(_CREDIT_KIND, key=len, reverse=True))
+    + r")(?:\s*\([^)]*\))?(?:\s*:|(?<=Arr\.)(?=\s))\s*",
+    re.IGNORECASE,
+)
+_GIBBERISH = re.compile("[\u00c0-\u00ff]")
+
+
+def _credit_value_ok(value: str) -> bool:
+    """A name worth keeping: not blank, not 'unbekannt', not a Cyrillic font read as Latin-1."""
+    if len(value) < 2 or len(value) > 80 or "^" in value:
+        return False
+    if re.search(r"unbekannt|unknown|\?", value, re.IGNORECASE):
+        return False
+    umlauts = str.maketrans("", "", "\u00e4\u00f6\u00fc\u00df\u00c4\u00d6\u00dc")
+    return len(_GIBBERISH.findall(value.translate(umlauts))) < 2
+
+
+def _page_credits(blocks: list[_PageBlock]) -> dict[str, str]:
+    """Composer, lyricist and arranger named by a labelled line on page 1.
+
+    Only a line that says who it names -- `Text:`, `Musik:`, `Melodie:`, `Mel.:`, `Satz:`,
+    `Arr.` -- is read; a bare name at the right edge could as well be either and is left alone.
+    The first block to name a role wins; a value is the text up to the next label.
+    """
+    found: dict[str, str] = {}
+    for block in blocks:
+        if not block.literal or block.fonts > 1:
+            continue
+        labels = list(_CREDIT_LABEL.finditer(block.body))
+        for index, label in enumerate(labels):
+            end = labels[index + 1].start() if index + 1 < len(labels) else len(block.body)
+            value = block.body[label.end() : end].strip(" ,;")
+            if not _credit_value_ok(value):
+                continue
+            for role in _CREDIT_KIND[label.group(1).lower()]:
+                found.setdefault(role, value)
+    return found
+
+
+def _texts_with_credits(
+    rows: MusRows, texts: list[Record], part_names: set[str], fallback: str
+) -> list[Record]:
+    """`texts`, plus `fileInfo` records for what page 1 holds and the file does not store."""
+    present = {r.attrs.get("type") for r in texts if r.tag == "fileInfo"}
+    blocks = _page_blocks(rows, texts, fallback)
+    found = {"title": _page_title(blocks, part_names), **_page_credits(blocks)}
+    extra = [
+        Record(tag="fileInfo", attrs={"type": kind}, text=text, fields={})
+        for kind, text in found.items()
+        if text and kind not in present
+    ]
+    return [*texts, *extra]
 
 
 def _live_entries(

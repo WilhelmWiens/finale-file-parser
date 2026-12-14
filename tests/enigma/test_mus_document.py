@@ -1126,3 +1126,65 @@ def test_a_composite_time_signature_without_tu_counts_beats_of_the_first_unit() 
         byte_order="little",
     )
     assert _composite_time(rows, meas) == {"beats": "9", "divbeat": "512"}
+
+
+def _block(
+    body: str,
+    *,
+    size: int = 12,
+    align: int = 0x28,
+    x: int = 0,
+    fonts: int = 1,
+    literal: bool = True,
+) -> adapter._PageBlock:
+    return adapter._PageBlock(body=body, literal=literal, size=size, align=align, x=x, fonts=fonts)
+
+
+def test_credits_are_read_only_from_labelled_lines() -> None:
+    blocks = [
+        _block("Text: Luise Hensel Musik: Joh. Fr. Reichardt", align=0x14),
+        _block("Deutsch: A. Löwen Satz: B. Meier", align=0x14),
+        _block("Melodie: Komponist unbekannt"),
+        _block("Arr. A. E."),  # a later arranger: the first one wins
+        _block("Jakob Hoff", align=0x14),  # a bare name could be either
+    ]
+    assert adapter._page_credits(blocks) == {
+        "lyricist": "Luise Hensel",
+        "composer": "Joh. Fr. Reichardt",
+        "arranger": "B. Meier",
+    }
+
+
+def test_a_credit_in_a_second_font_is_not_read() -> None:
+    """A Cyrillic font read as Latin letters looks like a name: `Arr.: F Lfdsltyrj`."""
+    assert adapter._page_credits([_block("Arr.: F Lfdsltyrj", fonts=2)]) == {}
+
+
+def test_text_und_melodie_names_both_roles() -> None:
+    assert adapter._page_credits([_block("Text und Melodie: J. M. Black")]) == {
+        "lyricist": "J. M. Black",
+        "composer": "J. M. Black",
+    }
+
+
+def test_the_title_skips_part_names_numbers_and_right_aligned_blocks() -> None:
+    blocks = [
+        _block("Violine I", size=24, align=0x00),
+        _block("Song", size=22),
+        _block("Nr. 7", size=30, align=0x14),
+        _block("V 7", size=35, align=0x00, x=2050),
+    ]
+    assert adapter._page_title(blocks, {"violine i"}) == "Song"
+
+
+def test_a_title_insert_outranks_a_smaller_literal_line() -> None:
+    """The biggest block is File Info's placeholder: the file has no literal title."""
+    blocks = [_block("", size=24, literal=False), _block("Cello", size=22, align=0x00)]
+    assert adapter._page_title(blocks, set()) == ""
+
+
+def test_the_numeric_markup_size_is_four_hex_digits_each_plus_one() -> None:
+    raw = "^\x86\x01\x01\x02\x01Title"  # 0x0010 = 16 points
+    assert adapter._markup_size(raw.encode("latin-1").decode("cp1252"), "cp1252") == 16
+    assert adapter._markup_size("^size(14)Title", "cp1252") == 14
+    assert adapter._markup_size("Title", "cp1252") == 0

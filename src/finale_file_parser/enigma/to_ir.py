@@ -204,9 +204,14 @@ def build_score(document: EnigmaDocument) -> Score:
         groups=_groups(document, [part.id for part in parts]),
         title=info.get("title", ""),
         composer=info.get("composer", ""),
-        metadata={k: v for k, v in info.items() if k not in {"title", "composer"}},
+        lyricist=info.get("lyricist", ""),
+        arranger=info.get("arranger", ""),
+        metadata={k: v for k, v in info.items() if k not in _SCORE_INFO},
     )
 
+
+_SCORE_INFO = frozenset({"title", "composer", "lyricist", "arranger"})
+"""File Info kinds that have a `Score` field of their own; the rest go to `Score.metadata`."""
 
 RESERVED_STAFF = 0x7FFF
 """A staff id Finale reserves rather than lays out: 32767, the same sentinel the
