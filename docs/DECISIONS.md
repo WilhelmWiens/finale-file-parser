@@ -717,3 +717,23 @@ rejected.
 **Consequence.** 23 of 23 credit values in the sample read the labelled line correctly; no
 reference carries `<creator>`, so the person named is a transcription, not a verified fact.
 Bare right-aligned names stay unassigned.
+
+## 2026-12-14 — DECIDED: hairpins from `Sx` types 3 and 2, on every staff that has one, snapped to notes
+
+**Context.** Row-era hairpins are smart shapes `Sx` of type 3 (crescendo) and 2 (diminuendo):
+each end is a staff (+6 / +36), a measure (+8 / +38) and an EDU position (u32 at +10 / +40). No
+entry is named and no `Ex` attaches them. Against MuseScore re-entries of the same pieces, three
+files agree (6/6, 6/6, 10/11 by staff, start and stop measure, kind); two disagree, either
+because a record is stale or because the re-entry was edited.
+
+**Decision.** Every type 2/3 record whose ends are on one staff and in order becomes a `<wedge>`
+pair. Positions fall between notes in the file and on notes in the references, so the exporter
+snaps a start back to the last note start and a stop forward to the next note start (else the
+measure's end). A start never moves before a stop that precedes it in the source, unless that
+would push it to the measure's end. Hairpins meeting inside one measure get different numbers,
+so their ends stay paired after snapping.
+
+**Consequence.** o05, o06 and o13 match their references in measure and kind; MuseScore 4.7.5
+reads every wedge back at the same position. **Unverified:** stale records cannot be told apart,
+and a file may print a hairpin on only one of the staves that carry it (o13: 9 staves in the
+file, 1 in the reference).

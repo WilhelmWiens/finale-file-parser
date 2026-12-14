@@ -32,6 +32,7 @@ __all__ = [
     "Score",
     "TimeSignature",
     "Voice",
+    "Wedge",
 ]
 
 
@@ -271,6 +272,21 @@ class Expression:
 
 
 @dataclass(frozen=True)
+class Wedge:
+    """One end of a hairpin, placed within a measure."""
+
+    kind: str
+    """``crescendo`` or ``diminuendo`` where the hairpin starts, ``stop`` where it ends."""
+
+    number: int
+    """Pairs a start with its stop; hairpins open together on a staff have different numbers."""
+
+    offset: Fraction
+    """Distance from the start of the measure, as a fraction of a whole note. The source's
+    position, not snapped to a note: an exporter that needs a note boundary chooses one."""
+
+
+@dataclass(frozen=True)
 class Measure:
     """One measure of one part."""
 
@@ -298,6 +314,9 @@ class Measure:
     technique text. Unlike `directions` these differ between parts, and unlike
     the expression library every document ships, these are the ones the score
     actually uses; see `enigma.expressions`."""
+
+    wedges: tuple[Wedge, ...] = ()
+    """Crescendo and diminuendo hairpins starting or stopping in *this staff's* measure."""
 
     barline_style: str | None = None
     """MusicXML `bar-style` for this measure's right barline -- `light-light`

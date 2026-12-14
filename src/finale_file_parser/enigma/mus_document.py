@@ -1127,6 +1127,31 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                             fields={"inst": str(staff)},
                         )
                     )
+        elif (
+            tag == "Sx"
+            and rows.byte_order == "little"
+            and len(record.payload) >= _SX_END_POS + 4
+            and _u16(record.payload, 0, rows.byte_order) in _SX_HAIRPINS
+        ):
+            # ETF smart shape of type 3 (crescendo) or 2 (diminuendo): no entry is named, each
+            # end is placed by staff, measure and a position in EDU (1024 to a quarter). See the
+            # `_SX_HAIRPINS` note for the evidence.
+            payload, order = record.payload, rows.byte_order
+            out.append(
+                Record(
+                    tag="hairpin",
+                    attrs=attrs,
+                    text="",
+                    fields={
+                        "kind": _SX_HAIRPINS[_u16(payload, 0, order)],
+                        "staff": str(_u16(payload, _SX_START_STAFF, order)),
+                        "startMeasure": str(_u16(payload, _SX_START_MEASURE, order)),
+                        "startEdu": str(_u32(payload, _SX_START_POS, order)),
+                        "endMeasure": str(_u16(payload, _SX_END_MEASURE, order)),
+                        "endEdu": str(_u32(payload, _SX_END_POS, order)),
+                    },
+                )
+            )
         elif tag == "Sx" and cmper in attached and len(record.payload) >= _SX_END_ENTRY + 4:
             # ETF smart shape: a type word, then the left and right endpoints, each naming its
             # entry as a u32 (`Sx(507)` = type 15, start entry 3914, end entry 3918). Type 15 is
@@ -1386,6 +1411,22 @@ _SX_SLUR = 15
 _SX_START_ENTRY = 10
 _SX_END_ENTRY = 40
 """Byte offsets of the two endpoints' entry numbers inside an `Sx` payload (words 5 and 20)."""
+
+_SX_START_STAFF = 6
+_SX_START_MEASURE = 8
+_SX_START_POS = 10
+_SX_END_MEASURE = 38
+_SX_END_POS = 40
+_SX_HAIRPINS = {3: "crescendo", 2: "diminuendo"}
+"""A hairpin is an `Sx` of type 3 (crescendo) or 2 (diminuendo): words at +6 / +8 / +10 give the
+start staff, measure and EDU position, those at +36 / +38 / +40 the end's (the staff repeats).
+
+Checked against re-entries of the same pieces in MuseScore: three files (6 of 6, 6 of 6 and 10 of 11
+hairpins agree in staff, start measure, stop measure and kind, the 11th being absent from the
+file), and the two other files with a reference disagree (it has hairpins the file lacks, and
+lacks ones the file has), so a record may be stale or the reference edited. In a 40-file sample
+every type 2 or 3 record has the same staff at both ends and an end no earlier than its start. The
+EDU positions are not snapped to notes in the file, the reference puts them on notes."""
 
 _ROWS_REPEAT_TAGS = {"BR", "ES", "EE"}
 

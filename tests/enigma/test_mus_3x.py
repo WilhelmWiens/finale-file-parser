@@ -57,6 +57,7 @@ def _file(
     slurred: bool = False,
     dynamic_flags: int | None = None,
     ending: bool = False,
+    hairpin: bool = False,
 ) -> bytes:
     """A 6/8 piece in C minor: two measures, three dotted-quarter-grouped notes."""
     others = (
@@ -88,6 +89,13 @@ def _file(
         stale = [0] * 48
         stale[0], stale[5], stale[20] = 15, 2, 3
         others += b"".join(_others_row(508, "Sx", *stale[i : i + 6]) for i in range(0, 48, 6))
+    if hairpin:
+        # Sx(600): a crescendo (type 3) on staff 1 from measure 1 at 0 EDU to measure 2 at 1600
+        # EDU. Words 3/4/5 and 18/19/20 hold each end's staff, measure and position (u32).
+        words = [0] * 48
+        words[0], words[3], words[4] = 3, 1, 1
+        words[18], words[19], words[20] = 1, 2, 1600
+        others += b"".join(_others_row(600, "Sx", *words[i : i + 6]) for i in range(0, 48, 6))
     if dynamic_flags is not None:
         # DT(1): a text expression whose first incidence carries the playback velocity (word 2)
         # and whose second starts with its glyph: 'p'. DY(1): measure 1 assigns it.
@@ -389,3 +397,20 @@ def test_a_frame_may_begin_on_the_entry_its_neighbour_ends_on() -> None:
         Record(tag="gfhold", attrs={}, text="", fields={"frame1": "2"}),
     ]
     assert [r.attrs["entnum"] for r in _live_entries(entries, frames, holds)] == ["1", "2", "3"]
+
+
+def test_a_crescendo_smart_shape_becomes_a_wedge_on_its_staff(tmp_path: Path) -> None:
+    path = tmp_path / "hairpin.mus"
+    path.write_bytes(_file(hairpin=True))
+    measures = build_score(read_mus_document(path)).parts[0].measures
+    assert [(w.kind, w.number) for w in measures[0].wedges] == [("crescendo", 1)]
+    assert [(w.kind, w.number) for w in measures[1].wedges] == [("stop", 1)]
+    root = ET.fromstring(to_musicxml(build_score(read_mus_document(path))))
+    assert [w.get("type") for w in root.iter("wedge")] == ["crescendo", "stop"]
+
+
+def test_a_slur_shape_with_no_attachment_is_not_a_wedge(tmp_path: Path) -> None:
+    path = tmp_path / "plain.mus"
+    path.write_bytes(_file(slurred=True))
+    measures = build_score(read_mus_document(path)).parts[0].measures
+    assert all(not m.wedges for m in measures)

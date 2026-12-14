@@ -832,3 +832,141 @@ def test_composer_lyricist_and_arranger_are_creators() -> None:
     score = replace(_score(_note()), composer="A", lyricist="B", arranger="C")
     creators = {c.get("type"): c.text for c in _tree(score).iter("creator")}
     assert creators == {"composer": "A", "lyricist": "B", "arranger": "C"}
+
+
+def test_wedge_ends_snap_to_notes_and_a_final_stop_follows_the_notes() -> None:
+    from finale_file_parser.ir import Wedge
+
+    notes = [_note() for _ in range(4)]
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=tuple(notes)),),
+        wedges=(
+            Wedge("crescendo", 1, Fraction(422, 4096)),  # just after the first note: snaps to it
+            Wedge("stop", 1, Fraction(3900, 4096)),  # past the last note: the measure's end
+        ),
+    )
+    root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+    children = [c.tag for c in root.find("part/measure")]
+    wedges = list(root.iter("wedge"))
+    assert [w.get("type") for w in wedges] == ["crescendo", "stop"]
+    assert children.index("direction") < children.index("note")
+    assert children[-1] == "direction"  # the stop comes after the notes
+    assert all(d.find("offset") is None for d in root.iter("direction"))
+
+
+def test_overlapping_wedges_on_one_staff_get_different_numbers() -> None:
+    from finale_file_parser.enigma.document import EnigmaDocument, OthersPool, Pool, Record
+    from finale_file_parser.enigma.hairpins import wedges_by_measure
+
+    def hairpin(n: int, start: int, end: int) -> Record:
+        return Record(
+            tag="hairpin",
+            attrs={"cmper": str(n)},
+            text="",
+            fields={
+                "kind": "crescendo",
+                "staff": "1",
+                "startMeasure": str(start),
+                "startEdu": "0",
+                "endMeasure": str(end),
+                "endEdu": "0",
+            },
+        )
+
+    empty = Pool(records=())
+    document = EnigmaDocument(
+        version="",
+        header=empty,
+        mappings=empty,
+        options=empty,  # type: ignore[arg-type]
+        others=OthersPool(records=(hairpin(1, 1, 3), hairpin(2, 2, 4))),
+        details=empty,  # type: ignore[arg-type]
+        entries=empty,  # type: ignore[arg-type]
+        texts=empty,  # type: ignore[arg-type]
+    )
+    wedges = wedges_by_measure(document)
+    assert [(w.kind, w.number) for w in wedges[(1, 1)]] == [("crescendo", 1)]
+    assert [(w.kind, w.number) for w in wedges[(1, 2)]] == [("crescendo", 2)]
+
+
+def test_a_wedge_start_never_moves_before_the_stop_it_follows() -> None:
+    """Dotted halves: a diminuendo from 1.4 quarters would floor to 0, before the stop at 1.5."""
+    from finale_file_parser.ir import Wedge
+
+    long = _note(duration=Fraction(3, 8), written_duration=Fraction(3, 8), dots=1)
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(long, long)),),
+        wedges=(
+            Wedge("crescendo", 1, Fraction(0)),
+            Wedge("stop", 1, Fraction(1400, 4096)),
+            Wedge("diminuendo", 1, Fraction(1450, 4096)),
+            Wedge("stop", 1, Fraction(3000, 4096)),
+        ),
+    )
+    root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+    ends = [
+        (d.find("direction-type/wedge").get("type"), d.findtext("offset"))
+        for d in root.iter("direction")
+    ]
+    assert ends == [("crescendo", None), ("stop", "3"), ("diminuendo", "3"), ("stop", None)]
+
+
+def test_hairpins_meeting_in_one_measure_get_different_numbers() -> None:
+    from finale_file_parser.enigma.document import EnigmaDocument, OthersPool, Pool, Record
+    from finale_file_parser.enigma.hairpins import wedges_by_measure
+
+    def hairpin(kind: str, start: int, end: int) -> Record:
+        return Record(
+            tag="hairpin",
+            attrs={"cmper": str(start)},
+            text="",
+            fields={
+                "kind": kind,
+                "staff": "1",
+                "startMeasure": "1",
+                "startEdu": str(start),
+                "endMeasure": "1",
+                "endEdu": str(end),
+            },
+        )
+
+    empty = Pool(records=())
+    document = EnigmaDocument(
+        version="",
+        header=empty,
+        mappings=empty,
+        options=empty,  # type: ignore[arg-type]
+        others=OthersPool(
+            records=(hairpin("crescendo", 0, 1400), hairpin("diminuendo", 1450, 3000))
+        ),
+        details=empty,  # type: ignore[arg-type]
+        entries=empty,  # type: ignore[arg-type]
+        texts=empty,  # type: ignore[arg-type]
+    )
+    numbers = {(w.kind, w.number) for w in wedges_by_measure(document)[(1, 1)]}
+    assert numbers == {("crescendo", 1), ("diminuendo", 2), ("stop", 1), ("stop", 2)}
+
+
+def test_two_hairpins_over_one_held_note_both_span_it() -> None:
+    """A whole note: the diminuendo is not pushed to the measure's end, where it would vanish."""
+    from finale_file_parser.ir import Wedge
+
+    whole = _note(duration=Fraction(1, 1), written_duration=Fraction(1, 1))
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(whole,)),),
+        wedges=(
+            Wedge("crescendo", 1, Fraction(0)),
+            Wedge("stop", 1, Fraction(1800, 4096)),
+            Wedge("diminuendo", 2, Fraction(2000, 4096)),
+            Wedge("stop", 2, Fraction(3900, 4096)),
+        ),
+    )
+    root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+    starts = [w for w in root.iter("wedge") if w.get("type") != "stop"]
+    assert [(w.get("type"), w.get("number")) for w in starts] == [
+        ("crescendo", "1"),
+        ("diminuendo", "2"),
+    ]
