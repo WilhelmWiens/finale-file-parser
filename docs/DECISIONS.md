@@ -796,3 +796,17 @@ was outvoted by its font name and stayed `Æåëàåì ñ÷àñòüÿ`.
 **Consequence.** In the 140-file set, 11 files change and every change is a title or verse that now
 reads as Russian (reference pairs o18, o19, o22 match their references' titles). Keyboard-mapped
 Cyrillic fonts named by number (2001+ numeric markup) are a separate problem.
+
+## 2026-12-14 — DECIDED: keyboard-mapped Cyrillic also in `Cyrillic`, `Cyrillic-Normal` and `VremyaFLF`, and through numeric font commands
+
+**Context.** Russian titles in 2001+ files read as `J ujls!` (`О годы!`): their font is named by
+number (`^<0x85>` + four digit bytes) and is `Cyrillic`/`Cyrillic-Normal`, not `MurmanskFLF`.
+
+**Decision.** The numeric command resolves through the `FN` rows (name NUL-padded from byte 12;
+25 of 25 sampled files resolve), and the keyboard map applies to fonts starting `murmansk`,
+`cyrillic` or `vremya`. `CyrilloSSK` (no match) and `AGOptimaCyr` (cp1251 bytes) are left alone.
+
+**Consequence.** 7 reference titles now equal their references' words (punctuation and the
+references' own numbering aside); in the 140-file set 8 files change, all titles. Open: `/` in
+`оставл/` is probably `ю` in the `Cyrillic` font (one word; not mapped), and `RussianRome-*`
+fonts hold transliteration, which stays as it is.

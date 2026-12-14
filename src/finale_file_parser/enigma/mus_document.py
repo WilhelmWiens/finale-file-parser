@@ -497,7 +497,9 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
             f"{path} has {len(entries)} entries but no frame reaches any of them"
         )
     fallback = _FALLBACK_ENCODING.get(_banner_platform(path) or "", "cp1252")
-    texts = _with_expression_texts(rows, _texts_records(path, legacy_3x=legacy), fallback)
+    texts = _with_expression_texts(
+        rows, _texts_records(path, legacy_3x=legacy, fonts=_font_names(rows)), fallback
+    )
 
     others = _lift_silent_top_staff_marks(rows, tuple(_rows_others(rows, frames)), gfholds)
 
@@ -1634,7 +1636,26 @@ Finale 97 added `^end` (`etfspec.pdf`: "added for Finale97"); a 3.x pool has non
 names), and this pattern reads those too; the 3.5 sample holds lyrics only."""
 
 
-def _texts_records(path: str | os.PathLike[str], legacy_3x: bool = False) -> list[Record]:
+def _font_names(rows: MusRows) -> dict[int, str]:
+    """Font names by number, from the `FN` rows: the name is NUL-padded from byte 12.
+
+    25 of 25 numeric-dialect files sampled resolve every font command this way (`FN` 13 is
+    `Cyrillic`, 2 `Times New Roman` in `000 O godi.MUS`)."""
+    out: dict[int, str] = {}
+    for (tag, cmper), record in rows.others.items():
+        if tag == "FN" and len(record.payload) > _FONT_NAME_AT:
+            out[cmper] = record.payload[_FONT_NAME_AT:].split(b"\0")[0].decode("latin-1")
+    return out
+
+
+_FONT_NAME_AT = 12
+
+
+def _texts_records(
+    path: str | os.PathLike[str],
+    legacy_3x: bool = False,
+    fonts: dict[int, str] | None = None,
+) -> list[Record]:
     """The text stream's tagged sections as Enigma text records.
 
     A `.mus` keeps these as ETF tagged text rather than as binary records, so
@@ -1675,7 +1696,7 @@ def _texts_records(path: str | os.PathLike[str], legacy_3x: bool = False) -> lis
             # Glyphs in a music font, not words: reading them as a verse would
             # print junk under every note that references the slot.
             continue
-        body = remap_cyrillic_fonts(body)
+        body = remap_cyrillic_fonts(body, fonts, fallback)
         out.append(Record(tag=tag, attrs=attrs, text=body, fields={}))
     return out
 

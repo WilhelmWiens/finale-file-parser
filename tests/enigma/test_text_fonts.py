@@ -51,3 +51,21 @@ def test_german_text_is_never_taken_for_cyrillic() -> None:
 
     german = "Weiß Jesus auch, für müde Füße".encode("cp1252")
     assert _decode(german, "cp1252") == "Weiß Jesus auch, für müde Füße"
+
+
+def test_a_numeric_font_command_is_resolved_through_the_font_names() -> None:
+    """`^<0x85>` + four digits-plus-one names font 13; 2 is Times New Roman."""
+    cyrillic = "^\u2026\x01\x01\x01\x0e"  # byte 0x85 read as cp1252
+    times = "^\u2026\x01\x01\x01\x03"
+    markup = f"{cyrillic}{{hbcnjc djcrhtc{times}!"
+    fonts = {13: "Cyrillic", 2: "Times New Roman"}
+    assert remap_cyrillic_fonts(markup, fonts) == f"{cyrillic}Христос воскрес{times}!"
+    assert remap_cyrillic_fonts(markup) == markup  # without the names nothing is known
+
+
+def test_cyrillic_normal_is_mapped_but_a_cyrillo_font_is_not() -> None:
+    assert remap_cyrillic_fonts("^font(Cyrillic-Normal,0)Ujcgjlm^end").startswith(
+        "^font(Cyrillic-Normal,0)Господь"
+    )
+    assert remap_cyrillic_fonts("^font(Cyrillic-Normal,0)ytn^end").endswith("нет^end")
+    assert remap_cyrillic_fonts("^font(CyrilloSSK,0)ytn") == "^font(CyrilloSSK,0)ytn"
