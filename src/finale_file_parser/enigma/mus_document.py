@@ -845,6 +845,32 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
             staff_fields = _row_staff_transposition(record.payload, rows.byte_order)
             staff_fields.update(_staff_names(record.payload, rows.byte_order))
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
+        elif tag in _ROWS_REPEAT_TAGS and rows.byte_order == "little":
+            # ETF `BR`, `ES`, `EE`: the same records as the 2011 layout, keyed by measure -- a
+            # backward repeat (total passes at +2), where an ending bracket starts, and which
+            # passes an ending is taken on (`EE(8) = 1`, `EE(9) = 2` for a 1st and 2nd ending).
+            if tag == "BR":
+                out.append(
+                    Record(
+                        tag="repeatBack",
+                        attrs=attrs,
+                        text="",
+                        fields=_repeat_back(record.payload),
+                    )
+                )
+            elif tag == "ES":
+                out.append(Record(tag="repeatEndingStart", attrs=attrs, text="", fields={}))
+            else:
+                acts = _pass_list(record.payload)
+                if acts:
+                    out.append(
+                        Record(
+                            tag="repeatPassList",
+                            attrs=attrs,
+                            text="",
+                            fields={"act": acts[0] if len(acts) == 1 else acts},
+                        )
+                    )
         elif tag == "DT" and len(record.payload) >= _ROWS_EXPR_SLOT:
             # ETF: the first incidence of a text expression is placement and font; its text
             # follows (see `_rows_expression_texts`). Word 2 of that first incidence is the
@@ -1042,6 +1068,8 @@ _SX_SLUR = 15
 _SX_START_ENTRY = 10
 _SX_END_ENTRY = 40
 """Byte offsets of the two endpoints' entry numbers inside an `Sx` payload (words 5 and 20)."""
+
+_ROWS_REPEAT_TAGS = {"BR", "ES", "EE"}
 
 _ROWS_EXPR_SLOT = 12
 _ROWS_EXPR_SHAPE = 0x20

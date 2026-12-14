@@ -56,12 +56,13 @@ def _file(
     articulated: bool = False,
     slurred: bool = False,
     dynamic_flags: int | None = None,
+    ending: bool = False,
 ) -> bytes:
     """A 6/8 piece in C minor: two measures, three dotted-quarter-grouped notes."""
     others = (
         # MS: measpace, key (minor bank 1, three flats), beats 2 x divbeat 1536, flags
         _others_row(1, "MS", 300, 0x01FD, 2, 1536, 6, 16)
-        + _others_row(2, "MS", 300, 0x01FD, 2, 1536, 6, 16)
+        + _others_row(2, "MS", 300, 0x01FD, 2, 1536, 6, 0x16 if ending else 16)
         # IS: three incidences, as in the ETF spec's worked example (clef 0 = treble)
         + _others_row(1, "IS", 0, 0, 0, 0, 0, 0)
         + _others_row(1, "IS", 0, 0, 5, 0, 0, 0)
@@ -92,6 +93,11 @@ def _file(
         # and whose second starts with its glyph: 'p'. DY(1): measure 1 assigns it.
         others += _others_row(1, "DT", 0x1800, 0, 49, 0, 0, 2) + _others_row(1, "DT", 0x70)
         others += _others_row(1, "DY", 1, 0, -150, 0, 0, dynamic_flags)
+    if ending:
+        # Measure 2: an ending bracket starts, is taken on pass 1, and a backward repeat (2
+        # passes) closes it: the shape of `ES`/`EE`/`BR` rows and the 0x16 measure flag.
+        others += _others_row(2, "ES", 0, 0, 24, 0, 0, 1024)
+        others += _others_row(2, "EE", 1) + _others_row(2, "BR", 0, 2)
     details = (
         # 3.x GF: [frame1, clefID, ...] in a single incidence
         _details_row(1, 1, "GF", 1)
@@ -285,3 +291,18 @@ def test_a_shape_assignment_is_not_a_text_expression(tmp_path: Path) -> None:
     path = tmp_path / "shape.mus"
     path.write_bytes(_file(dynamic_flags=0x2800))  # bit 0x20 of the high byte: a shape
     assert _dynamics(path) == []
+
+
+def test_an_ending_bracket_and_its_repeat_come_from_es_ee_br_rows(tmp_path: Path) -> None:
+    path = tmp_path / "ending.mus"
+    path.write_bytes(_file(ending=True))
+    root = ET.fromstring(to_musicxml(build_score(read_mus_document(path))))
+    second = root.findall("part/measure")[1]
+    endings = [
+        (b.get("location"), e.get("type"), e.get("number"))
+        for b in second.findall("barline")
+        for e in b.findall("ending")
+    ]
+    assert ("left", "start", "1") in endings
+    assert any(kind in ("stop", "discontinue") for _where, kind, _n in endings)
+    assert [r.get("direction") for r in second.iter("repeat")] == ["backward"]
