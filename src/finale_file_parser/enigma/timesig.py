@@ -44,6 +44,12 @@ class TimeSignature:
 
     beats: int
     division_edu: int
+    groups: tuple[tuple[int, int], ...] = ()
+    """A composite signature's groups as (count, unit EDU), 3/4 + 4/4 as ((3, 1024), (4, 1024)).
+
+    `beats` and `division_edu` then hold their sum in the greatest common unit; empty for an
+    ordinary signature.
+    """
 
     @property
     def total_edu(self) -> int:
@@ -103,7 +109,22 @@ def read_time_signature(record: Record) -> TimeSignature:
     return TimeSignature(
         beats=_positive_int(record, "beats"),
         division_edu=_positive_int(record, "divbeat"),
+        groups=_composite_groups(record),
     )
+
+
+def _composite_groups(record: Record) -> tuple[tuple[int, int], ...]:
+    """`compositeGroups` (`3:1024+4:1024`) as pairs; empty when absent or not well formed."""
+    raw = record.fields.get("compositeGroups")
+    if not isinstance(raw, str):
+        return ()
+    groups = []
+    for group in raw.split("+"):
+        count, _, unit = group.partition(":")
+        if not (count.isdigit() and unit.isdigit()) or not int(count) or not int(unit):
+            return ()
+        groups.append((int(count), int(unit)))
+    return tuple(groups)
 
 
 def display_time_signature(record: Record) -> TimeSignature | None:

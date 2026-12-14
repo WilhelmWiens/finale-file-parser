@@ -755,3 +755,18 @@ folders with really extracted parts, 201 of 201 such marks moved to staff 0 and 
 `rit.`, kind 0x20, stays on the silent staff as Finale's extraction leaves it). **Unverified:**
 only two extracted folders; the `DY` high byte (0x08/0x14 on moved marks) is confounded with the
 staff and is not used.
+
+## 2026-12-14 — DECIDED: composite meters print their grouping when the groups share a beat type
+
+**Context.** Row-era composite signatures (`MS` +8 bit 0x40 → `TL`/`TU`) were summed into one
+meter, so 3/4 + 4/4 printed as 7/4.
+
+**Decision.** The groups travel with the signature (`measSpec.compositeGroups`, then
+`TimeSignature.groups` in the enigma and IR models). When every group has the same undotted
+beat type the export writes an additive numerator, `<beats>3+4</beats>` over 4; MuseScore 4.7.5
+reads it back unchanged (checked by re-exporting "O gaspod, w malitwe" from MuseScore).
+Groups of different beat types (2/4 + 1/8) keep the summed 5/8: written as two beats/beat-type
+pairs, MuseScore kept the notes but showed a 1/8 signature.
+
+**Consequence.** Measure lengths are unchanged; only the printed signature differs. In the
+140-file set, 7 files change.

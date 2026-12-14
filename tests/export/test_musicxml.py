@@ -152,6 +152,27 @@ def test_attributes_are_emitted_only_where_they_change() -> None:
     assert measures[1].find("attributes") is None, "unchanged attributes must not repeat"
 
 
+@pytest.mark.parametrize(
+    ("time", "expected"),
+    [
+        (TimeSignature(7, 4, groups=((3, 4), (4, 4))), [("beats", "3+4"), ("beat-type", "4")]),
+        (
+            TimeSignature(5, 8, groups=((2, 4), (1, 8))),
+            [("beats", "5"), ("beat-type", "8")],
+        ),
+        (TimeSignature(6, 8), [("beats", "6"), ("beat-type", "8")]),
+    ],
+)
+def test_a_composite_time_signature_keeps_its_grouping(
+    time: TimeSignature, expected: list[tuple[str, str]]
+) -> None:
+    measure = Measure(number=1, voices=(Voice(number=1, events=(_note(),)),), time=time)
+    root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+    element = root.find("./part/measure/attributes/time")
+    assert element is not None
+    assert [(child.tag, child.text) for child in element] == expected
+
+
 def test_second_voice_is_preceded_by_a_backup() -> None:
     measure = Measure(
         number=1,

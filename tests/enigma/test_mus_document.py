@@ -1111,7 +1111,11 @@ def test_a_composite_time_signature_is_summed_from_its_tl_and_tu_records() -> No
         },
         byte_order="little",
     )
-    assert _composite_time(rows, meas) == {"beats": "5", "divbeat": "512"}
+    assert _composite_time(rows, meas) == {
+        "beats": "5",
+        "divbeat": "512",
+        "compositeGroups": "2:1024+1:512",
+    }
     plain = _u16s(0, 0, 2, 31, 0, 0x0001) + bytes(4)
     assert _composite_time(rows, plain) == {}
     assert _composite_time(MusRows(byte_order="little"), meas) == {}  # no TL record
@@ -1125,7 +1129,11 @@ def test_a_composite_time_signature_without_tu_counts_beats_of_the_first_unit() 
         others={("TL", 12): MusRowRecord(tag="TL", cmper=12, payload=_u16s(512, 1, 0, 0, 0, 0))},
         byte_order="little",
     )
-    assert _composite_time(rows, meas) == {"beats": "9", "divbeat": "512"}
+    assert _composite_time(rows, meas) == {
+        "beats": "9",
+        "divbeat": "512",
+        "compositeGroups": "9:512",
+    }
 
 
 def _block(

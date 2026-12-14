@@ -56,6 +56,10 @@ class TimeSignature:
 
     beats: int
     beat_type: int
+    groups: tuple[tuple[int, int], ...] = ()
+    """The printed groups of a composite signature as (beats, beat type), 3/4 + 4/4 as
+    ((3, 4), (4, 4)); `beats`/`beat_type` then hold the measure's whole length (7/4).
+    Empty for an ordinary signature."""
 
 
 @dataclass(frozen=True)

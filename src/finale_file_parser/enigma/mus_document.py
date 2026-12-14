@@ -2159,8 +2159,9 @@ def _composite_time(rows: MusRows, payload: bytes) -> dict[str, str]:
     """`beats` and `divbeat` of a composite time signature, as one evenly divided measure.
 
     The groups are summed into a single run of the greatest common unit (3 + 4 quarter beats is
-    seven quarters, a 2/4 + 1/8 measure five eighths), which keeps the measure's length and
-    gives up only how its beats are grouped. Empty when the bit is clear or `TL` is missing.
+    seven quarters, a 2/4 + 1/8 measure five eighths), which keeps the measure's length. How
+    the beats are grouped goes in `compositeGroups`, `count:unitEdu` pairs joined by `+`
+    (`3:1024+4:1024`), for the printed signature. Empty when the bit is clear or `TL` is missing.
     """
     order = rows.byte_order
     if not _u16(payload, _MEAS_AUX, order) & _MEAS_COMPOSITE:
@@ -2180,7 +2181,11 @@ def _composite_time(rows: MusRows, payload: bytes) -> dict[str, str]:
         return {}
     unit = math.gcd(*(unit for _, unit in groups))
     beats = sum(n * u for n, u in groups) // unit
-    return {"beats": str(beats), "divbeat": str(unit)}
+    return {
+        "beats": str(beats),
+        "divbeat": str(unit),
+        "compositeGroups": "+".join(f"{n}:{u}" for n, u in groups),
+    }
 
 
 def _staff_group(payload: bytes) -> dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]]:

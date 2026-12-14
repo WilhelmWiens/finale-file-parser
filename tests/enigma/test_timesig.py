@@ -93,3 +93,32 @@ def test_display_signature_is_none_without_the_flag() -> None:
 def test_display_signature_is_read_when_flagged() -> None:
     spec = _spec(beats="3", divbeat="1024", dispBeats="4", dispDivbeat="1024", useDisplayTimesig="")
     assert display_time_signature(spec) == TimeSignature(beats=4, division_edu=1024)
+
+
+def test_a_composite_signature_keeps_its_groups() -> None:
+    spec = Record(
+        tag="measSpec",
+        attrs={"cmper": "1"},
+        text="",
+        fields={"beats": "7", "divbeat": "1024", "compositeGroups": "3:1024+4:1024"},
+    )
+    assert read_time_signature(spec).groups == ((3, 1024), (4, 1024))
+
+
+@pytest.mark.parametrize("raw", ["3:1024+x", "3:0", "", "3"])
+def test_a_malformed_composite_group_list_is_ignored(raw: str) -> None:
+    spec = Record(
+        tag="measSpec",
+        attrs={"cmper": "1"},
+        text="",
+        fields={"beats": "7", "divbeat": "1024", "compositeGroups": raw},
+    )
+    assert read_time_signature(spec).groups == ()
+
+
+def test_printed_groups_need_an_undotted_unit() -> None:
+    from finale_file_parser.enigma.to_ir import _printed_groups
+
+    assert _printed_groups(TimeSignature(5, 512, groups=((2, 1024), (1, 512)))) == ((2, 4), (1, 8))
+    assert _printed_groups(TimeSignature(4, 512, groups=((1, 1536), (1, 512)))) == ()
+    assert _printed_groups(TimeSignature(4, 1024)) == ()

@@ -260,6 +260,20 @@ def _measure_numbers(keys: dict[int, int], cells: dict[tuple[int, int], _Cell]) 
     return sorted(keys) or sorted({measure for _, measure in cells})
 
 
+def _printed_groups(signature: EnigmaTimeSignature) -> tuple[tuple[int, int], ...]:
+    """A composite signature's groups as (beats, beat type), or () if one cannot be printed.
+
+    Each group is a count of one undotted note value; a dotted or odd unit has no single beat
+    type, so such a signature keeps only its summed form.
+    """
+    out = []
+    for count, unit in signature.groups:
+        if unit & (unit - 1) or unit > _WHOLE_EDU:
+            return ()
+        out.append((count, _WHOLE_EDU // unit))
+    return tuple(out)
+
+
 def _measure_rest(signature: EnigmaTimeSignature | None) -> Event:
     """One rest filling the bar.
 
@@ -586,7 +600,11 @@ def _measure(
         key_fifths=_written_fifths(key.fifths, transposition) if key_changed else None,
         is_minor=key.mode is Mode.MINOR,
         time=(
-            TimeSignature(beats=signature.numerator, beat_type=signature.denominator)
+            TimeSignature(
+                beats=signature.numerator,
+                beat_type=signature.denominator,
+                groups=_printed_groups(signature),
+            )
             if signature is not None and signature != previous_signature
             else None
         ),

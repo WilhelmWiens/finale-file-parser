@@ -26,6 +26,7 @@ from finale_file_parser.ir import (
     PartGroup,
     Pitch,
     Score,
+    TimeSignature,
     Voice,
     Wedge,
 )
@@ -711,9 +712,7 @@ def _append_attributes(
         ET.SubElement(key, "fifths").text = str(measure.key_fifths)
         ET.SubElement(key, "mode").text = "minor" if measure.is_minor else "major"
     if measure.time is not None:
-        time = ET.SubElement(attributes, "time")
-        ET.SubElement(time, "beats").text = str(measure.time.beats)
-        ET.SubElement(time, "beat-type").text = str(measure.time.beat_type)
+        _append_time(ET.SubElement(attributes, "time"), measure.time)
     if measure.clef_sign is not None:
         clef = ET.SubElement(attributes, "clef")
         ET.SubElement(clef, "sign").text = measure.clef_sign
@@ -842,3 +841,20 @@ def _append_lyric(note: ET.Element, lyric: Lyric) -> None:
         ET.SubElement(element, "text").text = lyric.text
     if lyric.extend_role:
         ET.SubElement(element, "extend", type=lyric.extend_role)
+
+
+def _append_time(element: ET.Element, time: TimeSignature) -> None:
+    """`<beats>`/`<beat-type>`; a composite signature keeps its grouping where it can.
+
+    Groups that share a beat type print as one additive numerator (`<beats>3+4</beats>` over
+    4). Groups of different beat types keep the summed form: MusicXML allows a beats and
+    beat-type pair per group, but MuseScore 4.7 reads only the last pair (2/4 + 1/8 became a
+    1/8 signature over a 5/8 measure when this was tried).
+    """
+    beat_types = {beat_type for _, beat_type in time.groups}
+    if len(beat_types) == 1:
+        ET.SubElement(element, "beats").text = "+".join(str(beats) for beats, _ in time.groups)
+        ET.SubElement(element, "beat-type").text = str(beat_types.pop())
+        return
+    ET.SubElement(element, "beats").text = str(time.beats)
+    ET.SubElement(element, "beat-type").text = str(time.beat_type)
