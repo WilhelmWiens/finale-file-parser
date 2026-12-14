@@ -429,3 +429,29 @@ def test_a_frameless_hold_keeps_no_frame_whose_length_differs(tmp_path: Path) ->
         .replace(_entry(3, 2, 0, 3072, 0), _entry(3, 2, 0, 1536, 0))
     )
     assert _notes(_write(tmp_path / "short.mus", data)) == 2
+
+
+def test_a_chosen_font_reading_overrides_the_heuristic(tmp_path: Path) -> None:
+    """A verse in an unknown font is read as stored, unless the user says it is keyboard-mapped."""
+    from finale_file_parser.enigma.mus_document import text_font_uses
+    from finale_file_parser.enigma.text_fonts import font_readings
+
+    text = b"^text^lyrics^verse(1)^font(Unknown,0)ytn ytn ytn\r\n"
+    path = _write(tmp_path / "font.mus", _file(text=text))
+
+    def first_lyric() -> str:
+        score = build_score(read_mus_document(path))
+        return next(
+            lyric.text
+            for measure in score.parts[0].measures
+            for voice in measure.voices
+            for event in voice.events
+            for lyric in event.lyrics
+        )
+
+    assert first_lyric() == "ytn"
+    with font_readings({"Unknown": "keyboard"}):
+        assert first_lyric() == "нет"
+    [use] = text_font_uses(path)
+    assert (use.font, use.default) == ("Unknown", "latin")
+    assert use.previews["keyboard"] == "нет нет нет"

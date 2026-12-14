@@ -69,3 +69,45 @@ def test_cyrillic_normal_is_mapped_but_a_cyrillo_font_is_not() -> None:
     )
     assert remap_cyrillic_fonts("^font(Cyrillic-Normal,0)ytn^end").endswith("нет^end")
     assert remap_cyrillic_fonts("^font(CyrilloSSK,0)ytn") == "^font(CyrilloSSK,0)ytn"
+
+
+def test_flf_fonts_are_keyboard_mapped() -> None:
+    assert remap_cyrillic_fonts("^font(SvobodaFLF,0)Gtcyz") == "^font(SvobodaFLF,0)Песня"
+
+
+def test_font_runs_cut_at_named_and_numeric_font_commands() -> None:
+    from finale_file_parser.enigma.text_fonts import font_runs
+
+    raw = b"Hi^font(Arial,0)A^\x85\x01\x01\x01\x0eB"
+    assert font_runs(raw, {13: "Cyrillic"}) == [
+        ("", b"Hi"),
+        ("Arial", b"^font(Arial,0)A"),
+        ("Cyrillic", b"^\x85\x01\x01\x01\x0eB"),
+    ]
+    assert font_runs(b"^\x85\x01\x01\x01\x0eB")[0][0] == ""  # no names: unknown font
+
+
+def test_each_reading_decodes_a_run_its_own_way() -> None:
+    from finale_file_parser.enigma.text_fonts import read_run
+
+    run = b"^font(X,0)ytn"
+    assert read_run(run, "latin", "cp1252") == "^font(X,0)ytn"
+    assert read_run(run, "keyboard", "cp1252") == "^font(X,0)нет"
+    assert read_run("нет".encode("cp1251"), "cp1251", "cp1252") == "нет"
+
+
+def test_a_chosen_reading_lasts_only_inside_its_block() -> None:
+    from finale_file_parser.enigma.text_fonts import chosen_reading, font_readings
+
+    with font_readings({"Times  New Roman": "keyboard", "Arial": "bogus"}):
+        assert chosen_reading("times new roman") == "keyboard"
+        assert chosen_reading("Arial") is None
+    assert chosen_reading("Times New Roman") is None
+
+
+def test_russian_typed_on_a_latin_keyboard_looks_so_and_german_does_not() -> None:
+    from finale_file_parser.enigma.text_fonts import looks_keyboard_mapped
+
+    assert looks_keyboard_mapped("Rfpybkb hbcnf / Gtcyz vjkxbn")
+    assert not looks_keyboard_mapped("Erwache, Welt / Deutsch: J. Penner")
+    assert not looks_keyboard_mapped("Trp. / Hrn. / Pos. / Fl.")  # abbreviations do not count

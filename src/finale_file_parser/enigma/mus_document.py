@@ -94,7 +94,16 @@ from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, rea
 from finale_file_parser.enigma.mus_rows import MusRows, read_mus_rows
 from finale_file_parser.enigma.music import duration_from_edu
 from finale_file_parser.enigma.text import plain_text, staff_names
-from finale_file_parser.enigma.text_fonts import is_symbol_font_text, remap_cyrillic_fonts
+from finale_file_parser.enigma.text_fonts import (
+    any_reading_chosen,
+    chosen_reading,
+    font_runs,
+    is_symbol_font_name,
+    is_symbol_font_text,
+    looks_keyboard_mapped,
+    read_run,
+    remap_cyrillic_fonts,
+)
 from finale_file_parser.formats.dynamics import dynamic_for
 from finale_file_parser.version import mus as mus_header
 
@@ -1770,14 +1779,120 @@ def _texts_records(
             # the writer's business rather than something to fail a read over.
             continue
         seen.add(identity)
-        body = _decode(match.group(3), fallback)
+        body = _decode_section(match.group(3), fallback, fonts)
         if tag in _LYRIC_TEXT_TAGS and is_symbol_font_text(body):
             # Glyphs in a music font, not words: reading them as a verse would
             # print junk under every note that references the slot.
             continue
-        body = remap_cyrillic_fonts(body, fonts, fallback)
         out.append(Record(tag=tag, attrs=attrs, text=body, fields={}))
     return out
+
+
+def _decode_section(raw: bytes, fallback: str, fonts: dict[int, str] | None) -> str:
+    """A text section's markup as text: the heuristic, or per font where the user chose.
+
+    With no reading chosen (`text_fonts.font_readings`) for a font the section uses, the
+    whole section is decoded at once (UTF-8, else the code page, with the cp1251 test) and
+    keyboard-mapped fonts are remapped. Otherwise each font's run is read on its own: as
+    chosen, or by the same heuristic.
+    """
+    runs = font_runs(raw, fonts) if any_reading_chosen() else []
+    if not any(chosen_reading(font) for font, _ in runs):
+        return remap_cyrillic_fonts(_decode(raw, fallback), fonts, fallback)
+    parts = []
+    for font, run in runs:
+        reading = chosen_reading(font)
+        parts.append(
+            read_run(run, reading, fallback)
+            if reading
+            else remap_cyrillic_fonts(_decode(run, fallback), fonts, fallback)
+        )
+    return "".join(parts)
+
+
+@dataclass(frozen=True)
+class FontUse:
+    """A font a file sets words in, for a user to say how its text should be read."""
+
+    font: str
+    runs: int
+    """How many text runs use it."""
+    previews: dict[str, str]
+    """A sample of its text under each reading in `text_fonts.READINGS`."""
+    default: str
+    """The reading the converter picks by itself."""
+    doubtful: bool
+    """Could the default be wrong? True when the converter reads the font as stored but its text
+    reads like Russian typed on a Latin keyboard, or has letters outside German and French
+    (Windows Cyrillic too short for the cp1251 test)."""
+
+
+_PREVIEW_LENGTH = 80
+_NUMERIC_COMMAND = re.compile(r"\^[^\x00-\x7f][\x01-\x11]*")
+"""A numeric-dialect command `plain_text` leaves behind (`^Š`, an insert with no digits)."""
+
+
+def text_font_uses(path: str | os.PathLike[str]) -> list[FontUse]:
+    """The fonts the file's text sections (titles, lyrics, staff names, expressions) use.
+
+    Music-symbol fonts, and runs with no letters, are left out. Empty for a file whose text
+    cannot be read this way.
+    """
+    try:
+        rows = read_mus_rows(path)
+        legacy = _is_3x(path)
+        streams = read_mus_streams(path)
+    except Exception:  # noqa: BLE001 -- no list is the answer for a file this cannot read
+        return []
+    if len(streams) <= _TEXT_STREAM:
+        return []
+    fonts = _font_names(rows)
+    fallback = _FALLBACK_ENCODING.get(_banner_platform(path) or "", "cp1252")
+    section = _TEXT_SECTION_3X if legacy else _TEXT_SECTION
+    runs: dict[str, list[bytes]] = {}
+    for match in section.finditer(streams[_TEXT_STREAM]):
+        for font, run in font_runs(match.group(3), fonts):
+            if font and not is_symbol_font_name(font) and _fold(font) != "font0":
+                text = _NUMERIC_COMMAND.sub("", plain_text(read_run(run, "latin", fallback)))
+                if any(c.isalpha() for c in text):
+                    runs.setdefault(font, []).append(run)
+    out = []
+    for font, found in runs.items():
+        sample: list[bytes] = []
+        for run in found:
+            if run not in sample:
+                sample.append(run)
+        previews = {
+            reading: _preview([read_run(run, reading, fallback) for run in sample])
+            for reading in ("latin", "keyboard", "cp1251")
+        }
+        heuristic = _preview(
+            [remap_cyrillic_fonts(_decode(run, fallback), fonts, fallback) for run in sample]
+        )
+        default = next(
+            (r for r in ("keyboard", "cp1251") if previews[r] == heuristic != previews["latin"]),
+            "latin",
+        )
+        latin = previews["latin"]
+        odd = any(c.isalpha() and ord(c) > 127 and c not in _GERMAN_LATIN for c in latin)
+        out.append(
+            FontUse(
+                font=font,
+                runs=len(found),
+                previews=previews,
+                default=default,
+                doubtful=default == "latin" and (odd or looks_keyboard_mapped(latin)),
+            )
+        )
+    return sorted(out, key=lambda use: (not use.doubtful, -use.runs, use.font))
+
+
+def _preview(texts: list[str]) -> str:
+    """Plain text of the first runs, joined, cut to `_PREVIEW_LENGTH`."""
+    joined = " / ".join(
+        t for t in (" ".join(_NUMERIC_COMMAND.sub("", plain_text(x)).split()) for x in texts) if t
+    )
+    return joined if len(joined) <= _PREVIEW_LENGTH else joined[: _PREVIEW_LENGTH - 1] + "…"
 
 
 def _decode(raw: bytes, fallback: str) -> str:
@@ -1792,6 +1907,7 @@ _MARKUP_COMMAND = re.compile(r"\^[A-Za-z]+\([^)]*\)|\^[A-Za-z]+")
 """Markup commands (`^font(Times New Roman,8192)`, `^end`), whose letters are no part of the
 text: counted, a title block's font name outweighed its 13 Cyrillic letters."""
 
+_ALL_ACCENTED_MIN = 5
 _GERMAN_LATIN = set("äöüÄÖÜßéèàáâêëîïôûçñ")
 
 
@@ -1808,7 +1924,10 @@ def _cyrillic_if_that_reads_better(raw: bytes, latin: str) -> str:
     if len(letters) < 3:
         return latin
     odd = sum(1 for c in letters if ord(c) > 127 and c not in _GERMAN_LATIN)
-    if odd / len(letters) < 0.4:
+    # Real German or French has plain ASCII letters; cp1251 read as cp1252 has none, though its
+    # letters may all look French (`Î ìîëèòâà` is `О молитва`: only 3 of 8 count as odd).
+    no_ascii = len(letters) >= _ALL_ACCENTED_MIN and not any(c.isascii() for c in letters)
+    if odd / len(letters) < 0.4 and not no_ascii:
         return latin
     cyrillic = raw.decode("cp1251", errors="replace")
     letters_c = [c for c in _MARKUP_COMMAND.sub("", cyrillic) if c.isalpha()]

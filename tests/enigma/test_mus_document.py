@@ -1262,3 +1262,12 @@ def test_cp1251_text_is_recognised_inside_its_markup() -> None:
     assert adapter._cyrillic_if_that_reads_better(raw, latin).endswith("Желаем счастья^end")
     german = "^font(Times New Roman,8192)Grüße aus Köln".encode("cp1252")
     assert adapter._cyrillic_if_that_reads_better(german, german.decode("cp1252")).endswith("Köln")
+
+
+def test_short_cp1251_text_whose_letters_all_look_french_is_still_cyrillic() -> None:
+    raw = "^font(Times New Roman,8396) О молитва -2-".encode("cp1251")
+    assert adapter._cyrillic_if_that_reads_better(raw, raw.decode("cp1252")).endswith(
+        "О молитва -2-"
+    )
+    french = "^font(Times,0) Été à côté".encode("cp1252")
+    assert adapter._cyrillic_if_that_reads_better(french, french.decode("cp1252")).endswith("côté")

@@ -824,3 +824,22 @@ measure m, only an unclaimed frame, and only when its entries sum to the measure
 **Consequence.** In the 140-file set, 2 files change: `LEHR006.MUS` keeps 154 of 154 notes (was
 52) and `amazi_cl.mus` gains a bass line in measures 57-65 that was empty. **Unverified:** no
 reference pair. `G_GNA001.MUS` and "Blagadarju tebja" lose music by other layouts, still open.
+
+## 2026-12-14 — DECIDED: the user can choose how a font's text is read; the heuristic stays the default
+
+**Context.** Which code page or keyboard map a font's text needs is guessed: by font name
+(keyboard-mapped Cyrillic fonts) and by a letter test (cp1251). Unknown fonts and short texts
+defeat both, and only a person who can read the result knows.
+
+**Decision.** `text_fonts.font_readings({font: reading})` (`latin`, `keyboard`, `cp1251`) makes
+the reader decode each run of a chosen font that way; fonts not named keep the heuristic, and
+with nothing chosen the output is byte-for-byte unchanged. `mus_document.text_font_uses(path)`
+lists the fonts that set words, with a preview per reading, the default, and `doubtful`: read
+as stored but either looking like Russian typed on a Latin keyboard (few vowels in words of
+four letters or more) or holding letters outside German and French. Music-symbol fonts and
+`Font0` are left out. In the 140-file set, 3 files are doubtful, and all 3 are real
+(`SvobodaFLF`, and two short cp1251 titles).
+
+Two heuristic fixes came out of that check: fonts named `…FLF` are keyboard-mapped
+(`SvobodaFLF`, `VremyaFLF`, `MurmanskFLF`), and text of five or more letters, none of them
+ASCII, is tested as cp1251 even when its letters look French (`Î ìîëèòâà` = `О молитва`).
