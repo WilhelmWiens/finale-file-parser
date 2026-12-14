@@ -649,3 +649,31 @@ wrapping them, and the lower-level readers remain public for format research and
 **Consequence.** Ordinary callers and the CLI no longer know which parser branch a file needs, and
 a valid file with a misleading suffix still reaches the correct reader. The facade deliberately
 does not include export or file-writing policy: `to_musicxml` remains a separate edge operation.
+
+## 2026-12-14 — DECIDED: row-era failures read leniently only after the strict reading fails
+
+**Context.** Of the 7,397 row-era `.mus` files in the user's collection, 25 were refused for three
+reasons that turned out to be leftovers of in-place editing or unusual encodings, not damage:
+
+- **Entry pools that do not tile (14 files).** Removing notes from an entry leaves its last
+  continuation slot behind with the entry number and slot index kept and the notes cleared (5
+  pools); deleting an entry sometimes keeps a link, a duration or an extended flag while clearing
+  SETBIT and the note count (9 pools, 102 slots).
+- **"division of N EDU is not a notatable note value" (8 files).** Bit 0x40 of the `MS` word at
+  +8 marks a composite time signature: `divbeat` is then the number of a `TL` record (up to three
+  `(edu, 1)` pairs), with an optional `TU` of the same number giving `(beats, 0, 1)` per group.
+  All 22 measures with the bit have that `TL`; none of 1,956 measures without it does.
+- **"transposed key out of range" (3 files).** Word 0x00F9 (interval 3, alteration -7). A rule
+  "`4 * alteration = interval (mod 7)` or no transposition" was tried and rejected: it changed 16
+  files that already converted, trumpet parts among them.
+
+**Decision.** The entry walk tries the strict reading first and, only for a pool the container
+labels as entries, falls back to one that skips stale count-0 slots and orphaned zero-note
+continuation slots. A composite signature is summed into one meter of the groups' common unit
+(3/4 + 4/4 becomes 7/4); the grouping is lost, the measure length is kept. A transposition of
+seven accidentals or more is read as none.
+
+**Consequence.** All 25 files convert; output for files that already converted is unchanged
+(strict-first). **Unverified:** no reference exists for these files, so whether the lenient walk
+keeps exactly the notes Finale shows rests on the slot bytes alone. Composite grouping could be
+exported later as MusicXML `<beats>3+4</beats>`.

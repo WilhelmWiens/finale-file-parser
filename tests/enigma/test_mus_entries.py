@@ -360,3 +360,63 @@ def test_a_slot_without_setbit_and_with_content_still_fails() -> None:
     live = _entry_slot(1, dura=1024, flag=SETBIT | NOTEBIT, notes=[(48, SETBIT)])
     broken = _entry_slot(2, dura=1024, flag=NOTEBIT, notes=[(48, SETBIT)])
     assert not mus_entries._looks_like_entry_pool(live + broken)
+
+
+def _three_note_entry(entnum: int) -> bytes:
+    """An entry of three notes: a first slot and one continuation slot (index 1)."""
+    first = _entry_slot(
+        entnum,
+        dura=1024,
+        flag=SETBIT | NOTEBIT,
+        notes=[(0x0010, SETBIT), (0x0020, SETBIT), (0x0030, SETBIT)],
+    )
+    cont = _slot(
+        entnum, 1, (0x0030).to_bytes(2, "little") + SETBIT.to_bytes(4, "little") + b"\x00" * 26
+    )
+    return first + cont
+
+
+def _orphan(entnum: int, index: int, trailer: bytes = b"\x80\x05") -> bytes:
+    """A continuation slot left behind when notes were removed: no notes, only the trailer."""
+    return _slot(entnum, index, bytes(SLOT - 6 - len(trailer)) + trailer)
+
+
+def test_an_orphaned_continuation_slot_is_skipped_only_by_the_lenient_walk() -> None:
+    """Removing notes from an entry leaves its last continuation slot behind, cleared."""
+    second = _entry_slot(2, dura=512, flag=SETBIT | NOTEBIT, notes=[(80, SETBIT)])
+    pool = _three_note_entry(1) + _orphan(1, 2) + second
+    assert not mus_entries._looks_like_entry_pool(pool)
+    assert mus_entries._looks_like_entry_pool(pool, lenient=True)
+    records = mus_entries._read_pool(pool, "little", lenient=True)
+    assert [r.attrs["entnum"] for r in records] == ["1", "2"]
+
+
+@pytest.mark.parametrize(
+    "orphan",
+    [
+        _slot(1, 2, (0x0040).to_bytes(2, "little") + bytes(SLOT - 8)),  # still holds a note
+        _orphan(5, 2),  # another entry's number
+        _orphan(1, 3),  # not the next slot index
+    ],
+)
+def test_a_continuation_slot_that_is_not_an_orphan_stays_rejected(orphan: bytes) -> None:
+    second = _entry_slot(2, dura=512, flag=SETBIT | NOTEBIT, notes=[(80, SETBIT)])
+    pool = _three_note_entry(1) + orphan + second
+    assert not mus_entries._looks_like_entry_pool(pool, lenient=True)
+
+
+def test_a_stale_deleted_slot_with_no_notes_is_skipped_by_the_lenient_walk() -> None:
+    """A deleted entry may keep a link or a duration; SETBIT and the note count are gone."""
+    live = _entry_slot(1, dura=1024, flag=SETBIT | NOTEBIT, notes=[(48, SETBIT)])
+    stale = _entry_slot(7, dura=0x20, flag=0, notes=[])
+    other = _entry_slot(9, dura=512, flag=SETBIT | NOTEBIT, notes=[(80, SETBIT)])
+    pool = live + stale + other
+    assert not mus_entries._looks_like_entry_pool(pool)
+    records = mus_entries._read_pool(pool, "little", lenient=True)
+    assert [r.attrs["entnum"] for r in records] == ["1", "9"]
+
+
+def test_a_slot_without_setbit_that_still_counts_notes_is_rejected_even_leniently() -> None:
+    live = _entry_slot(1, dura=1024, flag=SETBIT | NOTEBIT, notes=[(48, SETBIT)])
+    broken = _entry_slot(2, dura=1024, flag=NOTEBIT, notes=[(48, SETBIT)])
+    assert not mus_entries._looks_like_entry_pool(live + broken, lenient=True)

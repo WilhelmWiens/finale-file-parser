@@ -46,6 +46,7 @@ Every field above is confirmed against paired `.musx` files; see
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from dataclasses import replace
@@ -306,6 +307,21 @@ only exact candidate. One negative example is thin on its own, but
 style)`, and 0x0400 is the bit that example sets."""
 
 _MEAS_FLAGS = 10
+_MEAS_AUX = 8
+_TL_PAIRS = 3
+"""`TL`: twelve bytes, three `(edu, 1)` pairs. `TU`: twelve bytes, two `(beats, 0, 1)` groups."""
+_MEAS_COMPOSITE = 0x40
+"""Bit of the `measSpec` word at +8: the time signature is **composite**, and `divbeat` is
+the number of a `TL` record rather than a duration in EDU.
+
+Evidence, 48 documents (40 sampled passing, 8 that failed with "division of N EDU is not a
+notatable note value"): all 22 measures with the bit have a `TL` record numbered `divbeat`,
+and none of 1,956 other measures does. `TL` holds up to three `(edu, 1)` pairs, one per group;
+a `TU` record with the same number, when present, holds `(beats, 0, 1)` per group (3 + 4 quarter
+beats is `TU` 3, 4 over `TL` 1024, 1024). Where there is no `TU`, `beats` is the whole count of
+`TL`'s first unit. The measure's content agrees with the total on 20 of the 22 (6 to 7
+quarters in `O gaspod, w malitwe`, 5/2 in `Ein Jubellied`, 9/2 and 6 in `Priwet wam
+Christowa`); the two others are a pickup bar and a final bar of 6 quarters under 3 + 4."""
 _MEAS_BARLINE_STYLES = {1: "normal", 2: "double"}
 """The flags byte's **high nibble** is the barline style, as `.musx` names it.
 
@@ -838,7 +854,8 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                     tag="measSpec",
                     attrs=attrs,
                     text="",
-                    fields=_meas_spec(record.payload, rows.byte_order),
+                    fields=_meas_spec(record.payload, rows.byte_order)
+                    | _composite_time(rows, record.payload),
                 )
             )
         elif tag == "IS":
@@ -1621,6 +1638,19 @@ def _signed_six(value: int) -> int:
     return value - (_SIX_BITS + 1) if value & _SIX_BIT_SIGN else value
 
 
+_MAX_ALTERATION = 7
+"""An alteration of seven accidentals or more is read as **no transposition**.
+
+Word 0x00F9 (interval 3, alteration -7) sits on 3 staves in 3 documents, a "Solo" and a "Tenor"
+staff. Taken at face value it moves the written key by seven flats and raised
+`UnsupportedKeyError` ("transposed key out of range: -5 + -7 = -12 fifths"). What the word means
+is unknown; keeping the notes as stored and the key as the file's is the conservative reading.
+
+A wider rule was tried and rejected: requiring `4 * alteration = interval (mod 7)` (true of a
+real transposition) also dropped words such as 0x0002, 0x00C2, 0x4FFF and 0x0580 on 16 files that
+already converted, among them trumpet parts whose B-flat reading was right."""
+
+
 def _row_staff_transposition(
     payload: bytes, order: ByteOrder = "little"
 ) -> dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]]:
@@ -1653,6 +1683,8 @@ def _row_staff_transposition(
     interval = _signed_six((raw >> _INTERVAL_SHIFT) & _SIX_BITS)
     if not adjust and not interval:
         return {}
+    if abs(adjust) >= _MAX_ALTERATION:
+        return {}  # see `_MAX_ALTERATION`
     fields = {"adjust": str(adjust)}
     if interval:
         fields["interval"] = str(interval)
@@ -1719,6 +1751,34 @@ def _meas_spec(
         if style is not None:
             fields["barline"] = style
     return fields
+
+
+def _composite_time(rows: MusRows, payload: bytes) -> dict[str, str]:
+    """`beats` and `divbeat` of a composite time signature, as one evenly divided measure.
+
+    The groups are summed into a single run of the greatest common unit (3 + 4 quarter beats is
+    seven quarters, a 2/4 + 1/8 measure five eighths), which keeps the measure's length and
+    gives up only how its beats are grouped. Empty when the bit is clear or `TL` is missing.
+    """
+    order = rows.byte_order
+    if not _u16(payload, _MEAS_AUX, order) & _MEAS_COMPOSITE:
+        return {}
+    index = _u16(payload, 6, order)
+    lower = rows.others.get(("TL", index))
+    if lower is None or len(lower.payload) < _TL_PAIRS * 4:
+        return {}
+    units = [_u16(lower.payload, 4 * k, order) for k in range(_TL_PAIRS)]
+    counts = [_u16(payload, 4, order)] + [0] * (_TL_PAIRS - 1)
+    upper = rows.others.get(("TU", index))
+    if upper is not None and len(upper.payload) >= 6 * (_TL_PAIRS - 1):
+        counts = [_u16(upper.payload, 6 * k, order) for k in range(_TL_PAIRS - 1)]
+        counts.append(0)
+    groups = [(n, unit) for n, unit in zip(counts, units, strict=True) if n and unit]
+    if not groups:
+        return {}
+    unit = math.gcd(*(unit for _, unit in groups))
+    beats = sum(n * u for n, u in groups) // unit
+    return {"beats": str(beats), "divbeat": str(unit)}
 
 
 def _staff_group(payload: bytes) -> dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]]:

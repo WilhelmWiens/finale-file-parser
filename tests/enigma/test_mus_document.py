@@ -35,6 +35,7 @@ from finale_file_parser.enigma.mus_others import (
     TAG_STAFF_SPEC,
     MusOther,
 )
+from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows
 from finale_file_parser.enigma.pitch import read_transposition
 from finale_file_parser.enigma.to_ir import build_score
 from finale_file_parser.enigma.tuplet import tuplets_by_entry
@@ -1078,3 +1079,50 @@ def test_a_row_era_staff_reads_its_transposition_as_two_signed_six_bit_fields() 
     assert read(0x00BD) == ("-3", "2")  # clarinet in A: four-bit sign-magnitude would say -5
     assert read(0x00FF) == ("-1", "3")  # French horn: four bits would say -7
     assert read(0x0E40) == ("0", "-7")  # piccolo, sounds an octave higher
+
+
+def test_a_row_era_staff_drops_a_transposition_of_seven_accidentals() -> None:
+    """0x00F9 (interval 3, alteration -7) would push a flat key out of range."""
+    from finale_file_parser.enigma.mus_document import _row_staff_transposition
+
+    def fields(word: int) -> dict[str, object]:
+        return dict(_row_staff_transposition(bytes(20) + word.to_bytes(2, "little") + bytes(60)))
+
+    assert fields(0x00F9) == {}
+    assert fields(0x20F9) == {}  # the same fields with a flag bit set
+    # Real words that do not satisfy 4 * alteration = interval (mod 7) are still read.
+    for word in (0x0042, 0x00BD, 0x00FF, 0x0E40, 0x8202, 0x0002, 0x00C2, 0x4FFF):
+        assert fields(word), hex(word)
+
+
+def _u16s(*values: int) -> bytes:
+    return b"".join(value.to_bytes(2, "little") for value in values)
+
+
+def test_a_composite_time_signature_is_summed_from_its_tl_and_tu_records() -> None:
+    """MS +8 bit 0x40: `divbeat` numbers a `TL` record. 2 quarters + 1 eighth = 5 eighths."""
+    from finale_file_parser.enigma.mus_document import _composite_time
+
+    meas = _u16s(0, 0, 2, 31, 0x40, 0x0001) + bytes(4)
+    rows = MusRows(
+        others={
+            ("TL", 31): MusRowRecord(tag="TL", cmper=31, payload=_u16s(1024, 1, 512, 1, 0, 0)),
+            ("TU", 31): MusRowRecord(tag="TU", cmper=31, payload=_u16s(2, 0, 1, 1, 0, 1)),
+        },
+        byte_order="little",
+    )
+    assert _composite_time(rows, meas) == {"beats": "5", "divbeat": "512"}
+    plain = _u16s(0, 0, 2, 31, 0, 0x0001) + bytes(4)
+    assert _composite_time(rows, plain) == {}
+    assert _composite_time(MusRows(byte_order="little"), meas) == {}  # no TL record
+
+
+def test_a_composite_time_signature_without_tu_counts_beats_of_the_first_unit() -> None:
+    from finale_file_parser.enigma.mus_document import _composite_time
+
+    meas = _u16s(0, 0, 9, 12, 0x40, 0x0001) + bytes(4)
+    rows = MusRows(
+        others={("TL", 12): MusRowRecord(tag="TL", cmper=12, payload=_u16s(512, 1, 0, 0, 0, 0))},
+        byte_order="little",
+    )
+    assert _composite_time(rows, meas) == {"beats": "9", "divbeat": "512"}
