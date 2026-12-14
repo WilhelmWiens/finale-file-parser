@@ -806,3 +806,21 @@ def test_overlapping_slurs_get_different_numbers_and_sequential_ones_reuse_them(
 
 def test_a_slur_that_never_closes_is_dropped() -> None:
     assert _slur_marks(_with_slurs(("start", 3)), _with_slurs()) == [[], []]
+
+
+def test_a_fermata_is_its_own_notation_not_an_articulation() -> None:
+    event = Event(
+        duration=Fraction(1, 4),
+        written_duration=Fraction(1, 4),
+        pitches=(Pitch(step="C", alteration=0, octave=4),),
+        articulations=("fermata", "accent"),
+    )
+    root = ET.fromstring(to_musicxml(_score(event)))
+    notations = root.find(".//notations")
+    assert notations is not None
+    assert [c.tag for c in notations] == ["fermata", "articulations"] or [
+        c.tag for c in notations
+    ] == ["articulations", "fermata"]
+    articulations = notations.find("articulations")
+    assert articulations is not None
+    assert [c.tag for c in articulations] == ["accent"]

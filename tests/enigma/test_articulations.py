@@ -105,4 +105,6 @@ def test_a_part_variant_definition_is_ignored() -> None:
 def test_the_table_covers_only_characters_with_evidence() -> None:
     """A regression guard on scope: the table is deliberately small, and
     growing it should be a deliberate act with evidence attached."""
-    assert set(ARTICULATION_CHARACTERS) == {44, 45, 46, 62, 94}
+    # 85 (`U`, a fermata) added with evidence: 7 and 9 assignments in two 2000-era files where a
+    # MuseScore re-entry of the same pieces has 7 and 11 fermatas.
+    assert set(ARTICULATION_CHARACTERS) == {44, 45, 46, 62, 85, 94}

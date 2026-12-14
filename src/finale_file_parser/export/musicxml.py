@@ -714,10 +714,11 @@ def _append_note(
     # One <notations> holds both, in schema order: tied before articulations.
     # A chord's marks belong to the event, so only its principal note carries
     # them -- repeating per pitch would print the staccato three times.
-    marks = () if chord else event.articulations
+    marks = () if chord else tuple(n for n in event.articulations if n != "fermata")
+    fermata = not chord and "fermata" in event.articulations
     digits = () if chord else event.fingerings
     slurs = () if chord else event.slurs
-    if event.tie_start or event.tie_end or marks or digits or slurs:
+    if event.tie_start or event.tie_end or marks or digits or slurs or fermata:
         notations = ET.SubElement(note, "notations")
         if event.tie_end:
             ET.SubElement(notations, "tied", type="stop")
@@ -725,6 +726,8 @@ def _append_note(
             ET.SubElement(notations, "tied", type="start")
         for role, number in slurs:
             ET.SubElement(notations, "slur", type=role, number=str(number))
+        if fermata:
+            ET.SubElement(notations, "fermata", type="upright")
         if marks:
             articulations = ET.SubElement(notations, "articulations")
             for name in marks:
