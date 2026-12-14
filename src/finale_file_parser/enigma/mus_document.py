@@ -477,8 +477,15 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         entries = _without_entries(entries, dead)
     live = {int(record.attrs["entnum"]) for record in entries}
     frames, dropped = _rows_frames(rows, live, original, dead)
-    gfholds = _rows_details(rows, dropped, legacy_3x=legacy, frame_base=_frame_base(path, rows))
+    entries = _mended_links(entries, frames)
+    base = _frame_base(path, rows)
+    gfholds = _rows_details(rows, dropped, legacy_3x=legacy, frame_base=base)
     kept = _live_entries(entries, frames, gfholds)
+    if entries and not kept and legacy and not dropped:
+        # See `_UNNAMED_FRAMES`: holds that name no frame, taken in order.
+        ranked = _rows_details(rows, dropped, legacy_3x=legacy, frame_base=base, ranked=frames)
+        if ranked != gfholds:
+            gfholds, kept = ranked, _live_entries(entries, frames, ranked)
     if entries and not kept:
         # The pool holds music but no frame reaches any of it. Pruning would
         # leave an empty pool and `build_score` would return a Score with no
@@ -637,11 +644,13 @@ def _live_entries(
                 continue
             start, end, _ = span
             entnum = start
-            # Bounded by the pool: every step consumes an unvisited entry, so a
-            # chain that cycles or never meets its endEntry still terminates.
+            # Bounded by the pool, so a chain that cycles or never meets its
+            # endEntry still terminates. An entry another frame already reached
+            # is walked through, not stopped at: a frame may begin on the entry
+            # its neighbour ends on (`_FRAMES_SHARING_AN_ENTRY`).
             for _ in range(len(by_num)):
                 record = by_num.get(entnum)
-                if record is None or entnum in reached:
+                if record is None:
                     break
                 reached.add(entnum)
                 if entnum == end:
@@ -991,7 +1000,11 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
 
 
 def _rows_details(
-    rows: MusRows, dropped: set[int], legacy_3x: bool = False, frame_base: int | None = None
+    rows: MusRows,
+    dropped: set[int],
+    legacy_3x: bool = False,
+    frame_base: int | None = None,
+    ranked: dict[int, tuple[int, int, int | None]] | None = None,
 ) -> list[Record]:
     base = (
         _GF_3X_FRAME
@@ -1004,6 +1017,8 @@ def _rows_details(
     layers = 1 if legacy_3x else _FRAME_LAYERS
     out: list[Record] = []
     measures = {cmper for (tag, cmper) in rows.others if tag == "MS"}
+    existing = {cmper for (tag, cmper) in rows.others if tag == "FR"}
+    order = _ranked_frames(rows, measures, ranked) if ranked else {}
     for (tag, cmper1, cmper2), record in rows.details.items():
         if tag != "GF":
             continue
@@ -1018,9 +1033,12 @@ def _rows_details(
         }
         for layer in range(layers):
             frame = _u16(record.payload, base + 2 * layer, rows.byte_order)
+            if order and layer == 0:
+                frame = order.get((cmper1, cmper2), 0)
             # A dropped frame's reference goes too: a gfhold naming a frameSpec
-            # that is not there is rejected the same way a broken chain is.
-            if frame and frame not in dropped:
+            # that is not there is rejected the same way a broken chain is. So is
+            # one naming a frame with no `FR` row at all (`_HOLDS_WITHOUT_FRAME`).
+            if frame and frame not in dropped and frame in existing:
                 fields[f"frame{layer + 1}"] = str(frame)
         out.append(
             Record(
@@ -1034,6 +1052,108 @@ def _rows_details(
     out.extend(_rows_articulations(rows))
     out.extend(_rows_groups(rows))
     return out
+
+
+_HOLDS_WITHOUT_FRAME = """Frame holds naming a frame no `FR` row has; `_rows_details` drops them.
+
+Seen in 2 of 2 examined files that failed with "gfhold ... has no matching frameSpec"
+(Finale 3.7, 191,140 and 289,302 bytes): 3 of 450 and 12 of 705 holds, the rest of each file
+resolving. The pool is untouched by this: no entry is reached through a frame that is not
+there, so the same entries are kept and only those measures stay empty."""
+
+_UNNAMED_FRAMES = """A Finale 3.x file whose `GF` holds all carry frame 0, read in order.
+
+13 of 13 examined files that failed with "has N entries but no frame reaches any of them"
+(Finale 3.5 and 3.7; two are byte-size twins) have this shape: one staff of holds, every hold's
+first word 0, and `FR` rows numbered 1..N. In 12 of them N equals the number of holds (the
+13th has two more frames than holds and stays refused). Frame k read as the k-th hold's
+measure sums to that measure's length (beats x divbeat) in 415 of 428 pairs. The other 13 are
+the pickup measure and its complement in the last measure (1536+3072, 1536+2560, 1024+3072
+EDU against 4608/4096) in 6 files, and one measure 512 EDU over. Holds that skip measures
+(ENTF005, WIEG010: 44 holds over 47 and 51 measures) still end on the complement of the
+pickup, which another order would not. **Unverified:** that frames are in measure order in
+every such file -- no oracle exists for any of them, and in files that do name their frames
+the numbers do not always rise with the measure."""
+
+
+def _ranked_frames(
+    rows: MusRows,
+    measures: set[int],
+    frames: dict[int, tuple[int, int, int | None]],
+) -> dict[tuple[int, int], int]:
+    """Frame numbers for holds that name none, or {} unless the file has the shape of
+    `_UNNAMED_FRAMES`: one staff of holds, none naming a frame, one frame per hold."""
+    keys = sorted(
+        (cmper1, cmper2)
+        for tag, cmper1, cmper2 in rows.details
+        if tag == "GF" and (not measures or cmper2 in measures)
+    )
+    if (
+        len({staff for staff, _ in keys}) != 1
+        or len(keys) != len(frames)
+        or any(
+            rows.details[("GF", staff, measure)].payload[:2] != b"\x00\x00"
+            for staff, measure in keys
+        )
+    ):
+        return {}
+    return dict(zip(keys, sorted(frames), strict=True))
+
+
+_FRAMES_SHARING_AN_ENTRY = """A frame whose first entry is the last entry of another frame.
+
+Seen in 1 of 10 examined files that failed with "chain references missing entry" (Finale 2006,
+`000 hast du schon einmal.MUS`): frame 718 is 4487..4488, and 4487 also ends an earlier frame.
+`_live_entries` stopped at an entry that was already reached, so 4488 was never kept."""
+
+_MENDED_LINKS = """A frame's chain broken by one zeroed `next`, closed again by `_mended_links`.
+
+Seen in 6 of 6 files printed out of the 10 that failed with "chain references missing entry"
+(Finale 3.5 to 2006): one frame each, whose entries are all in the pool but one has `next` 0
+while the entry after it still names it in `prev`. In the 3 whose durations were summed, the
+frame fills its measure only with the entries after the break (4096 against 3072 and 3584
+EDU). 9 of the 10 convert with this; the tenth is `_FRAMES_SHARING_AN_ENTRY`."""
+
+
+def _mended_links(
+    entries: tuple[Record, ...], frames: dict[int, tuple[int, int, int | None]]
+) -> tuple[Record, ...]:
+    """`entries`, with a `next` that is 0 reconnected where a frame needs it to be.
+
+    Only a frame whose walk from its start entry stops on a missing `next` before it reaches
+    its end entry is touched, and only if the entry that names the stopped one in `prev` is
+    unique and the walk then reaches the end. See `_MENDED_LINKS`.
+    """
+    by_num = {int(record.attrs["entnum"]): record for record in entries}
+    followers: dict[int, list[int]] = {}
+    for number, record in by_num.items():
+        followers.setdefault(int(record.attrs["prev"]), []).append(number)
+    patched: dict[int, int] = {}
+    for start, end, _ in frames.values():
+        found: dict[int, int] = {}
+        number = start
+        for _ in range(len(by_num)):
+            current = by_num.get(number)
+            if current is None:
+                break
+            if number == end:
+                patched.update(found)
+                break
+            following = int(current.attrs["next"])
+            if following not in by_num:
+                candidates = followers.get(number, [])
+                if len(candidates) != 1:
+                    break
+                following = found[number] = candidates[0]
+            number = following
+    if not patched:
+        return entries
+    return tuple(
+        replace(record, attrs={**record.attrs, "next": str(patched[int(record.attrs["entnum"])])})
+        if int(record.attrs["entnum"]) in patched
+        else record
+        for record in entries
+    )
 
 
 def _rows_groups(rows: MusRows) -> list[Record]:

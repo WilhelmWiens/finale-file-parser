@@ -677,3 +677,25 @@ seven accidentals or more is read as none.
 (strict-first). **Unverified:** no reference exists for these files, so whether the lenient walk
 keeps exactly the notes Finale shows rests on the slot bytes alone. Composite grouping could be
 exported later as MusicXML `<beats>3+4</beats>`.
+
+## 2026-12-14 — DECIDED: frame holds and chains are repaired only where a file would be refused
+
+**Context.** 33 row-era files failed on frame links: "no frame reaches any of them" (13, Finale
+3.5/3.7), "chain references missing entry" (10), "has no matching frameSpec" (2), one 3.7 file
+with 87 bytes of stray text before its first pool record, and 7 blank templates.
+
+**Decision.**
+- A 3.x file whose `GF` holds all carry frame 0, on one staff, with exactly one `FR` per hold,
+  takes frame k as the k-th hold's measure. Evidence: the frame's duration equals the measure
+  length in 415 of 428 pairs (the rest are pickup and complement). Used only when the file would
+  otherwise be refused.
+- A chain stopped by a single zeroed `next` is mended when exactly one entry names the stopped
+  one in `prev` and the walk then reaches the frame's end entry.
+- A frame may begin on the entry its neighbour ends on; the walk goes through reached entries.
+- A hold naming a frame that has no `FR` row is dropped (no entry is reachable through it).
+- Up to 1 KB of stray bytes after 0x200 is skipped when, and only when, every existing reader
+  has failed and the rest of the file tiles as a 3.x pool chain.
+
+**Consequence.** 25 of the 33 convert; 083_bas (22 holds, 24 frames) stays refused as
+ambiguous, the 7 blank templates stay refused as correct. **Unverified:** none of these files has
+a reference, so the measure order of unnamed frames rests on the duration evidence alone.

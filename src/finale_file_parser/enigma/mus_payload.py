@@ -244,7 +244,32 @@ def read_mus_pools(path: str | os.PathLike[str]) -> tuple[MusPool, ...]:
             return reader(data)
         except CorruptScoreError as exc:
             failures.append(str(exc))
+    stray = _pools_after_stray_bytes(data)
+    if stray is not None:
+        return stray
     raise CorruptScoreError(f"{path} payload decoded by neither scheme: " + "; ".join(failures))
+
+
+_MAX_STRAY = 1024
+"""How far past 0x200 `_pools_after_stray_bytes` looks for the first pool record."""
+
+
+def _pools_after_stray_bytes(data: bytes) -> tuple[MusPool, ...] | None:
+    """The 3.x pools of a file with extra bytes between the header and its first record.
+
+    One corpus file (Finale 3.7, `So sehr hat Gott die Welt geliebet.mus`, 155,660 bytes) has 87
+    bytes of text at 0x200 -- the tail of a note, `...ttarre,Mandoline / Schwer. Grad. bis
+    mittel / Arrangiert vom Ferdinahd Maier 26-30.01.99` -- and its four pool records (kinds
+    1-4) start at 0x257 and tile the file to its last byte. Dropping those bytes reads it. A
+    start is accepted only when the whole chain tiles, so a file that is not one stays
+    refused. **Unverified:** a second such file, and what the text is the tail of.
+    """
+    for start in range(_CONTAINER_START + 1, min(len(data), _CONTAINER_START + _MAX_STRAY)):
+        try:
+            return _raw_pools(data[:_CONTAINER_START] + data[start:])
+        except CorruptScoreError:
+            continue
+    return None
 
 
 def read_mus_streams(path: str | os.PathLike[str]) -> list[bytes]:

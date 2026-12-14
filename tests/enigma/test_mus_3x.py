@@ -306,3 +306,86 @@ def test_an_ending_bracket_and_its_repeat_come_from_es_ee_br_rows(tmp_path: Path
     assert ("left", "start", "1") in endings
     assert any(kind in ("stop", "discontinue") for _where, kind, _n in endings)
     assert [r.get("direction") for r in second.iter("repeat")] == ["backward"]
+
+
+def _gf(measure: int, frame: int) -> bytes:
+    return _details_row(1, measure, "GF", frame)
+
+
+def _notes(path: Path) -> int:
+    score = build_score(read_mus_document(path))
+    return sum(
+        1
+        for part in score.parts
+        for measure in part.measures
+        for voice in measure.voices
+        for event in voice.events
+        if event.pitches
+    )
+
+
+def test_holds_that_name_no_frame_take_the_frames_in_measure_order(tmp_path: Path) -> None:
+    """Some 3.x files store frame 0 in every hold: frame k then belongs to the k-th measure."""
+    data = _file().replace(_gf(1, 1), _gf(1, 0)).replace(_gf(2, 2), _gf(2, 0))
+    path = tmp_path / "unnamed.mus"
+    path.write_bytes(data)
+    assert _notes(path) == 3
+
+
+def test_a_frame_chain_broken_by_one_zeroed_next_is_mended_from_prev(tmp_path: Path) -> None:
+    """Entry 1's `next` is 0, but entry 2 still names entry 1 in `prev`."""
+    data = _file().replace(_entry(1, 0, 2, 1536, 4), _entry(1, 0, 0, 1536, 4))
+    path = tmp_path / "broken.mus"
+    path.write_bytes(data)
+    assert _notes(path) == 3
+
+
+def test_a_hold_naming_a_frame_with_no_fr_row_is_dropped_not_fatal(tmp_path: Path) -> None:
+    data = _file().replace(_gf(2, 2), _gf(2, 9))
+    path = tmp_path / "missing.mus"
+    path.write_bytes(data)
+    assert _notes(path) == 2  # measure 2's frame is gone; measure 1 is intact
+
+
+def test_stray_bytes_before_the_first_pool_record_are_skipped(tmp_path: Path) -> None:
+    data = _file()
+    path = tmp_path / "stray.mus"
+    path.write_bytes(data[:0x200] + b"ttarre,Mandoline / Schwer. Grad." + data[0x200:])
+    assert [pool.data for pool in read_mus_pools(path)] == [
+        pool.data for pool in read_mus_pools(_write(tmp_path / "plain.mus", data))
+    ]
+
+
+def test_stray_bytes_with_no_pool_chain_after_them_are_still_refused(tmp_path: Path) -> None:
+    from finale_file_parser.enigma.models import CorruptScoreError
+
+    path = tmp_path / "junk.mus"
+    path.write_bytes(_file()[:0x200] + bytes(range(256)) * 3)
+    with pytest.raises(CorruptScoreError):
+        read_mus_pools(path)
+
+
+def _write(path: Path, data: bytes) -> Path:
+    path.write_bytes(data)
+    return path
+
+
+def test_a_frame_may_begin_on_the_entry_its_neighbour_ends_on() -> None:
+    from finale_file_parser.enigma.document import Record
+    from finale_file_parser.enigma.mus_document import _live_entries
+
+    def entry(n: int, prev: int, nxt: int) -> Record:
+        return Record(
+            tag="entry",
+            attrs={"entnum": str(n), "prev": str(prev), "next": str(nxt)},
+            text="",
+            fields={},
+        )
+
+    entries = (entry(1, 0, 2), entry(2, 1, 3), entry(3, 2, 0))
+    frames: dict[int, tuple[int, int, int | None]] = {1: (1, 2, None), 2: (2, 3, None)}
+    holds = [
+        Record(tag="gfhold", attrs={}, text="", fields={"frame1": "1"}),
+        Record(tag="gfhold", attrs={}, text="", fields={"frame1": "2"}),
+    ]
+    assert [r.attrs["entnum"] for r in _live_entries(entries, frames, holds)] == ["1", "2", "3"]
