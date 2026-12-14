@@ -835,8 +835,8 @@ defeat both, and only a person who can read the result knows.
 the reader decode each run of a chosen font that way; fonts not named keep the heuristic, and
 with nothing chosen the output is byte-for-byte unchanged. `mus_document.text_font_uses(path)`
 lists the fonts that set words, with a preview per reading, the default, and `doubtful`: read
-as stored but either looking like Russian typed on a Latin keyboard (few vowels in words of
-four letters or more) or holding letters outside German and French. Music-symbol fonts and
+as stored but either looking like Russian typed on a Latin keyboard (few vowels in its words,
+abbreviations aside) or holding two or more letters outside German and French. Music-symbol fonts and
 `Font0` are left out. Over the whole collection, 14 of 7,397 files have a doubtful font after the fixes below, and all 14 are real (Windows-1251 mixed with Latin, `CyrilloSSK`, short Russian titles)
 
 
