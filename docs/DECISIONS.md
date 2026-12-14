@@ -770,3 +770,17 @@ pairs, MuseScore kept the notes but showed a 1/8 signature.
 
 **Consequence.** Measure lengths are unchanged; only the printed signature differs. In the
 140-file set, 7 files change.
+
+## 2026-12-14 — DECIDED: the right-edge `Nr. N` block is the work number, shown as subtitle
+
+**Context.** Song and hymn files carry their book number (`Nr. 7`) right-aligned on page 1; the
+title rule skips it.
+
+**Decision.** A literal right-aligned (or far-right left-aligned) block that is exactly `Nr.`/`No.`
+plus digits becomes `Score.work_number`, exported as `<work-number>`. MuseScore 4.7.5 shows it as
+the subtitle (checked by re-export: `<credit-type>subtitle`). Other right-edge blocks (`Lb. 21`,
+`V 7`) stay unread.
+
+**Consequence.** Of the 22 reference pairs, 9 files yield a number and all 9 equal the reference's
+subtitle; one more (o10) yields `Nr. 113` where the reference has none; the 7 references whose
+subtitle we miss have no such block in the `.MUS`.

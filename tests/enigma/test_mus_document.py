@@ -1185,6 +1185,18 @@ def test_the_title_skips_part_names_numbers_and_right_aligned_blocks() -> None:
     assert adapter._page_title(blocks, {"violine i"}) == "Song"
 
 
+def test_the_work_number_is_a_nr_block_at_the_right_edge() -> None:
+    blocks = [
+        _block("Song", size=22),
+        _block("Lb. 21", align=0x14),
+        _block("Nr. 7", align=0x00, x=2144),
+        _block("Nr. 9", align=0x14),
+    ]
+    assert adapter._page_work_number(blocks) == "Nr. 7"
+    assert adapter._page_work_number([_block("Nr. 7")]) == ""  # centred: not the book number
+    assert adapter._page_work_number([_block("Nr. 7 und 8", align=0x14)]) == ""
+
+
 def test_a_title_insert_outranks_a_smaller_literal_line() -> None:
     """The biggest block is File Info's placeholder: the file has no literal title."""
     blocks = [_block("", size=24, literal=False), _block("Cello", size=22, align=0x00)]

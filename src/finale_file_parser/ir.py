@@ -383,6 +383,8 @@ class Score:
     """Braces and brackets down the left edge, outermost first."""
 
     title: str = ""
+    work_number: str = ""
+    """The piece's number in its book (`Nr. 8`), shown as a subtitle."""
     composer: str = ""
     lyricist: str = ""
     arranger: str = ""

@@ -855,6 +855,14 @@ def test_composer_lyricist_and_arranger_are_creators() -> None:
     assert creators == {"composer": "A", "lyricist": "B", "arranger": "C"}
 
 
+def test_the_work_number_precedes_the_work_title() -> None:
+    from dataclasses import replace
+
+    work = _tree(replace(_score(_note()), title="Song", work_number="Nr. 8")).find("work")
+    assert work is not None
+    assert [(c.tag, c.text) for c in work] == [("work-number", "Nr. 8"), ("work-title", "Song")]
+
+
 def test_wedge_ends_snap_to_notes_and_a_final_stop_follows_the_notes() -> None:
     from finale_file_parser.ir import Wedge
 

@@ -207,6 +207,7 @@ def build_score(document: EnigmaDocument) -> Score:
         parts=tuple(parts),
         groups=_groups(document, [part.id for part in parts]),
         title=info.get("title", ""),
+        work_number=info.get("workNumber", ""),
         composer=info.get("composer", ""),
         lyricist=info.get("lyricist", ""),
         arranger=info.get("arranger", ""),
@@ -214,7 +215,7 @@ def build_score(document: EnigmaDocument) -> Score:
     )
 
 
-_SCORE_INFO = frozenset({"title", "composer", "lyricist", "arranger"})
+_SCORE_INFO = frozenset({"title", "workNumber", "composer", "lyricist", "arranger"})
 """File Info kinds that have a `Score` field of their own; the rest go to `Score.metadata`."""
 
 RESERVED_STAFF = 0x7FFF

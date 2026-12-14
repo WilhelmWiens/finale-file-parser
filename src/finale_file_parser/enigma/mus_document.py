@@ -749,6 +749,26 @@ def _page_title(blocks: list[_PageBlock], part_names: set[str]) -> str:
     return best[2] if best else ""
 
 
+_WORK_NUMBER = re.compile(r"(?:Nr|No)\.?\s*\d+[a-z]?", re.IGNORECASE)
+
+
+def _page_work_number(blocks: list[_PageBlock]) -> str:
+    """`Nr. 8` from a block at the right edge of page 1, or "" if there is none.
+
+    The number a hymn or song carries in its book. In the reference pairs the right-aligned
+    `Nr. N` block is the subtitle of the MuseScore copy in 9 of 9 files; it is exported as
+    `<work-number>`, which MuseScore shows as the subtitle. Only `Nr.`/`No.` with digits is
+    read: other right-edge blocks (`Lb. 21`, `V 7`) have no reference to say what they are.
+    """
+    for block in blocks:
+        at_right = block.align == _ALIGN_RIGHT or (
+            block.align == _ALIGN_LEFT and block.x > _FAR_RIGHT_X
+        )
+        if at_right and block.literal and _WORK_NUMBER.fullmatch(block.body):
+            return block.body
+    return ""
+
+
 _CREDIT_KIND = {
     "text und melodie": ("lyricist", "composer"),
     "text u. melodie": ("lyricist", "composer"),
@@ -837,7 +857,11 @@ def _texts_with_credits(
     """`texts`, plus `fileInfo` records for what page 1 holds and the file does not store."""
     present = {r.attrs.get("type") for r in texts if r.tag == "fileInfo"}
     blocks = _page_blocks(rows, texts, fallback)
-    found = {"title": _page_title(blocks, part_names), **_page_credits(blocks)}
+    found = {
+        "title": _page_title(blocks, part_names),
+        "workNumber": _page_work_number(blocks),
+        **_page_credits(blocks),
+    }
     extra = [
         Record(tag="fileInfo", attrs={"type": kind}, text=text, fields={})
         for kind, text in found.items()

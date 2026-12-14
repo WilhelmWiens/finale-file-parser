@@ -156,9 +156,13 @@ def _append_group(part_list: ET.Element, group: PartGroup, number: str, kind: st
 
 
 def _append_identification(root: ET.Element, score: Score) -> None:
-    if score.title:
+    if score.title or score.work_number:
+        # Schema order: work-number before work-title. MuseScore shows the number as the subtitle.
         work = ET.SubElement(root, "work")
-        ET.SubElement(work, "work-title").text = score.title
+        if score.work_number:
+            ET.SubElement(work, "work-number").text = score.work_number
+        if score.title:
+            ET.SubElement(work, "work-title").text = score.title
     creators = [
         ("composer", score.composer),
         ("lyricist", score.lyricist),
