@@ -1188,3 +1188,48 @@ def test_the_numeric_markup_size_is_four_hex_digits_each_plus_one() -> None:
     assert adapter._markup_size(raw.encode("latin-1").decode("cp1252"), "cp1252") == 16
     assert adapter._markup_size("^size(14)Title", "cp1252") == 14
     assert adapter._markup_size("Title", "cp1252") == 0
+
+
+def _assign(expr: int, staff: int) -> Record:
+    return Record(
+        tag="measExprAssign",
+        attrs={"cmper": "1", "inci": str(expr)},
+        text="",
+        fields={"textExprID": str(expr), "staffAssign": str(staff)},
+    )
+
+
+def _hold(staff: int, frame: bool) -> Record:
+    fields = {"frame1": "1"} if frame else {}
+    return Record(tag="gfhold", attrs={"cmper1": str(staff), "cmper2": "1"}, text="", fields=fields)
+
+
+def _expr_rows() -> MusRows:
+    def definition(expr: int, kind: int) -> MusRowRecord:
+        return MusRowRecord(tag="DT", cmper=expr, payload=_u16s(0, 0, 0, 0, 0, kind << 8))
+
+    staves = {("IS", n): MusRowRecord(tag="IS", cmper=n, payload=bytes(12)) for n in (1, 2)}
+    return MusRows(
+        others={
+            **staves,
+            ("DT", 1): definition(1, 0x10),  # tempo word
+            ("DT", 2): definition(2, 0x08),  # rehearsal mark
+            ("DT", 3): definition(3, 0x00),  # dynamic
+            ("DT", 4): definition(4, 0x20),  # other text (rit.)
+        },
+        byte_order="little",
+    )
+
+
+def test_tempo_and_rehearsal_marks_on_a_silent_top_staff_become_score_wide() -> None:
+    others = tuple(_assign(expr, 1) for expr in (1, 2, 3, 4)) + (_assign(1, 2),)
+    lifted = adapter._lift_silent_top_staff_marks(
+        _expr_rows(), others, [_hold(1, False), _hold(2, True)]
+    )
+    assert [r.fields["staffAssign"] for r in lifted] == ["0", "0", "1", "1", "2"]
+
+
+def test_a_top_staff_with_music_keeps_its_marks() -> None:
+    others = tuple(_assign(expr, 1) for expr in (1, 2))
+    kept = adapter._lift_silent_top_staff_marks(_expr_rows(), others, [_hold(1, True)])
+    assert kept == others

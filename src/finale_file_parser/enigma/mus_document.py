@@ -60,6 +60,7 @@ from finale_file_parser.enigma.document import (
     Pool,
     Record,
     TextsPool,
+    field_int,
 )
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.mus_details import (
@@ -498,13 +499,15 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     fallback = _FALLBACK_ENCODING.get(_banner_platform(path) or "", "cp1252")
     texts = _with_expression_texts(rows, _texts_records(path, legacy_3x=legacy), fallback)
 
+    others = _lift_silent_top_staff_marks(rows, tuple(_rows_others(rows, frames)), gfholds)
+
     def build(records: list[Record]) -> EnigmaDocument:
         return EnigmaDocument(
             version=_VERSION,
             header=Pool(records=_EMPTY),
             mappings=Pool(records=_EMPTY),
             options=OptionsPool(records=tuple(_rows_options(rows, legacy_3x=legacy))),
-            others=OthersPool(records=tuple(_rows_others(rows, frames))),
+            others=OthersPool(records=others),
             details=DetailsPool(records=tuple(gfholds)),
             entries=EntriesPool(records=kept),
             texts=TextsPool(records=tuple(records)),
@@ -518,6 +521,63 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         for name in (each.full, each.abbreviated)
     } - {""}
     return build(_texts_with_credits(rows, texts, names, fallback))
+
+
+_SCORE_WIDE_KINDS = 0x10 | 0x08
+"""Bits of a `DT` definition's byte +11 that mark a tempo word (0x10: `Adagio`, `Tempo 1`) or a
+rehearsal mark (0x08: `A`, `B`, also `Solo`/`a2` in some templates). The other values seen are
+0x20 (other text: `rit.`, `simile`) and 0 (dynamics).
+
+**Finale's part extraction makes these marks score-wide.** Many part files on the share are plain
+copies of their score; two folders hold parts Finale really extracted (22 part files, every staff
+still present). In those, each top-staff mark of kind 0x08 or 0x10 moved to staff 0 (201 of 201
+incidences) and no mark of kind 0 or 0x20 did (0 of 2,600). The `DY` flag's high byte (0x08, 0x14
+on the moved marks) echoes this but is confounded with the staff, so the kind byte is used."""
+
+
+def _lift_silent_top_staff_marks(
+    rows: MusRows, others: tuple[Record, ...], gfholds: list[Record]
+) -> tuple[Record, ...]:
+    """`others`, with tempo and rehearsal marks on a top staff that has no music made score-wide.
+
+    A band template keeps its woodwind staves when a piece uses only the brass; the empty top
+    staff is not exported, and the tempo words placed on it (`Andante`, `Tempo 1` in `000 O
+    godi.MUS`) went with it, where a MuseScore re-entry shows them in every part. This does what
+    Finale's own part extraction does (`_SCORE_WIDE_KINDS`), and only when the top staff is
+    silent: a top staff with music keeps its marks, as the score prints them there.
+    """
+    order = [
+        field_int(r.fields.get("inst"))
+        for r in sorted(
+            (r for r in others if r.tag == "instUsed"),
+            key=lambda r: field_int(r.attrs.get("inci")) or 0,
+        )
+    ]
+    staves = [staff for staff in order if staff] or sorted(
+        cmper for (tag, cmper) in rows.others if tag == "IS"
+    )
+    if not staves:
+        return others
+    top = staves[0]
+    if any(
+        hold.attrs.get("cmper1") == str(top) and any(k.startswith("frame") for k in hold.fields)
+        for hold in gfholds
+        if hold.tag == "gfhold"
+    ):
+        return others
+
+    def lifted(record: Record) -> bool:
+        if record.tag != "measExprAssign" or record.fields.get("staffAssign") != str(top):
+            return False
+        definition = rows.others.get(("DT", field_int(record.fields.get("textExprID")) or 0))
+        if definition is None or len(definition.payload) < _ROWS_EXPR_SLOT:
+            return False
+        return bool(_u16(definition.payload, 10, rows.byte_order) >> 8 & _SCORE_WIDE_KINDS)
+
+    return tuple(
+        replace(record, fields={**record.fields, "staffAssign": "0"}) if lifted(record) else record
+        for record in others
+    )
 
 
 _PAGE_TEXT_BLOCK = 24

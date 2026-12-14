@@ -737,3 +737,21 @@ so their ends stay paired after snapping.
 reads every wedge back at the same position. **Unverified:** stale records cannot be told apart,
 and a file may print a hairpin on only one of the staves that carry it (o13: 9 staves in the
 file, 1 in the reference).
+
+## 2026-12-14 — DECIDED: tempo and rehearsal marks on a silent top staff are score-wide
+
+**Context.** Band templates keep empty woodwind staves; the top one carries the tempo words
+(`000 O godi.MUS`: Andante, Tempo 1 on an empty flute staff), is not exported, and the words were
+lost. A `DY` staff number is otherwise right: in a score and its Finale-extracted parts, each
+staff's marks are identical (19/19 on the Kornett staff), and marks on other instruments'
+staves are correctly not printed in a part.
+
+**Decision.** When the top staff has no music, its marks whose `DT` byte +11 is 0x10 (tempo) or
+0x08 (rehearsal) become score-wide, which is what Finale's part extraction does: in the two
+folders with really extracted parts, 201 of 201 such marks moved to staff 0 and none of the
+2,600 dynamics or other texts did. A top staff with music keeps its marks.
+
+**Consequence.** o07 gains its tempo words in every part (30 words against the reference's 36;
+`rit.`, kind 0x20, stays on the silent staff as Finale's extraction leaves it). **Unverified:**
+only two extracted folders; the `DY` high byte (0x08/0x14 on moved marks) is confounded with the
+staff and is not used.
