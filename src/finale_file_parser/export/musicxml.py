@@ -223,6 +223,10 @@ def _note_type(event: Event) -> str:
     return name
 
 
+_INVISIBLE_TEXT = "\u200b"
+"""A zero-width space: text for a lyric that exists only to end the line before it."""
+
+
 def _with_extension_roles(part: Part) -> Part:
     """`part` with each lyric extension given its extent: start, continue, stop.
 
@@ -273,8 +277,13 @@ def _with_extension_roles(part: Part) -> Part:
                 if held and ended_at is not None:
                     # MuseScore draws the line until the verse's next lyric, whatever `stop`
                     # says (checked by rendering): a hidden one on the next note ends it there.
-                    # The text must be real: a blank hidden lyric is dropped on import.
-                    add(stream[ended_at][2], Lyric(number=lyric.number, text="x", hidden=True))
+                    # The text must be real: a blank hidden lyric is dropped on import. A zero-
+                    # width space is kept and shows nothing even where MuseScore draws invisible
+                    # items in grey (an `x` did, under every verse of a refrain).
+                    add(
+                        stream[ended_at][2],
+                        Lyric(number=lyric.number, text=_INVISIBLE_TEXT, hidden=True),
+                    )
     _offset_verse_numbers(streams, replaced)
     numbered = _number_slurs(part)
     if not replaced and not numbered:
