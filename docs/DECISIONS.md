@@ -1064,3 +1064,23 @@ MuseScore places an unplaced slur by stems already. Not exported.
 50%; the two shapes in the set (`G_Gnade.mus`, `1 85 0 0 0` on entries 368 and 375) are the same
 record with 85. MusicXML sizes are `cue`/`grace-cue`/`large`, not percentages, and no reference
 carries one. Not exported.
+
+## 2026-12-15 — LEFT REFUSED: seven blank scores ("has no frame holds")
+
+Seven corpus files raise `CorruptScoreError: has no frame holds`. Finale NotePad 2012 opens them,
+so they were examined to see whether music hides in a container or record we skip.
+
+**NotePad's export.** Every note in every export is `<rest measure="yes"/>`: 21, 168, 42, 550, 41,
+264 and 35 measures, one rest each, no pitched or unpitched note anywhere. Part counts 1, 7, 2, 10,
+1, 11, 1. NotePad shows empty measures as whole-measure rests, so this is a blank score, not music
+the converter loses.
+
+**The files.** `read_mus_rows` and `read_mus_entry_records` give, for all seven, **0 entry records**
+and no `GF` (frame hold) record. They still carry staff, measure and page-layout rows (`DF`, `DN`,
+`GT`, `CL`, ...), which is what NotePad draws the empty staves from. With no entries there is no
+note in any layer for a different hold record to point at; the entry pool is the one place notes
+live in the 2001-2006 layout (`docs/formats/mus-3x-container.md`).
+
+**Decision.** Left refused, as for the three earlier blank scores. The empty-pool check in
+`_rows_document` already covers them. Emitting a MusicXML of whole-measure rests would be valid but
+carries no music, and the owner has not asked for blank scores to convert.
