@@ -933,3 +933,22 @@ dynamics count toward the reference in `000 Schitj dlja ...` (0 -> 4, reference 
 **Unverified:** where the rest of the reference's dynamics come from; the meaning of the flag word.
 
 **Consequence.** Of the 140-file set, 25 files change (35 hold an `ED`; the rest place none or resolve to no text), all by gaining `<direction>`s; the failures are the same 7 as before.
+
+## 2026-12-15 — DECIDED: measure text (`mt`) is exported as words on its staff
+
+**Context.** ETF `mt` (details, cmper1 = instrument, cmper2 = measure) attaches a text block to a
+measure; the spec's example `^mt(1,1) 1 224 -236 0 0` reads block 1 at offset (224, -236).
+
+**Decision.** Five words, the first a `TX` cmper, resolved through `enigma.text.text_block` as a
+staff name is, then `plain_text`. The result is an `Expression` (category `measureText`) in the
+staff's measure, so it prints as `<words>` above the staff. Offsets and fonts are not used; a
+block of only inserts is skipped.
+
+**Evidence.** In `Prekrassni_gimn/partitur.MUS` staff 8 carries `Vers 1`, `Refrain 1`, `Vers 2+3`,
+`Refrain 2+3`, `Vers 3` at measures 9, 18, 26, 34, 50; `Ich danke Dir ... Gitarre.MUS` carries
+`Vorspiel`/`Vers`/`Coda` at measures 1, 6, 17 on every staff -- the places those labels belong. MuseScore
+renders `Vers 1` above measure 9 of staff 8. **Unverified:** no Finale-made reference has an `mt`
+on a staff with music (the Kasnili ETF's `mt(10,9)` is `a2` on a staff the file holds no music for),
+and the offset's use.
+
+**Consequence.** Of the 140-file set, 8 files change (words added only); failures unchanged.

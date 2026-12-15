@@ -110,6 +110,11 @@ from finale_file_parser.version import mus as mus_header
 __all__ = ["UNTRANSLATED", "read_mus_document"]
 
 UNTRANSLATED = (
+    "Measure text in a .mus: `mt` (a text block on one measure of one staff) IS read and exported "
+    "as `<words>` on that staff -- see enigma.measure_text. Not read: its offset, its font and "
+    "size, the 2011-era record, and a block of inserts only (`^title()`). Evidence is the spec's "
+    "own example and the labels themselves (Vers 1, Refrain 2+3, Coda at consistent measures); "
+    "no Finale-made reference carries an `mt` on a staff that holds music.",
     "Staff expressions in a .mus: `ED` (an expression on one entry: id, x, y, flags) IS read "
     "and exported at its note as `<words>` or `<dynamics>`, through the same definition and text "
     "as a score expression -- see enigma.expressions.staff_expressions_by_entry. Not read: the "
@@ -1400,6 +1405,7 @@ def _rows_details(
     out.extend(_rows_articulations(rows))
     out.extend(_rows_chords(rows))
     out.extend(_rows_staff_expressions(rows))
+    out.extend(_rows_measure_texts(rows))
     out.extend(_rows_groups(rows))
     return out
 
@@ -1817,6 +1823,34 @@ def _rows_articulations(rows: MusRows) -> list[Record]:
                     fields={"articDef": str(definition)},
                 )
             )
+    return out
+
+
+_ROWS_MEASURE_TEXT = 10
+"""One `mt` incidence attaches a text block: `[TX cmper, x, y, 0, 0]`, five words."""
+
+
+def _rows_measure_texts(rows: MusRows) -> list[Record]:
+    """`mt` details as `measureText` records, one per text block on a measure of a staff.
+
+    ETF: `^mt(1,1) 1 224 -236 0 0` -- instrument 1, measure 1, text block `TX` 1 at (224, -236).
+    The cmpers are kept raw (staff, measure), as for the other details.
+    """
+    out: list[Record] = []
+    for (tag, staff, measure), record in rows.details.items():
+        if tag != "mt":
+            continue
+        for index in range(len(record.payload) // _ROWS_MEASURE_TEXT):
+            block = _u16(record.payload, index * _ROWS_MEASURE_TEXT, rows.byte_order)
+            if block:
+                out.append(
+                    Record(
+                        tag="measureText",
+                        attrs={"cmper1": str(staff), "cmper2": str(measure), "inci": str(index)},
+                        text="",
+                        fields={"textBlock": str(block)},
+                    )
+                )
     return out
 
 

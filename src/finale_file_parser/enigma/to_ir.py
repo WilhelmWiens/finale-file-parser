@@ -38,6 +38,7 @@ from finale_file_parser.enigma.key import Mode, decode_key
 from finale_file_parser.enigma.location import effective_keys, locate_entries
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
 from finale_file_parser.enigma.lyrics import lyrics_by_entry
+from finale_file_parser.enigma.measure_text import measure_texts_by_staff
 from finale_file_parser.enigma.music import read_entry
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
@@ -185,6 +186,8 @@ def build_score(document: EnigmaDocument) -> Score:
     numbers = _measure_numbers(keys, cells)
     clef_at = _carried_clefs(document, staves, numbers, clef_at)
     expressions = _place_score_wide(expressions, staves)
+    for key, texts in measure_texts_by_staff(document).items():
+        expressions[key] = texts + expressions.get(key, ())
     parts = [
         Part(
             id=f"P{staff}",
