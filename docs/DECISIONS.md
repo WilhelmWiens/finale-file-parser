@@ -843,3 +843,26 @@ abbreviations aside) or holding two or more letters outside German and French. M
 Heuristic fixes from that check: fonts with `FLF` at the end of a word of their name are keyboard-mapped (`GlasnostFLF-Demibold` too)
 (`SvobodaFLF`, `VremyaFLF`, `MurmanskFLF`), and text of five or more letters, none of them
 ASCII, is tested as cp1251 even when its letters look French (`Î ìîëèòâà` = `О молитва`).
+
+## 2026-12-15 — DECIDED: frameless 3.x holds take frames in creation order (`_CREATION_ORDER`)
+
+**Context.** Some 3.x files hold frames no hold names: word 0 of the `GF` is 0 although word 3
+(byte 6) carries a number. `G_GNA001.MUS` (holds on 1 staff of 4), "Blagadarju tebja,
+sasdatel" (bass staff, second layers) and `083_bas.mus` (refused: no frame reaches any entry).
+The measure-number rule (`_FRAME_IS_MEASURE`) does not apply to them.
+
+**Evidence.** Word 3 rises with the order the holds were made. Sorted by it, the holds between two
+anchors (holds that do name a frame) take the frames just below the next anchor, one each, and an
+anchor's layer-2 frame is the one after it: 1-91 and 1-68 are used up exactly, no gap, no overlap
+(`o_mol_vc.MUS`, `du_gr_bs.MUS`, `G_GNA001.MUS`). A file where no hold names a frame at all (only
+when it would be refused) takes frame k for the k-th hold. Every frame is also checked: it exists,
+no hold has it, and its entries sum to the measure's length.
+
+**Decision.** `_holds_by_creation_order`, 3.x only, run after the measure-number rule.
+
+**Consequence.** Notes exported / in pool: `G_GNA001.MUS` 140/214 (was 60), "Blagadarju tebja,
+sasdatel" 96/189 (was 62), `083_bas.mus` 154/160 (was refused). Of the 140-file set, 11 files
+change, every one gaining notes only (+1 to +129). **Unverified:** no reference pair covers
+them; the check is the exact use of the frame range and the length fit. Still open: "Blagadarju
+tebja, sasdatel" staff 4 (2 holds with word 3 0) and frames 9-16, 36-53 unreached; `G_GNA001.MUS`
+frames 1-7 and 47 unreached (possibly stale).
