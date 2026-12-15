@@ -206,39 +206,34 @@ def transposition_residue(interval: int) -> int:
     return direction
 
 
-def written_octave_correction(interval: int) -> int:
+def written_octave_correction(interval: int, concert_key: KeySignature) -> int:
     """Diatonic steps to add to `harm_lev` before spelling the written pitch.
 
-    `etfspec.pdf` fixes the anchor absolutely: "the harmonic value 0 will always
-    be the tonic of the current key **in the octave from middle C to the C
-    above**". No transposition enters that rule, so `harm_lev` alone places the
-    written octave -- and a container that stores it shifted needs the shift
-    undone.
+    `harm_lev` 0 is the tonic of the **concert** key in the octave from middle C
+    to the B above it (`etfspec.pdf`). A transposing staff writes that tonic
+    `interval` steps higher, so the written tonic sits in octave
+    `(tonic letter + interval) // 7` from middle C -- and `spell_pitch` anchors
+    the *written* key's tonic in the middle-C octave, which is right only when
+    that quotient is 0. This returns the difference, a whole number of octaves.
 
-    Finale folds a downward transposition's octaves out of the interval into a
-    residue in -4..+2 **and into `harm_lev`**. This returns them, as diatonic
-    steps: `interval + residue`, always a whole number of octaves.
+    Measured against NotePad 2012's own export of every transposing staff in the
+    reference set (see `docs/DECISIONS.md`, 2026-12-15): a B-flat trumpet in
+    concert B-flat major (tonic B, 6 + 1 = 7) needs +7 while the same trumpet in
+    concert G minor (tonic G) needs none; an alto sax (interval 5) in concert
+    D-flat major (tonic D, 1 + 5 = 6) needs none, in E-flat major (2 + 5) +7.
+    The old rule -- the folded octaves of the interval alone -- ignored the key
+    and put whole parts an octave off wherever the tonic carries over.
 
-    **Only for a downward transposition** (`interval > 0`, the written pitch
-    sitting above concert). An upward one -- a xylophone sounding an octave
-    above what it reads -- shows no such fold, and correcting it moves the part
-    an octave. That asymmetry rests on a single instrument, 600 notes across
-    three staves, with no paired `.mus` to check against; see
-    `docs/formats/transposition-octave.md`.
-
-    Adjudicated against the written ranges players read, which owe nothing to
-    Finale, with each instrument measured against **its own** range:
-
-        Eb baritone sax (12)   100.0%     double bass    (7)   69.8% -> 99.7%
-        Bb tenor sax    ( 8)    89.0%     classical guitar(7)  82.1% -> 99.7%
-        Eb alto sax     ( 5)    98.8%     xylophone     (-7)  100.0% (untouched)
-        Bb trumpet, F horn: no octave folded, untouched
-
-    Over 45,155 corpus notes on transposing staves, the share inside the
-    instrument's published written range is **94.4%**.
+    **Upward transposition** (`interval < 0`): only the whole octaves of the
+    interval are applied, never a key-dependent wrap. A piccolo-like staff
+    sounding an octave higher (interval -7) reads an octave below `harm_lev`
+    (two staves, both confirmed); a wrap for a smaller upward interval rests on
+    one note-for-note sample and is left out.
     """
-    residue = transposition_residue(interval)
-    return interval + residue if interval > 0 else 0
+    if interval < 0:
+        return -_OCTAVE * (-interval // _OCTAVE)
+    tonic = _LETTERS.index(concert_key.tonic[0])
+    return _OCTAVE * ((tonic + interval) // _OCTAVE)
 
 
 def spell_note(
@@ -247,7 +242,8 @@ def spell_note(
     """Spell a note into both its written and concert (sounding) pitch."""
     written_key = transpose_key(concert_key, transposition.interval, transposition.adjust)
     corrected = replace(
-        note, harm_lev=note.harm_lev + written_octave_correction(transposition.interval)
+        note,
+        harm_lev=note.harm_lev + written_octave_correction(transposition.interval, concert_key),
     )
     written = spell_pitch(corrected, written_key)
     concert = transpose_pitch(written, transposition.interval, transposition.adjust)

@@ -1,5 +1,10 @@
 # The transposition octave: where it is, and why Finale does not need it
 
+> **Superseded in part (2026-12-15).** Section 3's rule -- the interval's folded octaves -- was key
+> blind and wrong for any transposing staff whose concert tonic carries the written tonic across a C;
+> the xylophone exemption was wrong too. The rule is now `7 * ((tonic + interval) // 7)` and is
+> adjudicated against NotePad's own export, see `docs/DECISIONS.md` (2026-12-15).
+
 This project recorded, for several sessions, that a `.mus` "cannot supply the transposition octave"
 and that 2,491 written pitches therefore came out an octave wrong. The first half is true and is now
 proven exhaustively. **The second half was the wrong conclusion.**

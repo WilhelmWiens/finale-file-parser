@@ -280,26 +280,33 @@ def test_the_residue_is_the_sounding_direction_folded_into_its_band(
 
 
 @pytest.mark.parametrize(
-    ("interval", "correction", "instrument"),
+    ("interval", "tonic", "correction", "instrument"),
     [
-        (5, 7, "E-flat alto sax"),
-        (7, 7, "double bass: a whole octave is folded like any other"),
-        (8, 7, "B-flat tenor sax"),
-        (12, 14, "E-flat baritone sax"),
-        (1, 0, "B-flat trumpet: no octave folded"),
-        (4, 0, "F horn: no octave folded"),
-        (-7, 0, "xylophone: an upward transposition folds nothing"),
+        (5, "C", 0, "E-flat alto sax, concert C: written A in the middle-C octave"),
+        (5, "Db", 0, "E-flat alto sax, concert D-flat: the written tonic stays in the octave"),
+        (5, "Eb", 7, "E-flat alto sax, concert E-flat: the written tonic carries over"),
+        (7, "C", 7, "double bass: a whole octave is folded like any other"),
+        (8, "C", 7, "B-flat tenor sax"),
+        (8, "Bb", 14, "B-flat tenor sax, concert tonic B-flat: carries over twice"),
+        (12, "C", 7, "E-flat baritone sax, concert C"),
+        (12, "Eb", 14, "E-flat baritone sax, concert E-flat"),
+        (1, "C", 0, "B-flat trumpet, concert C"),
+        (1, "G", 0, "B-flat trumpet, concert G minor: no carry"),
+        (1, "B", 7, "B-flat trumpet, concert B-flat major: tonic B carries to C"),
+        (4, "F", 7, "F horn, concert F: written C above"),
+        (4, "D", 0, "F horn, concert D"),
+        (-7, "C", -7, "piccolo-like staff sounding an octave up reads an octave below harm_lev"),
+        (-2, "D", 0, "E-flat clarinet: a small upward interval has no key-dependent wrap"),
     ],
 )
-def test_the_written_octave_correction_undoes_a_downward_fold(
-    interval: int, correction: int, instrument: str
+def test_the_written_octave_correction_follows_the_concert_tonic(
+    interval: int, tonic: str, correction: int, instrument: str
 ) -> None:
-    """`etfspec.pdf` anchors `harm_lev` absolutely -- 0 is the key's tonic in
-    the octave above middle C -- so a shifted value always needs undoing. Only
-    a downward transposition shifts one: measured against the ranges players
-    read, double bass goes 69.8% -> 99.7% and guitar 82.1% -> 99.7%, while the
-    xylophone stays at 100% only if an upward transposition is left alone."""
-    assert written_octave_correction(interval) == correction, instrument
+    """`harm_lev` 0 is the *concert* tonic in the middle-C octave, so the written
+    tonic lands in octave `(letter + interval) // 7`. Checked against NotePad's own
+    export of every transposing staff in the reference set."""
+    key = KeySignature(fifths=0, mode=Mode.MAJOR, tonic=tonic)
+    assert written_octave_correction(interval, key) == correction, instrument
 
 
 def test_the_correction_reaches_the_written_pitch() -> None:
@@ -315,15 +322,17 @@ def test_the_correction_reaches_the_written_pitch() -> None:
     assert written.octave == bare.octave + 1
 
 
-def test_an_upward_transposition_is_spelled_untouched() -> None:
-    """A xylophone (interval -7) sounds an octave above what it reads and shows
-    no fold; correcting it would move the part an octave. This is the one
-    asymmetry in the rule, and it rests on a single instrument."""
+def test_an_upward_octave_transposition_reads_an_octave_below() -> None:
+    """A staff sounding an octave above what it reads (interval -7) shows its
+    written pitch an octave below `harm_lev`, as NotePad does for both such staves
+    in the reference set."""
     note = Note(harm_lev=0, harm_alt=0, tie_start=False, tie_end=False)
     concert = KeySignature(fifths=0, mode=Mode.MAJOR, tonic="C")
-    xylophone = StaffTransposition(interval=-7, adjust=0)
-    bare = spell_pitch(note, transpose_key(concert, xylophone.interval, xylophone.adjust))
-    assert spell_note(note, concert, xylophone).written == bare
+    piccolo = StaffTransposition(interval=-7, adjust=0)
+    bare = spell_pitch(note, transpose_key(concert, piccolo.interval, piccolo.adjust))
+    written = spell_note(note, concert, piccolo).written
+    assert written.letter == bare.letter
+    assert written.octave == bare.octave - 1
 
 
 def test_a_whole_octave_transposition_is_corrected_like_any_other() -> None:

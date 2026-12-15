@@ -10,6 +10,42 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-15 — DECIDED: the written octave follows the concert tonic, not the interval alone
+
+`written_octave_correction(interval, concert_key)` now returns `7 * ((tonic + interval) // 7)` for a
+downward transposition (`tonic` = concert tonic letter, C=0..B=6), and the whole octaves of the
+interval (`-7 * (-interval // 7)`) for an upward one. It replaces `interval + residue`.
+
+Reason: whole parts came out an octave off NotePad 2012's own MusicXML export (+12: Kornett Bb,
+-12: Althorn, Kak wecnoju solnze). `harm_lev` 0 is the *concert* tonic in the middle-C octave
+(`etfspec.pdf`), so the written tonic lands in octave `(tonic + interval) // 7`; `spell_pitch`
+puts the written tonic in the middle-C octave, right only when that quotient is 0. The old rule
+ignored the key. Class: transposing staves whose concert tonic carries the written tonic across
+a C (B-flat instruments in concert B-flat major, tonic B: 6 + 1 = 7), plus the alto
+horn/sax in concert D-flat (1 + 5 = 6: no octave, the old rule added one) and two upward -7 staves.
+
+Evidence (140 NotePad exports, parts compared note for note, needed correction tabulated against
+interval and written key; `parts.py`-style script, not in the repo): B-flat trumpet (interval 1) needs
++7 in concert B-flat major and 0 in concert G minor (same written key C, same instrument; the
+mode, not the key signature, separates them) and 0 in every concert key whose tonic is not B; tenor
+sax (8) 7, or 14 when the tonic is B; alto (5) 7 from concert E-flat, 0 in D-flat; F horn (4) 7 for
+tonic F or above; interval -7 needs -7 (Kak wecnoju solnze, SWISD013, both confirmed).
+
+Result on the 133 comparable files: mean pitch 0.886 -> 0.960, pclass 0.935 -> 0.962, exact
+0.854 -> 0.931; no file's pitch fell; 21 files rose, among them the three named (0.10, 0.00, 0.07
+-> 1.00). Every other per-feature mean is unchanged.
+
+Open, flagged not decided:
+- Upward intervals smaller than an octave (Eb clarinet, -2) get no key-dependent wrap: two NotePad
+  samples, one of which contradicts a wrap. Revisit with more evidence.
+- The 2026-era claim that the xylophone (-7) needs no correction rested on `.musx` ranges; NotePad
+  shows `.mus` staves with -7 reading an octave below `harm_lev`. Whether a `.musx` shares this is
+  untested here (no NotePad reference for `.musx`).
+- Residual octave errors seen in NotePad but outside this rule: a tenor-clef staff (clef character
+  86, G with 8vb; E644~1.MUS, pitch 0.52) -- NotePad writes E3 with a `<transpose>` octave +1, we
+  write E4 and drop the clef; `0321~1.MUS` p5/p8 and `CC02~1.MUS` p5 on bass-clef staves. These are
+  clef-octave cases, not transposition.
+
 ## 2026-08-20 — DECIDED: PDF export goes through svglib, behind an optional extra
 
 `finale-parser convert --format pdf` writes an engraved score as PDF. The route is
