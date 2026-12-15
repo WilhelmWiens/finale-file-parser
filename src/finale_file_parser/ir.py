@@ -448,6 +448,10 @@ class PageGeometry:
     percent: int = 100
     """Page reduction: the staff is drawn at this percent of its nominal size."""
 
+    later_margins: tuple[int, int, int, int] | None = None
+    """Top, left, bottom, right margins of the second page, where the file has one. NotePad
+    exports these, not the first page's, as the score's page margins."""
+
 
 @dataclass(frozen=True)
 class SystemGeometry:
@@ -474,6 +478,10 @@ class SystemGeometry:
 
     percent: int = 100
     """This system's own reduction, applied on top of the page's."""
+
+    staff_height: int = 96
+    """EVPU from the top line of a staff to its bottom line before any reduction (96 is the
+    nominal staff; a file can set a smaller one, which shrinks everything drawn on it)."""
 
 
 @dataclass(frozen=True)
@@ -513,6 +521,10 @@ class Layout:
 
     staff_gap: int | None = None
     """EVPU between one staff's bottom line and the next staff's top line in the score."""
+
+    staff_stack: int | None = None
+    """EVPU from the first staff's top line to the last staff's bottom line, in the score's
+    instrument list (the height of one system's staves before its own spacing)."""
 
     page_text: tuple[PageText, ...] = ()
 

@@ -89,8 +89,9 @@ def to_musicxml(score: Score, *, layout: bool = True) -> bytes:
 
     _append_part_list(root, score)
 
+    unit = _STAFF_UNIT if layout else None
     for part in score.parts:
-        _append_part(root, part, layout=layout)
+        _append_part(root, part, unit=unit)
 
     ET.indent(root, space="  ")
     # Text from a `.mus` can carry control bytes no XML 1.0 document may hold; one would make the
@@ -103,9 +104,6 @@ _STAFF_HEIGHT = 96
 """EVPU from a staff's top line to its bottom line, at the staff's own scale."""
 
 _TENTHS_PER_STAFF = 40
-_STAFF_UNIT = _TENTHS_PER_STAFF / _STAFF_HEIGHT
-"""Tenths per EVPU measured in the staff's own units (a measure's width, the gap between staves)."""
-
 _EVPU_PER_INCH = 288
 _MM_PER_INCH = 25.4
 
@@ -115,12 +113,22 @@ def _number(value: float) -> str:
     return text or "0"
 
 
+def _staff_height(layout: Layout | None) -> int:
+    """EVPU from top line to bottom line of the first system's staff before any reduction."""
+    return layout.systems[0].staff_height if layout and layout.systems else _STAFF_HEIGHT
+
+
+_STAFF_UNIT = _TENTHS_PER_STAFF / _STAFF_HEIGHT
+"""Tenths per EVPU of a measure's width or a gap between staves. NotePad uses the nominal 96 here
+whatever the staff's own height: 82 EVPU staves give widths 0.854 times what 40 / 82 would."""
+
+
 def _staff_scale(layout: Layout) -> float:
-    """How much of its nominal size the staff is drawn at: page reduction times the first
-    system's own reduction (1.0 when the file records neither)."""
+    """How large the staff is drawn compared with the nominal 96 EVPU: its own height, the page
+    reduction and the first system's own reduction (1.0 when the file records none of them)."""
     page = layout.page.percent if layout.page else 100
     system = layout.systems[0].percent if layout.systems else 100
-    return page * system / 10_000 or 1.0
+    return _staff_height(layout) / _STAFF_HEIGHT * page * system / 10_000 or 1.0
 
 
 def _append_defaults(root: ET.Element, layout: Layout) -> None:
@@ -131,6 +139,7 @@ def _append_defaults(root: ET.Element, layout: Layout) -> None:
     the space above a system) are stored already scaled by the page reduction alone.
     """
     scale = _staff_scale(layout)
+    unit = _STAFF_UNIT
     per_paper = _TENTHS_PER_STAFF / (_STAFF_HEIGHT * scale)
     defaults = ET.SubElement(root, "defaults")
     scaling = ET.SubElement(defaults, "scaling")
@@ -142,29 +151,33 @@ def _append_defaults(root: ET.Element, layout: Layout) -> None:
         page_layout = ET.SubElement(defaults, "page-layout")
         ET.SubElement(page_layout, "page-height").text = _number(page.height * per_paper)
         ET.SubElement(page_layout, "page-width").text = _number(page.width * per_paper)
-        if page.top or page.left or page.bottom or page.right:
-            margins = ET.SubElement(page_layout, "page-margins", type="both")
-            for side in ("left", "right", "top", "bottom"):
-                value = getattr(page, side) * per_paper
-                ET.SubElement(margins, f"{side}-margin").text = _number(value)
+        top, left, bottom, right = page.later_margins or (
+            page.top,
+            page.left,
+            page.bottom,
+            page.right,
+        )
+        margins = ET.SubElement(page_layout, "page-margins", type="both")
+        for side, edge in (("left", left), ("right", right), ("top", top), ("bottom", bottom)):
+            ET.SubElement(margins, f"{side}-margin").text = _number(edge * per_paper)
     if layout.systems:
         reduction = (page.percent if page else 100) / 100
         system_layout = ET.SubElement(defaults, "system-layout")
         first = layout.systems[0]
         margins = ET.SubElement(system_layout, "system-margins")
-        ET.SubElement(margins, "left-margin").text = _number(first.left * _STAFF_UNIT)
-        ET.SubElement(margins, "right-margin").text = _number(first.right * _STAFF_UNIT)
+        ET.SubElement(margins, "left-margin").text = _number(first.left * unit)
+        ET.SubElement(margins, "right-margin").text = _number(first.right * unit)
         if len(layout.systems) > 1:
             later = layout.systems[1]
             distance = (later.top + later.above) * reduction * per_paper
             if distance:
                 ET.SubElement(system_layout, "system-distance").text = _number(distance)
-        top = (first.top + first.above) * reduction * per_paper
-        if top:
-            ET.SubElement(system_layout, "top-system-distance").text = _number(top)
+        first_distance = (first.top + first.above) * reduction * per_paper
+        if first_distance:
+            ET.SubElement(system_layout, "top-system-distance").text = _number(first_distance)
     if layout.staff_gap:
         staff_layout = ET.SubElement(defaults, "staff-layout")
-        ET.SubElement(staff_layout, "staff-distance").text = _number(layout.staff_gap * _STAFF_UNIT)
+        ET.SubElement(staff_layout, "staff-distance").text = _number(layout.staff_gap * unit)
 
 
 _JUSTIFY = {"left": "left", "center": "center", "right": "right"}
@@ -537,21 +550,40 @@ def _is_pickup(part: Part) -> bool:
     return 0 < actual < nominal
 
 
-def _append_part(root: ET.Element, part: Part, *, layout: bool = False) -> None:
+_LINE_START_BASE = 41.0
+_LINE_START_PER_ACCIDENTAL = 17.0
+_LINE_START_TIME = 30.0
+
+
+def _line_start_width(key: int, first_of_piece: bool) -> float:
+    """Tenths NotePad adds to the width of a measure that opens a system: the clef, the key
+    signature (per accidental) and, on the piece's first measure, the time signature. Medians
+    over the 140 NotePad exports: 41 + 17 per accidental, and 30 more for the time signature."""
+    return (
+        _LINE_START_BASE
+        + _LINE_START_PER_ACCIDENTAL * abs(key)
+        + (_LINE_START_TIME if first_of_piece else 0.0)
+    )
+
+
+def _append_part(root: ET.Element, part: Part, *, unit: float | None = None) -> None:
     element = ET.SubElement(root, "part", id=part.id)
     part = _with_extension_roles(part)
     divisions = _divisions_for(part)
     pickup = _is_pickup(part)
     first = True
+    key = 0
     for measure in part.measures:
+        key = key if measure.key_fifths is None else measure.key_fifths
         _append_measure(
             element,
             measure,
             divisions,
+            lead=_line_start_width(key, first) if measure.new_system or first else 0.0,
             emit_divisions=first,
             transpose=part.transpose if first else None,
             pickup=first and pickup,
-            layout=layout,
+            unit=unit,
         )
         first = False
 
@@ -740,7 +772,8 @@ def _append_measure(
     emit_divisions: bool,
     transpose: tuple[int, int, int] | None = None,
     pickup: bool = False,
-    layout: bool = False,
+    unit: float | None = None,
+    lead: float = 0.0,
 ) -> None:
     if pickup:
         # An upbeat is measure 0 and "implicit": MuseScore then neither numbers it nor flags it
@@ -748,9 +781,9 @@ def _append_measure(
         element = ET.SubElement(parent, "measure", number="0", implicit="yes")
     else:
         element = ET.SubElement(parent, "measure", number=str(measure.number))
-    if layout:
+    if unit is not None:
         if measure.width:
-            element.set("width", _number(measure.width * _STAFF_UNIT))
+            element.set("width", _number(measure.width * unit + lead))
         if measure.new_system or measure.new_page:
             ET.SubElement(
                 element, "print", {"new-page" if measure.new_page else "new-system": "yes"}

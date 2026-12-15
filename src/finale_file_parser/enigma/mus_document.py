@@ -1221,11 +1221,21 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
         elif tag in ("PS", "SS"):
             layout = _page_or_system_spec(tag, record.payload, rows.byte_order)
             if layout is not None:
-                out.append(Record(tag=layout[0], attrs=attrs, text="", fields=layout[1]))
+                spec = layout[1]
+                # A 3.x file keeps the reduction apart, in `PP` (page) and `SP` (system): a
+                # first word and a repeat of it, each a percent.
+                reduction = rows.others.get(("PP" if tag == "PS" else "SP", cmper))
+                if "percent" not in spec and reduction is not None and len(reduction.payload) >= 2:
+                    spec = spec | {"percent": str(_u16(reduction.payload, 0, rows.byte_order))}
+                out.append(Record(tag=layout[0], attrs=attrs, text="", fields=spec))
         elif tag == "Iu" and cmper == 0:
             gap = _staff_gap(record.payload, rows.byte_order)
-            if gap is not None:
-                out.append(Record(tag="staffGap", attrs=attrs, text="", fields={"gap": str(gap)}))
+            stack = _staff_stack(record.payload, rows.byte_order)
+            if gap is not None or stack is not None:
+                gap_fields = {"gap": str(gap)} if gap is not None else {}
+                if stack is not None:
+                    gap_fields["stack"] = str(stack)
+                out.append(Record(tag="staffGap", attrs=attrs, text="", fields=gap_fields))
         elif tag == "IS":
             staff_fields = _row_staff_transposition(record.payload, rows.byte_order)
             staff_fields.update(_staff_names(record.payload, rows.byte_order))
@@ -2909,11 +2919,26 @@ def _page_or_system_spec(tag: str, payload: bytes, order: ByteOrder) -> tuple[st
         system["horzPercent"] = str((_u16(payload, 14, order) << 16) | _u16(payload, 16, order))
         system["percent"] = str(_u16(payload, 18, order))
         system["above"] = str(_i16(payload, 20, order))
+    if len(payload) >= 4 * _PS_WORDS:
+        # The staff height in sixteenths of an EVPU (0 = the nominal 96), as NotePad's export
+        # shows: 1312 -> 82, 1536 -> 96, 1290 -> 81 EVPU, in the tenths-per-staff of <scaling>.
+        sixteenths = _u16(payload, 22, order)
+        if sixteenths:
+            system["staffHeight"] = str(round(sixteenths / 16))
     return "staffSystemSpec", system
 
 
 _IU_SLOT = 24
 """An `Iu` slot is two incidences: `[staff, 0, 0, 0, distance, -1]`, then a fixed tail."""
+
+
+def _staff_stack(payload: bytes, order: ByteOrder) -> int | None:
+    """EVPU from the top line of the first staff of a system to the bottom line of the last,
+    taken from the instrument list's slots (the last staff's top plus a staff's height)."""
+    tops = [-_i16(payload, at + 8, order) for at in range(0, len(payload) - _IU_SLOT + 1, _IU_SLOT)]
+    if not tops:
+        return None
+    return max(tops) + _STAFF_HEIGHT
 
 
 def _staff_gap(payload: bytes, order: ByteOrder) -> int | None:

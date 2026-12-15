@@ -21,7 +21,12 @@ from finale_file_parser.enigma.document import (
     TextsPool,
 )
 from finale_file_parser.enigma.layout import measure_widths, read_layout, system_ranges
-from finale_file_parser.enigma.mus_document import _page_or_system_spec, _staff_gap
+from finale_file_parser.enigma.mus_document import (
+    _page_or_system_spec,
+    _rows_others,
+    _staff_gap,
+)
+from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows
 
 
 def _words(*values: int, order: str = "<") -> bytes:
@@ -105,7 +110,17 @@ def test_a_system_spec_reads_margins_first_measure_stretch_and_percent() -> None
         "horzPercent": "10360",
         "percent": "100",
         "above": "-340",
+        "staffHeight": "96",
     }
+
+
+def test_the_last_word_of_a_system_spec_is_the_staff_height_in_sixteenths() -> None:
+    # NotePad's exports show 1312 -> 82, 1290 -> 81 EVPU staves; 0 means the nominal 96
+    for word, height in ((1312, "82"), (1290, "81")):
+        payload = _words(0, 0, 0, 0, 1, 0) + _words(5, 0, 10000, 100, 0, word)
+        assert _spec("SS", payload, "little")[1]["staffHeight"] == height
+    payload = _words(0, 0, 0, 0, 1, 0) + _words(5, 0, 10000, 100, 0, 0)
+    assert "staffHeight" not in _spec("SS", payload, "little")[1]
 
 
 def test_a_stretch_split_over_two_words_is_recombined() -> None:
@@ -290,3 +305,77 @@ def test_a_system_whose_widths_overflow_the_text_area_gets_none() -> None:
 
 def test_no_layout_means_no_widths() -> None:
     assert measure_widths(_document(_rec("measSpec", 1, width=600)), None) == {}
+
+
+def _page_record(**extra: object) -> Record:
+    return _rec("pageSpec", 1, height=3367, width=2381, firstSystem=1, percent=100, **extra)
+
+
+def test_a_system_without_a_stored_end_stops_where_its_measures_fill_the_line() -> None:
+    # text area 2381 - 144 - 144 = 2093; 500 per measure at 90 % stretch is 450: four measures
+    # fill 86 %, five 108 %, and 92 % is the fill the layout aims at
+    document = _document(
+        _page_record(),
+        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=0, horzPercent=9000, percent=100),
+        _rec("staffSystemSpec", 2, firstMeasure=0, nextMeasure=0, horzPercent=10000, percent=100),
+        *[_rec("measSpec", n, width=500) for n in range(1, 9)],
+    )
+    layout = read_layout(document)
+    assert layout is not None
+    assert layout.system_starts == (1, 5)
+    ranges = system_ranges(layout.systems, {n: 500 for n in range(1, 9)}, layout.page)
+    assert ranges == [(1, 5), (5, None)]  # the last system is not justified: no end to infer
+
+
+def test_pages_with_no_stored_first_system_take_as_many_systems_as_fit() -> None:
+    # the instrument list holds one staff of 96; a system takes 96 + top 100 + above 0 = 196 and
+    # the page offers 3367 - 144 - 144 = 3079, so 15 fit (15 * 196 = 2940, 16 * 196 > 3079 * 1.01)
+    systems = [
+        _rec("staffSystemSpec", n, firstMeasure=n, nextMeasure=n + 1, percent=100, top=-100)
+        for n in range(1, 41)
+    ]
+    document = _document(
+        _page_record(top=-144, left=144, bottom=144, right=-144),
+        _rec("pageSpec", 2, height=3367, width=2381, firstSystem=0),
+        _rec("staffGap", 0, stack=96),
+        *systems,
+    )
+    layout = read_layout(document)
+    assert layout is not None
+    assert layout.page_starts == (16,)
+
+
+def test_page_margins_come_from_the_second_page_when_there_is_one() -> None:
+    document = _document(
+        _page_record(top=-144, left=100, bottom=144, right=-144),
+        _rec("pageSpec", 2, height=3367, width=2381, top=-144, left=227, bottom=144, right=-144),
+    )
+    layout = read_layout(document)
+    assert layout is not None and layout.page is not None
+    assert layout.page.left == 100
+    assert layout.page.later_margins == (144, 227, 144, 144)
+
+
+def test_a_page_spec_without_margins_gets_half_an_inch_each() -> None:
+    document = _document(_page_record())
+    layout = read_layout(document)
+    assert layout is not None and layout.page is not None
+    assert (layout.page.top, layout.page.left, layout.page.bottom, layout.page.right) == (144,) * 4
+
+
+def test_a_3x_page_and_system_reduction_come_from_pp_and_sp() -> None:
+    # the 3.x PS and SS hold no percent; a PP (page) and an SP (system) hold it in two words
+    ps = struct.pack("<II", 3368, 2381) + _words(1, 0)
+    ss = _words(-60, 100, 0, -200, 1, 0)
+    percent = _words(62, 62, 0, 0, 0, 0x6000)
+    rows = MusRows(
+        others={
+            ("PS", 1): MusRowRecord("PS", 1, payload=ps, incidences=1),
+            ("SS", 1): MusRowRecord("SS", 1, payload=ss, incidences=1),
+            ("PP", 1): MusRowRecord("PP", 1, payload=percent, incidences=1),
+            ("SP", 1): MusRowRecord("SP", 1, payload=_words(75, 75, 0, 0, 0, 0x6000), incidences=1),
+        }
+    )
+    records = {r.tag: r for r in _rows_others(rows, {})}
+    assert records["pageSpec"].fields["percent"] == "62"
+    assert records["staffSystemSpec"].fields["percent"] == "75"

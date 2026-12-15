@@ -1078,13 +1078,48 @@ def test_layout_on_writes_defaults_credit_breaks_and_widths() -> None:
     assert credit.text == "Title"
     assert credit.get("justify") == "center"
     measures = root.findall("./part/measure")
-    assert measures[0].get("width") == "250"
+    # 600 EVPU is 250 tenths, and the piece's first measure also holds the clef, key (none) and
+    # time signature NotePad counts into a system's first width: 41 + 30 tenths
+    assert measures[0].get("width") == "321"
     assert measures[0].find("print") is None
     assert measures[1].find("print") is not None
     assert measures[1].find("print").get("new-system") == "yes"
     assert measures[2].find("print").get("new-page") == "yes"
     # print is the first child, as the schema requires
     assert measures[1][0].tag == "print"
+
+
+def test_a_smaller_staff_height_shrinks_the_scaling_and_grows_the_page_in_tenths() -> None:
+    base = _laid_out_score()
+    assert base.layout is not None
+    small = Score(
+        parts=base.parts,
+        layout=Layout(
+            page=PageGeometry(height=3367, width=2381, percent=100),
+            systems=(SystemGeometry(first_measure=1, staff_height=82),),
+        ),
+    )
+    root = _tree(small)
+    assert root.findtext("./defaults/scaling/millimeters") == "7.23"  # 82 / 288 inch
+    assert root.findtext("./defaults/page-layout/page-height") == "1642.44"  # 3367 * 40 / 82
+    # measure widths keep the nominal 40 / 96 (NotePad does too)
+    assert root.find("./part/measure").get("width") == "321"
+
+
+def test_the_page_margins_are_those_of_the_second_page_when_there_is_one() -> None:
+    page = PageGeometry(
+        height=2880, width=2880, top=144, left=100, bottom=144, right=144,
+        later_margins=(144, 288, 144, 144),
+    )  # fmt: skip
+    layout = Layout(page=page, systems=(SystemGeometry(first_measure=1),))
+    root = _tree(Score(parts=_laid_out_score().parts, layout=layout))
+    assert root.findtext("./defaults/page-layout/page-margins/left-margin") == "120"  # 288 evpu
+
+
+def test_a_page_without_margins_still_writes_them_as_zero() -> None:
+    layout = Layout(page=PageGeometry(height=2880, width=2880), systems=())
+    root = _tree(Score(parts=_laid_out_score().parts, layout=layout))
+    assert root.findtext("./defaults/page-layout/page-margins/top-margin") == "0"
 
 
 def test_a_score_with_no_layout_exports_the_same_either_way() -> None:
