@@ -1090,3 +1090,30 @@ def test_layout_on_writes_defaults_credit_breaks_and_widths() -> None:
 def test_a_score_with_no_layout_exports_the_same_either_way() -> None:
     score = _score(_note())
     assert to_musicxml(score) == to_musicxml(score, layout=False)
+
+
+def test_a_tempo_is_a_hidden_metronome_with_sound_tempo() -> None:
+    from finale_file_parser.ir import Tempo
+
+    root = _tree(_score(_note(), tempos=(Tempo(Fraction(0), 60.0), Tempo(Fraction(1, 4), 79.5))))
+    directions = root.findall("part/measure/direction")
+    assert [d.find("sound").get("tempo") for d in directions] == ["60", "79.5"]
+    first = directions[0].find("direction-type/metronome")
+    assert first is not None and first.get("print-object") == "no"
+    assert first.findtext("per-minute") == "60"
+    assert directions[0].find("offset") is None
+    assert directions[1].findtext("offset") is not None
+
+
+def test_a_staff_expression_is_written_before_its_note() -> None:
+    root = _tree(_score(_note(expressions=(Expression(text="a2", category=""),))))
+    measure = root.find("part/measure")
+    assert measure is not None
+    children = [child.tag for child in measure]
+    assert children.index("direction") < children.index("note")
+    assert measure.findtext("direction/direction-type/words") == "a2"
+
+
+def test_a_trill_mark_is_an_ornament() -> None:
+    root = _tree(_score(_note(ornaments=("trill-mark",))))
+    assert root.find("part/measure/note/notations/ornaments/trill-mark") is not None

@@ -579,6 +579,10 @@ is for.
 
 
 def _append_expressions(element: ET.Element, measure: Measure) -> None:
+    _append_expression_list(element, measure.expressions)
+
+
+def _append_expression_list(element: ET.Element, expressions: tuple[Expression, ...]) -> None:
     """Emit this staff's markings.
 
     Three cases, and the third is why they are not all `<words>`:
@@ -596,7 +600,7 @@ def _append_expressions(element: ET.Element, measure: Measure) -> None:
     reader keeps the number; the exporter drops it at the edge, which is the
     split `ir` records.
     """
-    for expression in measure.expressions:
+    for expression in expressions:
         if expression.is_rehearsal:
             # `<rehearsal>`, not `<words>`: the two are different elements and a
             # consumer treats them differently -- a rehearsal mark is a
@@ -615,6 +619,26 @@ def _append_expressions(element: ET.Element, measure: Measure) -> None:
             direction = ET.SubElement(element, "direction", placement="above")
             words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
             words.text = expression.text
+
+
+def _append_tempos(element: ET.Element, measure: Measure, divisions: int) -> None:
+    """Playback tempo changes as a hidden metronome mark plus `<sound tempo>`.
+
+    The score does not print them (a printed `q = 60` is a text expression, exported as words),
+    so the metronome is `print-object="no"`; `<offset>` places a change inside the measure.
+    """
+    for tempo in measure.tempos:
+        direction = ET.SubElement(element, "direction", placement="above")
+        metronome = ET.SubElement(
+            ET.SubElement(direction, "direction-type"), "metronome", {"print-object": "no"}
+        )
+        ET.SubElement(metronome, "beat-unit").text = "quarter"
+        bpm = f"{tempo.bpm:g}"
+        ET.SubElement(metronome, "per-minute").text = bpm
+        at = int(tempo.offset * 4 * divisions)
+        if at:
+            ET.SubElement(direction, "offset").text = str(at)
+        ET.SubElement(direction, "sound", tempo=bpm)
 
 
 def _wedge_positions(measure: Measure, divisions: int) -> list[tuple[Wedge, int, bool]]:
@@ -741,6 +765,7 @@ def _append_measure(
         direction = ET.SubElement(element, "direction", placement="above")
         ET.SubElement(ET.SubElement(direction, "direction-type"), "words").text = words
     _append_expressions(element, measure)
+    _append_tempos(element, measure, divisions)
     _append_wedges(element, measure, divisions, late=False)
 
     for index, voice in enumerate(measure.voices):
@@ -855,6 +880,7 @@ def _append_attributes(
 def _append_event(element: ET.Element, event: Event, voice: Voice, divisions: int) -> None:
     for harmony in event.harmonies:
         _append_harmony(element, harmony)
+    _append_expression_list(element, event.expressions)
     if event.is_rest:
         _append_note(element, event, voice, divisions, pitch=None, chord=False)
         return
@@ -947,7 +973,8 @@ def _append_note(
     fermata = not chord and "fermata" in event.articulations
     digits = () if chord else event.fingerings
     slurs = () if chord else event.slurs
-    if event.tie_start or event.tie_end or marks or digits or slurs or fermata:
+    ornaments = () if chord else event.ornaments
+    if event.tie_start or event.tie_end or marks or digits or slurs or fermata or ornaments:
         notations = ET.SubElement(note, "notations")
         if event.tie_end:
             ET.SubElement(notations, "tied", type="stop")
@@ -955,6 +982,10 @@ def _append_note(
             ET.SubElement(notations, "tied", type="start")
         for role, number in slurs:
             ET.SubElement(notations, "slur", type=role, number=str(number))
+        if ornaments:
+            ornament_node = ET.SubElement(notations, "ornaments")
+            for name in ornaments:
+                ET.SubElement(ornament_node, name)
         if fermata:
             ET.SubElement(notations, "fermata", type="upright")
         if marks:

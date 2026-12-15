@@ -923,3 +923,108 @@ hiding (Finale's "optimize staves": Christus weint shows empty staves in MuseSco
 that Finale fills with six systems), staff resize, page text on pages after the first.
 In MuseScore the page and system breaks land where the file puts them; the number of systems
 per page differs from Finale's where Finale hides empty staves or MuseScore spaces more widely.
+
+## 2026-12-15 — DECIDED: tempo (`AC`) is read as absolute bpm and exported as a hidden metronome plus `<sound tempo>`
+
+**Context.** `AC` (ETF "Tempo") records the playback tempo changes of the Tempo Tool, per measure,
+12 bytes each. The spec lists no field layout. The oracles (Finale's own MusicXML) put `<sound
+tempo>` in measure 1 whether or not an `AC` exists (their default 100 or 96), so they cannot
+calibrate it.
+
+**Decision.** `enigma.tempo` reads `[edu u32][ratio u32][unit u16][flags u16]`. With flag bit 0
+clear, `ratio` is 16.16 fixed point EDU per millisecond and `bpm = ratio/65536*1000/unit*60/1024
+*1000` (quarter beat assumed, as the record names none). With bit 0 set it is a percentage
+(750 = 75%) and is not read. The mark goes on the top part only, as `<direction>` with a
+`<metronome print-object="no">` and `<sound tempo>`, not as a visible `q = N`: Finale's `AC` is
+playback, and the printed tempo is a text expression already exported as `<words>` (so nothing is
+duplicated). A change to the tempo already in force is dropped.
+
+**Evidence.** `Stille Nacht, Heilige Nacht.MUS`: 67108 gives 60.0 bpm at measure 1 and again at the
+"a tempo" of measure 16, after the "rit." of measures 13-16 whose 11 steps fall 57.9 ... 41.5 (the
+`DY` of measure 13 holds the "rit." expression at the same 1841 EDU as the first `AC`).
+`Das ist der Tag_Gesang.mus`: 89456 gives 80.0 and then steps of exactly 0.5 bpm every 256 EDU.
+`Einst strahlt ewiges Licht_Akkordeon.MUS`: flag 1, ratios 750/2000/666 at 0/512/1023 EDU, a
+swing feel as percentages. MuseScore re-imports the `Stille Nacht` output with hidden tempo 1.0
+(60 bpm) and shows nothing on the page. **Unverified:** flag bit 0x8000 (set throughout `Das ist
+der Tag`, ignored), the beat unit in compound meters, and 2011-era tempo records (none read).
+
+**Consequence.** Of the 140-file set, 1 file changes (`Das ist der Tag_Gesang.mus`: `<sound tempo>`
+added); OK unchanged. `Stille Nacht` is not in the set.
+
+## 2026-12-15 — DECIDED: staff expressions (`ED`) are read as expressions on an entry
+
+**Context.** ETF `ED` is "an incidence for each staff expression attached to an entry" with no
+field list; Kasnili's ETF shows `^ED(0,1460) 4 -3 -171 0 -32768`.
+
+**Decision.** Five words: expression id (the id of `DT`/textExprDef and its `^expression(N)` text,
+as in a `DY`), x, y, 0, flags. `staff_expressions_by_entry` resolves the id exactly as a score
+expression and `Event.expressions` writes it as a `<direction>` before that entry's note. The
+offsets are not used. The flag word is `0x8000` in 293 incidences and 0 in 3 (`Chor.MUS`); both
+are exported, as nothing shows what it does. A rehearsal mark is skipped.
+
+**Evidence.** Kasnili's `.MUS` holds `ED(0,2407) 23` and expression 23 prints `a2`, the word its
+Finale-made `.musicxml` carries at that part's first note (the ETF predates the `.MUS`, so only
+this word and its position are shared). Against Finale-made MusicXML, adding `ED` moves the
+dynamics count toward the reference in `000 Schitj dlja ...` (0 -> 4, reference 5) and
+`000 K trudu, k trudu` (23 -> 27, reference 29); it adds none where the reference has none to compare
+(`0321~1.MUS`: +34, reference file carries 0 dynamics at all, so it says nothing).
+**Unverified:** where the rest of the reference's dynamics come from; the meaning of the flag word.
+
+**Consequence.** Of the 140-file set, 25 files change (35 hold an `ED`; the rest place none or resolve to no text), all by gaining `<direction>`s; the failures are the same 7 as before.
+
+## 2026-12-15 — DECIDED: measure text (`mt`) is exported as words on its staff
+
+**Context.** ETF `mt` (details, cmper1 = instrument, cmper2 = measure) attaches a text block to a
+measure; the spec's example `^mt(1,1) 1 224 -236 0 0` reads block 1 at offset (224, -236).
+
+**Decision.** Five words, the first a `TX` cmper, resolved through `enigma.text.text_block` as a
+staff name is, then `plain_text`. The result is an `Expression` (category `measureText`) in the
+staff's measure, so it prints as `<words>` above the staff. Offsets and fonts are not used; a
+block of only inserts is skipped.
+
+**Evidence.** In `Prekrassni_gimn/partitur.MUS` staff 8 carries `Vers 1`, `Refrain 1`, `Vers 2+3`,
+`Refrain 2+3`, `Vers 3` at measures 9, 18, 26, 34, 50; `Ich danke Dir ... Gitarre.MUS` carries
+`Vorspiel`/`Vers`/`Coda` at measures 1, 6, 17 on every staff -- the places those labels belong. MuseScore
+renders `Vers 1` above measure 9 of staff 8. **Unverified:** no Finale-made reference has an `mt`
+on a staff with music (the Kasnili ETF's `mt(10,9)` is `a2` on a staff the file holds no music for),
+and the offset's use.
+
+**Consequence.** Of the 140-file set, 8 files change (words added only); failures unchanged.
+
+## 2026-12-15 — DECIDED: `Sx` type 14 is a trill, exported as `<trill-mark>` only
+
+**Context.** Smart-shape type 14 (117 shapes in the 140-file set, 8 files with a reference) was
+untranslated. It is laid out like a hairpin: staff (+6), measure (+8), EDU position (+10) at the
+start, the end at +36/+38/+40; no entry is named.
+
+**Decision.** Read as a trill; the mark goes on the note whose onset is nearest the start position
+(`enigma.trills`, `to_ir._apply_trills`), written as `<notations><ornaments><trill-mark/>`. The
+extension line is not exported.
+
+**Evidence.** Finale-made MusicXML of the same pieces, trill marks ours/reference: `K trudu, k trudu`
+8/8 (shapes at measures 7, 10-15, 21; reference 6, 9-14, 20, pickup = measure 0), `Schitj dlja ...`
+3/3 (3, 9, 11), `Zuende an dein Feuer` 1/1 (measure 4), and in the last the type-5 shape is the
+octave shift (measure 94). The reference's `<wavy-line>` is present for the first and third file
+and absent for the second, with no word of the shape separating them (end positions 1355-3840
+with wavy, 601-1813 without, but a dotted half with 2231 has one), so it is not read. The
+`Kann nimmermehr` reference is an 19-measure excerpt and `Christos woskress`/`Budjtje` do not
+match (their shapes sit in staves the reference lacks), so they say nothing. **Unverified:** the
+end position and where the nearest-note rule fails (a note beside another within a few EDU).
+
+**Consequence.** Of the 140-file set, 8 files change, all by gaining `<trill-mark>`.
+
+## 2026-12-15 — LEFT OUT: slur direction (`Sx` type 15), notehead changes (`CN`)
+
+**Slur direction.** Only `Zuende an dein Feuer` carries explicit placements (52 slurs, 14 in
+checkable staves). Stored slurs differ in the last word of each endpoint (0x4100 vs 0x4200) and in
+the sign of the y offset. Those agree with the reference's above/below for 12 of 14, but the stem
+rule (slur against the stem of its first note) gets 21 of 23 on the same file, and the two
+slurs the stored words get wrong are the same two the stem rule gets wrong -- so the words follow the stems and say
+nothing a user chose. In the other file with placements (`Kann nimmermehr`) every slur has zero offsets and no direction
+word, and the reference places them below, with stems up. No separate direction field was found.
+MuseScore places an unplaced slur by stems already. Not exported.
+
+**Notehead changes (`CN`).** The ETF example `^CN(0,1) 1 50 0 0 0` is a size reduction of note 1 to
+50%; the two shapes in the set (`G_Gnade.mus`, `1 85 0 0 0` on entries 368 and 375) are the same
+record with 85. MusicXML sizes are `cue`/`grace-cue`/`large`, not percentages, and no reference
+carries one. Not exported.

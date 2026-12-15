@@ -126,7 +126,12 @@ from finale_file_parser.formats.dynamics import (
 )
 from finale_file_parser.ir import Expression
 
-__all__ = ["EVERY_STAFF", "SCORE_WIDE_STAFF", "expressions_by_measure"]
+__all__ = [
+    "EVERY_STAFF",
+    "SCORE_WIDE_STAFF",
+    "expressions_by_measure",
+    "staff_expressions_by_entry",
+]
 
 EVERY_STAFF = 0
 """The `staffAssign` the row-based eras write for every score expression: not a staff, and read
@@ -143,6 +148,7 @@ treat it as a staff.
 """
 
 _ASSIGN = "measExprAssign"
+_STAFF_ASSIGN = "staffExprAssign"
 _DEF = "textExprDef"
 _CATEGORY = "markingsCategory"
 _TEXT = "expression"
@@ -238,6 +244,49 @@ def expressions_by_measure(
             )
         )
     return {where: tuple(items) for where, items in out.items()}
+
+
+def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expression, ...]]:
+    """Staff expressions (ETF `ED`): markings attached to one entry, keyed by entry number.
+
+    A `staffExprAssign` names the same definition and text as a score expression
+    (`measExprAssign.textExprID`): `ED(0,1460) 4 -3 -171` is expression 4, offset (-3, -171). It
+    belongs to an entry rather than a measure, so it sits on that note. A rehearsal mark is not
+    read here (its label is a measure property), and nor is an entry that no staff places.
+    """
+    categories = _categories(document)
+    definitions = _definitions(document)
+    texts = _texts(document)
+    out: dict[int, list[Expression]] = {}
+    for record in document.details.of_tag(_STAFF_ASSIGN):
+        high = field_int(record.attrs.get("cmper1"))
+        low = field_int(record.attrs.get("cmper2"))
+        entry = None if high is None or low is None else (high << 16) | low
+        expr_id = field_int(record.fields.get("textExprID"))
+        if entry is None or expr_id is None:
+            continue
+        definition = definitions.get(expr_id)
+        found = texts.get(expr_id)
+        if definition is None or found is None or found.is_rehearsal:
+            continue
+        category = categories.get(field_int(definition.fields.get("categoryID")), "")
+        marking = _marking(
+            found.printed,
+            category=category,
+            in_music_font=found.in_music_font,
+            description=str(definition.fields.get("descStr") or ""),
+        )
+        if not found.printed and marking is None:
+            continue
+        out.setdefault(entry, []).append(
+            Expression(
+                text=found.printed,
+                category=category,
+                marking=marking,
+                velocity=field_int(definition.fields.get("value")),
+            )
+        )
+    return {entry: tuple(items) for entry, items in out.items()}
 
 
 def _rehearsal_labels(

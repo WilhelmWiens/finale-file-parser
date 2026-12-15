@@ -424,3 +424,41 @@ def test_a_textless_dynamic_is_not_emitted_as_words() -> None:
     )
     (found,) = expressions_by_measure(doc)[(1, 5)]
     assert prints_as_words(found) is False
+
+
+def test_a_staff_expression_resolves_to_the_same_text_as_a_score_expression() -> None:
+    """`ED` names the definition and text a `DY` would: id 23 is "a2" on entry 2407."""
+    from finale_file_parser.enigma.expressions import staff_expressions_by_entry
+
+    document = EnigmaDocument(
+        version="test",
+        header=Pool(records=()),
+        mappings=Pool(records=()),
+        options=OptionsPool(records=()),
+        others=OthersPool(
+            records=(Record(tag="textExprDef", attrs={"cmper": "23"}, text="", fields={}),)
+        ),
+        details=DetailsPool(
+            records=(
+                Record(
+                    tag="staffExprAssign",
+                    attrs={"cmper1": "0", "cmper2": "2407", "inci": "0"},
+                    text="",
+                    fields={"textExprID": "23"},
+                ),
+                Record(
+                    tag="staffExprAssign",
+                    attrs={"cmper1": "0", "cmper2": "5", "inci": "0"},
+                    text="",
+                    fields={"textExprID": "99"},
+                ),
+            )
+        ),
+        entries=EntriesPool(records=()),
+        texts=TextsPool(
+            records=(Record(tag="expression", attrs={"number": "23"}, text="a2", fields={}),)
+        ),
+    )
+    found = staff_expressions_by_entry(document)
+    assert list(found) == [2407]
+    assert found[2407][0].text == "a2"

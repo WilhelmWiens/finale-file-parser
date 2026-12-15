@@ -33,6 +33,7 @@ __all__ = [
     "Score",
     "TimeSignature",
     "Voice",
+    "Tempo",
     "Wedge",
 ]
 
@@ -198,6 +199,13 @@ class Event:
     harmonies: tuple[Harmony, ...] = ()
     """Chord symbols attached to this event, in document order."""
 
+    ornaments: tuple[str, ...] = ()
+    """MusicXML ornament names on this event -- ``trill-mark``."""
+
+    expressions: tuple[Expression, ...] = ()
+    """Staff expressions (Finale `ED`) attached to this entry: dynamics and words printed at
+    this note, as against `Measure.expressions`, which belong to the measure."""
+
     @property
     def is_rest(self) -> bool:
         return not self.pitches
@@ -318,6 +326,17 @@ class Wedge:
 
 
 @dataclass(frozen=True)
+class Tempo:
+    """A playback tempo change, placed within a measure."""
+
+    offset: Fraction
+    """Distance from the start of the measure, as a fraction of a whole note."""
+
+    bpm: float
+    """Quarter notes per minute."""
+
+
+@dataclass(frozen=True)
 class Measure:
     """One measure of one part."""
 
@@ -345,6 +364,9 @@ class Measure:
     technique text. Unlike `directions` these differ between parts, and unlike
     the expression library every document ships, these are the ones the score
     actually uses; see `enigma.expressions`."""
+
+    tempos: tuple[Tempo, ...] = ()
+    """Playback tempo changes in this measure. Score-wide, so only the top part carries them."""
 
     wedges: tuple[Wedge, ...] = ()
     """Crescendo and diminuendo hairpins starting or stopping in *this staff's* measure."""

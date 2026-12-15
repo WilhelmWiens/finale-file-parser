@@ -28,6 +28,7 @@ from finale_file_parser.enigma.expressions import (
     EVERY_STAFF,
     SCORE_WIDE_STAFF,
     expressions_by_measure,
+    staff_expressions_by_entry,
 )
 from finale_file_parser.enigma.fingerings import fingerings_by_entry
 from finale_file_parser.enigma.groups import staff_groups, staff_order
@@ -38,13 +39,16 @@ from finale_file_parser.enigma.layout import measure_widths, read_layout
 from finale_file_parser.enigma.location import effective_keys, locate_entries
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
 from finale_file_parser.enigma.lyrics import lyrics_by_entry
+from finale_file_parser.enigma.measure_text import measure_texts_by_staff
 from finale_file_parser.enigma.music import read_entry
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.slurs import slurs_by_entry
+from finale_file_parser.enigma.tempo import tempos_by_measure
 from finale_file_parser.enigma.text import file_info, staff_names
 from finale_file_parser.enigma.timesig import TimeSignature as EnigmaTimeSignature
 from finale_file_parser.enigma.timesig import time_signatures
+from finale_file_parser.enigma.trills import trills_by_measure
 from finale_file_parser.enigma.tuplet import entry_chain, sounded_durations, tuplets_by_entry
 from finale_file_parser.ir import (
     Event,
@@ -57,6 +61,7 @@ from finale_file_parser.ir import (
     PartGroup,
     Pitch,
     Score,
+    Tempo,
     TimeSignature,
     Voice,
     Wedge,
@@ -124,6 +129,7 @@ def build_score(document: EnigmaDocument) -> Score:
     lyrics = lyrics_by_entry(document)
     articulations = articulations_by_entry(document)
     chords = chord_symbols_by_entry(document)
+    staff_expressions = staff_expressions_by_entry(document)
     fingerings = fingerings_by_entry(document)
     slurs = slurs_by_entry(document, location, {n: i for i, n in enumerate(chain.order)})
 
@@ -155,6 +161,7 @@ def build_score(document: EnigmaDocument) -> Score:
                     articulations=articulations.get(entnum, ()),
                     fingerings=fingerings.get(entnum, ()),
                     slurs=slurs.get(entnum, ()),
+                    expressions=staff_expressions.get(entnum, ()),
                     harmonies=tuple(
                         harmony_in_key(chord, decode_key(here.key_signature))
                         for chord in chords.get(entnum, ())
@@ -164,6 +171,10 @@ def build_score(document: EnigmaDocument) -> Score:
 
     for cell in cells.values():
         _apply_beams(cell)
+    for (staff, measure), offsets in trills_by_measure(document).items():
+        found = cells.get((staff, measure))
+        if found is not None:
+            _apply_trills(found, offsets)
 
     signatures = time_signatures(document)
     clef_table = clef_definitions(document)
@@ -175,12 +186,15 @@ def build_score(document: EnigmaDocument) -> Score:
     barlines = barline_styles(document)
     expressions = expressions_by_measure(document)
     wedges = wedges_by_measure(document)
+    tempos = tempos_by_measure(document)
 
     staves = _ordered_staves(document, {staff for staff, _ in cells})
     keys = effective_keys(document)
     numbers = _measure_numbers(keys, cells)
     clef_at = _carried_clefs(document, staves, numbers, clef_at)
     expressions = _place_score_wide(expressions, staves)
+    for key, texts in measure_texts_by_staff(document).items():
+        expressions[key] = texts + expressions.get(key, ())
     parts = [
         Part(
             id=f"P{staff}",
@@ -205,6 +219,7 @@ def build_score(document: EnigmaDocument) -> Score:
                     barlines=barlines,
                     expressions=expressions,
                     wedges=wedges,
+                    tempos=tempos if staff == staves[0] else None,
                     transposition=transpositions.get(staff, _NO_TRANSPOSITION),
                 )
                 for index, number in enumerate(numbers)
@@ -402,6 +417,29 @@ def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, .
     return tuple(out)
 
 
+def _apply_trills(cell: _Cell, offsets: tuple[Fraction, ...]) -> None:
+    """Put a trill mark on the note whose onset is nearest each position.
+
+    A rest never takes one. The lowest layer wins a tie, and the earlier note within a layer.
+    """
+    candidates: list[tuple[Fraction, int, int]] = []
+    for layer in sorted(cell.events_by_layer):
+        onset = Fraction(0)
+        for index, event in enumerate(cell.events_by_layer[layer]):
+            if event.pitches:
+                candidates.append((onset, layer, index))
+            onset += event.duration
+    for target in offsets:
+        if not candidates:
+            return
+        _, layer, index = min(candidates, key=lambda c: (abs(c[0] - target), c[1], c[2]))
+        event = cell.events_by_layer[layer][index]
+        if "trill-mark" not in event.ornaments:
+            cell.events_by_layer[layer][index] = replace(
+                event, ornaments=(*event.ornaments, "trill-mark")
+            )
+
+
 def _apply_beams(cell: _Cell) -> None:
     """Replace each layer's events with the same events carrying their beams.
 
@@ -495,6 +533,7 @@ def _event(
     fingerings: tuple[str, ...] = (),
     slurs: tuple[tuple[str, int], ...] = (),
     harmonies: tuple[Harmony, ...] = (),
+    expressions: tuple[Expression, ...] = (),
 ) -> Event:
     entry = read_entry(record)
     key = decode_key(key_raw)
@@ -535,6 +574,7 @@ def _event(
         slurs=slurs,
         fingerings=fingerings,
         harmonies=harmonies,
+        expressions=expressions,
     )
 
 
@@ -600,6 +640,7 @@ def _measure(
     barlines: dict[int, str] | None = None,
     expressions: dict[tuple[int, int], tuple[Expression, ...]] | None = None,
     wedges: dict[tuple[int, int], tuple[Wedge, ...]] | None = None,
+    tempos: dict[int, tuple[Tempo, ...]] | None = None,
     transposition: StaffTransposition = _NO_TRANSPOSITION,
 ) -> Measure:
     cell = cells.get((staff, number))
@@ -653,6 +694,7 @@ def _measure(
         # keyed by (staff, measure) and the parts can legitimately differ.
         expressions=(expressions or {}).get((staff, number), ()),
         wedges=(wedges or {}).get((staff, number), ()),
+        tempos=(tempos or {}).get(number, ()),
         barline_style=(barlines or {}).get(number),
         repeat_forward=here.forward,
         repeat_backward=here.backward,

@@ -110,6 +110,17 @@ from finale_file_parser.version import mus as mus_header
 __all__ = ["UNTRANSLATED", "read_mus_document"]
 
 UNTRANSLATED = (
+    "Smart shapes in a .mus: type 14 (trill) IS read as a trill mark on the nearest note -- see "
+    "enigma.trills; its extension line (`<wavy-line>`) is not, the file's words do not say when "
+    "the reference draws one.",
+    "Slur direction (above/below) and notehead changes (`CN`, a size percentage) in a .mus are "
+    "not read: see the 'LEFT OUT' entry in docs/DECISIONS.md for the evidence.",
+    "Tempo in a .mus: `AC` (playback tempo changes) IS read as absolute quarter-note bpm and "
+    "exported as a hidden metronome plus `<sound tempo>` on the top part -- see enigma.tempo. "
+    "Not read: relative changes (flag bit 0: a percentage of the tempo in force), flag bit "
+    "0x8000 (meaning unknown, ignored), a beat unit other than the quarter (the record names "
+    "none), and the 2011-era tempo record. No paired .musx or oracle covers an `AC`; the "
+    "scale is checked by two files whose tempi come out as exactly 60.0 and 80.0 bpm.",
     "Chord symbols in a .mus: `CH` (chord on an entry, root/bass/suffix) with `IV` (suffix "
     "characters) and `IK` (suffix playback) ARE read -- see enigma.chords. Not read: the .musx "
     "reading (none exists), learned chords (`hC`), chord roots with unexplained flag bits, "
@@ -1276,6 +1287,24 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                         fields={"textExprID": str(expr_id), "staffAssign": str(flags & 0xFF)},
                     )
                 )
+        elif tag == "AC" and len(record.payload) >= _ROWS_EXPR_SLOT:
+            # ETF `AC`, a tempo: 12-byte incidences, one per change; see `enigma.tempo`.
+            for inci in range(len(record.payload) // _ROWS_EXPR_SLOT):
+                at = inci * _ROWS_EXPR_SLOT
+                order = rows.byte_order
+                out.append(
+                    Record(
+                        tag="tempoChange",
+                        attrs={**attrs, "inci": str(inci)},
+                        text="",
+                        fields={
+                            "edu": str(_u32(record.payload, at, order)),
+                            "ratio": str(_u32(record.payload, at + 4, order)),
+                            "unit": str(_u16(record.payload, at + 8, order)),
+                            "flags": str(_u16(record.payload, at + 10, order)),
+                        },
+                    )
+                )
         elif tag == "IU" and len(record.payload) >= _ROWS_INST_SLOT:
             # ETF: one `IU` incidence per slot of an instrument list, its first word the staff
             # (`^IU(0) 1 0 0 0 -80`). `staff_order` reads the list's order from these.
@@ -1312,6 +1341,27 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                         "startEdu": str(_u32(payload, _SX_START_POS, order)),
                         "endMeasure": str(_u16(payload, _SX_END_MEASURE, order)),
                         "endEdu": str(_u32(payload, _SX_END_POS, order)),
+                    },
+                )
+            )
+        elif (
+            tag == "Sx"
+            and rows.byte_order == "little"
+            and len(record.payload) >= _SX_START_POS + 4
+            and _u16(record.payload, 0, rows.byte_order) == _SX_TRILL
+        ):
+            # Type 14 is a trill; see `_SX_TRILL`. Placed like a hairpin's start: staff, measure
+            # and EDU position, no entry named.
+            payload, order = record.payload, rows.byte_order
+            out.append(
+                Record(
+                    tag="trill",
+                    attrs=attrs,
+                    text="",
+                    fields={
+                        "staff": str(_u16(payload, _SX_START_STAFF, order)),
+                        "measure": str(_u16(payload, _SX_START_MEASURE, order)),
+                        "edu": str(_u32(payload, _SX_START_POS, order)),
                     },
                 )
             )
@@ -1422,6 +1472,8 @@ def _rows_details(
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
     out.extend(_rows_chords(rows))
+    out.extend(_rows_staff_expressions(rows))
+    out.extend(_rows_measure_texts(rows))
     out.extend(_rows_groups(rows))
     return out
 
@@ -1796,6 +1848,16 @@ lacks ones the file has), so a record may be stale or the reference edited. In a
 every type 2 or 3 record has the same staff at both ends and an end no earlier than its start. The
 EDU positions are not snapped to notes in the file, the reference puts them on notes."""
 
+_SX_TRILL = 14
+"""An `Sx` of type 14 is a trill, laid out like a hairpin (staff, measure, EDU position).
+
+Against Finale-made MusicXML of the same pieces: `K trudu, k trudu` has 8 type-14 shapes at
+measures 7, 10-15 and 21 of staff 1 and the reference 8 trill marks at 6, 9-14 and 20 (one lower: a
+pickup is its measure 0), the notes the trills sit on; `Schitj dlja iisusa` 3 of 3 at measures 3, 9
+and 11 of staff 11; `Zuende an dein Feuer` 1 of 1 at measure 4 of staff 13. Type 5 there is the
+octave shift the reference holds at measure 94. Where the reference also draws an extension line
+(`<wavy-line>`) the file's own words do not say, so only the trill mark is read."""
+
 _ROWS_REPEAT_TAGS = {"BR", "ES", "EE"}
 
 _ROWS_EXPR_SLOT = 12
@@ -1839,6 +1901,63 @@ def _rows_articulations(rows: MusRows) -> list[Record]:
                     fields={"articDef": str(definition)},
                 )
             )
+    return out
+
+
+_ROWS_MEASURE_TEXT = 10
+"""One `mt` incidence attaches a text block: `[TX cmper, x, y, 0, 0]`, five words."""
+
+
+def _rows_measure_texts(rows: MusRows) -> list[Record]:
+    """`mt` details as `measureText` records, one per text block on a measure of a staff.
+
+    ETF: `^mt(1,1) 1 224 -236 0 0` -- instrument 1, measure 1, text block `TX` 1 at (224, -236).
+    The cmpers are kept raw (staff, measure), as for the other details.
+    """
+    out: list[Record] = []
+    for (tag, staff, measure), record in rows.details.items():
+        if tag != "mt":
+            continue
+        for index in range(len(record.payload) // _ROWS_MEASURE_TEXT):
+            block = _u16(record.payload, index * _ROWS_MEASURE_TEXT, rows.byte_order)
+            if block:
+                out.append(
+                    Record(
+                        tag="measureText",
+                        attrs={"cmper1": str(staff), "cmper2": str(measure), "inci": str(index)},
+                        text="",
+                        fields={"textBlock": str(block)},
+                    )
+                )
+    return out
+
+
+_ROWS_STAFF_EXPR = 10
+"""One `ED` incidence is a staff expression: `[expression id, x, y, 0, flags]`, five words."""
+
+
+def _rows_staff_expressions(rows: MusRows) -> list[Record]:
+    """`ED` entry details as `staffExprAssign` records, one per expression on an entry.
+
+    ETF: `^ED(0,1460) 4 -3 -171 0 -32768` -- entry 1460 carries expression 4 (the same id space
+    as a score expression's `DY`) at offset (-3, -171). The last word was `0x8000` in 293 of 296
+    incidences over the 140-file set and 0 in 3; the fourth word 0 in all; not interpreted.
+    """
+    out: list[Record] = []
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag != "ED":
+            continue
+        for index in range(len(record.payload) // _ROWS_STAFF_EXPR):
+            expr_id = _u16(record.payload, index * _ROWS_STAFF_EXPR, rows.byte_order)
+            if expr_id:
+                out.append(
+                    Record(
+                        tag="staffExprAssign",
+                        attrs={"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(index)},
+                        text="",
+                        fields={"textExprID": str(expr_id)},
+                    )
+                )
     return out
 
 
