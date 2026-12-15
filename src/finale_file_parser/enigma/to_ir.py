@@ -28,6 +28,7 @@ from finale_file_parser.enigma.expressions import (
     EVERY_STAFF,
     SCORE_WIDE_STAFF,
     expressions_by_measure,
+    staff_expressions_by_entry,
 )
 from finale_file_parser.enigma.fingerings import fingerings_by_entry
 from finale_file_parser.enigma.groups import staff_groups, staff_order
@@ -124,6 +125,7 @@ def build_score(document: EnigmaDocument) -> Score:
     lyrics = lyrics_by_entry(document)
     articulations = articulations_by_entry(document)
     chords = chord_symbols_by_entry(document)
+    staff_expressions = staff_expressions_by_entry(document)
     fingerings = fingerings_by_entry(document)
     slurs = slurs_by_entry(document, location, {n: i for i, n in enumerate(chain.order)})
 
@@ -155,6 +157,7 @@ def build_score(document: EnigmaDocument) -> Score:
                     articulations=articulations.get(entnum, ()),
                     fingerings=fingerings.get(entnum, ()),
                     slurs=slurs.get(entnum, ()),
+                    expressions=staff_expressions.get(entnum, ()),
                     harmonies=tuple(
                         harmony_in_key(chord, decode_key(here.key_signature))
                         for chord in chords.get(entnum, ())
@@ -475,6 +478,7 @@ def _event(
     fingerings: tuple[str, ...] = (),
     slurs: tuple[tuple[str, int], ...] = (),
     harmonies: tuple[Harmony, ...] = (),
+    expressions: tuple[Expression, ...] = (),
 ) -> Event:
     entry = read_entry(record)
     key = decode_key(key_raw)
@@ -515,6 +519,7 @@ def _event(
         slurs=slurs,
         fingerings=fingerings,
         harmonies=harmonies,
+        expressions=expressions,
     )
 
 

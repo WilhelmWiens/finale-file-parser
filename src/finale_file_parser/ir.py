@@ -199,6 +199,10 @@ class Event:
     harmonies: tuple[Harmony, ...] = ()
     """Chord symbols attached to this event, in document order."""
 
+    expressions: tuple[Expression, ...] = ()
+    """Staff expressions (Finale `ED`) attached to this entry: dynamics and words printed at
+    this note, as against `Measure.expressions`, which belong to the measure."""
+
     @property
     def is_rest(self) -> bool:
         return not self.pitches

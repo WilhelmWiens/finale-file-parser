@@ -912,3 +912,24 @@ der Tag`, ignored), the beat unit in compound meters, and 2011-era tempo records
 
 **Consequence.** Of the 140-file set, 1 file changes (`Das ist der Tag_Gesang.mus`: `<sound tempo>`
 added); OK unchanged. `Stille Nacht` is not in the set.
+
+## 2026-12-15 — DECIDED: staff expressions (`ED`) are read as expressions on an entry
+
+**Context.** ETF `ED` is "an incidence for each staff expression attached to an entry" with no
+field list; Kasnili's ETF shows `^ED(0,1460) 4 -3 -171 0 -32768`.
+
+**Decision.** Five words: expression id (the id of `DT`/textExprDef and its `^expression(N)` text,
+as in a `DY`), x, y, 0, flags. `staff_expressions_by_entry` resolves the id exactly as a score
+expression and `Event.expressions` writes it as a `<direction>` before that entry's note. The
+offsets are not used. The flag word is `0x8000` in 293 incidences and 0 in 3 (`Chor.MUS`); both
+are exported, as nothing shows what it does. A rehearsal mark is skipped.
+
+**Evidence.** Kasnili's `.MUS` holds `ED(0,2407) 23` and expression 23 prints `a2`, the word its
+Finale-made `.musicxml` carries at that part's first note (the ETF predates the `.MUS`, so only
+this word and its position are shared). Against Finale-made MusicXML, adding `ED` moves the
+dynamics count toward the reference in `000 Schitj dlja ...` (0 -> 4, reference 5) and
+`000 K trudu, k trudu` (23 -> 27, reference 29); it adds none where the reference has none to compare
+(`0321~1.MUS`: +34, reference file carries 0 dynamics at all, so it says nothing).
+**Unverified:** where the rest of the reference's dynamics come from; the meaning of the flag word.
+
+**Consequence.** Of the 140-file set, 25 files change (35 hold an `ED`; the rest place none or resolve to no text), all by gaining `<direction>`s; the failures are the same 7 as before.

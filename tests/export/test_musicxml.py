@@ -1032,3 +1032,12 @@ def test_a_tempo_is_a_hidden_metronome_with_sound_tempo() -> None:
     assert first.findtext("per-minute") == "60"
     assert directions[0].find("offset") is None
     assert directions[1].findtext("offset") is not None
+
+
+def test_a_staff_expression_is_written_before_its_note() -> None:
+    root = _tree(_score(_note(expressions=(Expression(text="a2", category=""),))))
+    measure = root.find("part/measure")
+    assert measure is not None
+    children = [child.tag for child in measure]
+    assert children.index("direction") < children.index("note")
+    assert measure.findtext("direction/direction-type/words") == "a2"

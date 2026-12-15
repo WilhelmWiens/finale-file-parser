@@ -476,6 +476,10 @@ is for.
 
 
 def _append_expressions(element: ET.Element, measure: Measure) -> None:
+    _append_expression_list(element, measure.expressions)
+
+
+def _append_expression_list(element: ET.Element, expressions: tuple[Expression, ...]) -> None:
     """Emit this staff's markings.
 
     Three cases, and the third is why they are not all `<words>`:
@@ -493,7 +497,7 @@ def _append_expressions(element: ET.Element, measure: Measure) -> None:
     reader keeps the number; the exporter drops it at the edge, which is the
     split `ir` records.
     """
-    for expression in measure.expressions:
+    for expression in expressions:
         if expression.is_rehearsal:
             # `<rehearsal>`, not `<words>`: the two are different elements and a
             # consumer treats them differently -- a rehearsal mark is a
@@ -765,6 +769,7 @@ def _append_attributes(
 def _append_event(element: ET.Element, event: Event, voice: Voice, divisions: int) -> None:
     for harmony in event.harmonies:
         _append_harmony(element, harmony)
+    _append_expression_list(element, event.expressions)
     if event.is_rest:
         _append_note(element, event, voice, divisions, pitch=None, chord=False)
         return

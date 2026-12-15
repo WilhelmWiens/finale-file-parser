@@ -110,6 +110,11 @@ from finale_file_parser.version import mus as mus_header
 __all__ = ["UNTRANSLATED", "read_mus_document"]
 
 UNTRANSLATED = (
+    "Staff expressions in a .mus: `ED` (an expression on one entry: id, x, y, flags) IS read "
+    "and exported at its note as `<words>` or `<dynamics>`, through the same definition and text "
+    "as a score expression -- see enigma.expressions.staff_expressions_by_entry. Not read: the "
+    "offsets, the last word (0x8000 in 293 of 296 incidences, 0 in 3; meaning unknown, both "
+    "kinds exported), rehearsal marks, and an `ED` on an entry no staff places (stale).",
     "Tempo in a .mus: `AC` (playback tempo changes) IS read as absolute quarter-note bpm and "
     "exported as a hidden metronome plus `<sound tempo>` on the top part -- see enigma.tempo. "
     "Not read: relative changes (flag bit 0: a percentage of the tempo in force), flag bit "
@@ -1394,6 +1399,7 @@ def _rows_details(
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
     out.extend(_rows_chords(rows))
+    out.extend(_rows_staff_expressions(rows))
     out.extend(_rows_groups(rows))
     return out
 
@@ -1811,6 +1817,35 @@ def _rows_articulations(rows: MusRows) -> list[Record]:
                     fields={"articDef": str(definition)},
                 )
             )
+    return out
+
+
+_ROWS_STAFF_EXPR = 10
+"""One `ED` incidence is a staff expression: `[expression id, x, y, 0, flags]`, five words."""
+
+
+def _rows_staff_expressions(rows: MusRows) -> list[Record]:
+    """`ED` entry details as `staffExprAssign` records, one per expression on an entry.
+
+    ETF: `^ED(0,1460) 4 -3 -171 0 -32768` -- entry 1460 carries expression 4 (the same id space
+    as a score expression's `DY`) at offset (-3, -171). The last word was `0x8000` in 293 of 296
+    incidences over the 140-file set and 0 in 3; the fourth word 0 in all; not interpreted.
+    """
+    out: list[Record] = []
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag != "ED":
+            continue
+        for index in range(len(record.payload) // _ROWS_STAFF_EXPR):
+            expr_id = _u16(record.payload, index * _ROWS_STAFF_EXPR, rows.byte_order)
+            if expr_id:
+                out.append(
+                    Record(
+                        tag="staffExprAssign",
+                        attrs={"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(index)},
+                        text="",
+                        fields={"textExprID": str(expr_id)},
+                    )
+                )
     return out
 
 
