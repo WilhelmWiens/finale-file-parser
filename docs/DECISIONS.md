@@ -865,7 +865,13 @@ sasdatel" 96/189 (was 62), `083_bas.mus` 154/160 (was refused). Of the 140-file 
 change, every one gaining notes only (+1 to +129). **Unverified:** no reference pair covers
 them; the check is the exact use of the frame range and the length fit. Still open: "Blagadarju
 tebja, sasdatel" staff 4 (2 holds with word 3 0) and frames 9-16, 36-53 unreached; `G_GNA001.MUS`
-frames 1-7 and 47 unreached (possibly stale).
+frames 1-7 and 47 unreached (possibly stale). **Resolved for Blagadarju** by the entry below
+(those frames are later layers; the two staff 4 holds are empty). **Checked against NotePad
+2012 (2026-12-15)**: of the 10 small-set files this rule changes, notes rise towards NotePad's
+count in all (e.g. 1866 -> 1904 of 1978, 2310 -> 2495 of 2561, 154 of 160 where it was refused)
+and exact-event agreement rises or holds in 9; `082_.mus` pitch ratio falls 0.823 -> 0.799 while
+exact rises 0.697 -> 0.760, `Partitur - 008 Klavier.MUS` is a part-count mismatch (NotePad 293
+notes, ours 877) the rule neither fixes nor worsens. No placement is wrong enough to narrow it.
 
 ## 2026-12-15 — DECIDED: chord symbols are read from `.mus` `CH`, named by playback, exported as `<harmony>`
 
@@ -1028,3 +1034,39 @@ MuseScore places an unplaced slur by stems already. Not exported.
 50%; the two shapes in the set (`G_Gnade.mus`, `1 85 0 0 0` on entries 368 and 375) are the same
 record with 85. MusicXML sizes are `cue`/`grace-cue`/`large`, not percentages, and no reference
 carries one. Not exported.
+
+## 2026-12-15 — DECIDED: unnamed frames of a 3.x file are later layers, taken in order (`_LATER_LAYERS`)
+
+**Context.** `psalm47.mus` exported 537 notes against NotePad's 1095, "Blagadarju tebja,
+sasdatel" 96 against 186. NotePad shows a voice 2 (and 3) we dropped. Per-(part, measure, voice)
+note counts against NotePad's export put every missing note in a later layer of a measure we
+already export.
+
+**Evidence.** A 3.x `GF` hold names layer 1 only (word 0); layer 2/3 frames exist in the frame
+table with no hold naming them. `psalm47.mus`: 446 frames, 221 named; the 225 others, in number
+order, are layer 2 of staff 1's 107 holds (measure order), then of staff 2's 116, then 2 more
+(NotePad's voice 3, measures 66-67); every one fills the measure it takes (the pickup frame
+1024 EDU fits the pickup's layer-1 frame). "Blagadarju": staff 1 layer 2 = frames 19-26, 36-44
+(17 measures); staff 2 holds with word 0 = 0 take frames 9-18 by creation order (NotePad: voice
+2) and layer 3 = 45-53 for measures 9-17 only (NotePad: 9 measures; the layer starts at measure
+9, so with fewer frames left than holds the last staff's last holds take them). Staff 4's two
+holds (word 3 = 0) are empty. A hold with no layer-1 frame but a word 3 (`psalm47` staff 1,
+measures 36, 42) takes its first unnamed frame in layer 2.
+
+**Decision.** `_later_layers_in_order`, 3.x only, after the creation-order rule: with a cursor over
+the unnamed frames, holds in (staff, measure) order take the next frame when its length equals
+the hold's layer-1 frame (the measure's, if none); else they are skipped. **Only when the unnamed
+frames are 0.85-1.15 times the number of holds** (every measure has a second layer). Without that
+guard 16 of 18 further files changed and lost pitch agreement with NotePad: a handful of unnamed
+frames among hundreds of holds cannot be placed by order (stale frames, or one voice in a few
+measures).
+
+**Consequence.** Notes / NotePad: `psalm47.mus` 537 -> 1093 / 1095 (pitch 0.544 -> 0.920, exact
+0.490 -> 0.907); Blagadarju 96 -> 189 / 186 (pitch 0.652 -> 0.992). Of the 140-file set only
+these two change; no feature mean falls (notes 0.969 -> 0.976, pitch 0.886 -> 0.891, exact
+0.854 -> 0.860). **Unverified / open:** (1) `psalm47` staff 2: the two voice-3 frames sit among
+the layer-2 frames in the file, not at the end, so layer 2 from measure 68 on is 2 measures
+off (31 measures, 1029 -> 1093 notes still agree in count) -- no signal in the file tells where;
+(2) voice numbers differ from NotePad's where layer 1 is empty (ours 1, 2; NotePad 2, 3);
+(3) files with a few unnamed frames (16 files, e.g. `o_mol.MUS` 91, `So sehr hat Gott...` 86
+unreached) stay as before; (4) the guard's bounds are fitted on these two files.

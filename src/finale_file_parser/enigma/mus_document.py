@@ -523,6 +523,10 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         filled = _holds_by_creation_order(rows, gfholds, frames, entries, unanchored=not kept)
         if filled != gfholds:
             gfholds, kept = filled, _live_entries(entries, frames, filled)
+        # See `_LATER_LAYERS`.
+        filled = _later_layers_in_order(rows, gfholds, frames, entries)
+        if filled != gfholds:
+            gfholds, kept = filled, _live_entries(entries, frames, filled)
     if entries and not kept:
         # The pool holds music but no frame reaches any of it. Pruning would
         # leave an empty pool and `build_score` would return a Score with no
@@ -1693,6 +1697,101 @@ def _frame_edu(span: tuple[int, int, int | None], by_num: dict[int, Record]) -> 
             return total
         number = int(record.attrs["next"])
     return -1
+
+
+_LATER_LAYERS = """Frames no hold names are the later layers, staff by staff, measure by measure.
+
+In a 3.x file the second (and third) layer of a measure has no word in its `GF` hold: the hold
+names layer 1 only (word 0), and the other frames sit in the frame table unreferenced. Read
+from Finale NotePad 2012's export of the same file: `psalm47.mus` has 446 frames, 221 named; the
+225 others, in number order, are layer 2 of staff 1's 107 holds (measure order), then of staff 2's
+116 holds, then 2 more (NotePad's voice 3, measures 66-67); each fits the measure it takes (or
+the hold's own layer-1 frame, for a pickup). `Blagadarju tebja, sasdatel.MUS`: 36 unnamed
+frames = staff 1 layer 2 in 17 measures (frames 19-26 and 36-44) and staff 2 layer 3 in
+measures 9-17 (45-53), as NotePad has them. Taken with a cursor over the unnamed frames: a hold
+takes the next frame if it fits, else (its measure has no second layer) is skipped. See
+`docs/DECISIONS.md`."""
+
+
+def _gf_creation_number(rows: MusRows, record: Record) -> int:
+    """Word 3 of a 3.x hold: 0 for a hold nothing was ever written on."""
+    raw = rows.details.get(("GF", int(record.attrs["cmper1"]), int(record.attrs["cmper2"])))
+    if raw is None or len(raw.payload) < 2 * (_GF_3X_SEQUENCE + 1):
+        return 0
+    return _u16(raw.payload, 2 * _GF_3X_SEQUENCE, rows.byte_order)
+
+
+def _later_layers_in_order(
+    rows: MusRows,
+    gfholds: list[Record],
+    frames: dict[int, tuple[int, int, int | None]],
+    entries: tuple[Record, ...],
+) -> list[Record]:
+    """`gfholds`, with the frames no hold names given to holds as later layers (`_LATER_LAYERS`)."""
+    by_num = {int(r.attrs["entnum"]): r for r in entries}
+    holds = [
+        r
+        for r in gfholds
+        if r.tag == "gfhold"
+        and ("frame1" in r.fields or _gf_creation_number(rows, r))
+        and int(r.attrs["cmper1"]) != 32767
+    ]
+    named = {
+        int(str(v))
+        for r in gfholds
+        if r.tag == "gfhold"
+        for k, v in r.fields.items()
+        if k.startswith("frame")
+    }
+    free = sorted(set(frames) - named)
+    # Only a file whose unnamed frames are about one per hold (every measure has a second
+    # layer). A few unnamed frames among hundreds of holds (16 of 18 files so changed lost pitch agreement
+    # with NotePad's export) cannot be told apart from stale ones by order.
+    # Every hold counts, an empty one or one whose named frame is gone too.
+    counted = sum(1 for r in gfholds if r.tag == "gfhold" and r.attrs["cmper1"] != "32767")
+    if not free or not holds or not 0.85 * counted <= len(free) <= 1.15 * counted:
+        return gfholds
+    given: dict[tuple[int, int], dict[str, str]] = {}
+    ordered = sorted(holds, key=lambda r: (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])))
+    # The last staff, when fewer frames are left than it has holds, has its second layer in the
+    # holds at the end: the layer starts late, it does not stop early (`_LATER_LAYERS`).
+    last = ordered[-1].attrs["cmper1"]
+    head = [r for r in ordered if r.attrs["cmper1"] != last]
+    tail = [r for r in ordered if r.attrs["cmper1"] == last]
+
+    def take(group: list[Record], at: int) -> int:
+        for record in group:
+            if at >= len(free):
+                break
+            first = frames.get(int(str(record.fields.get("frame1", 0))))
+            measure = int(record.attrs["cmper2"])
+            want = _frame_edu(first, by_num) if first is not None else _measure_edu(rows, measure)
+            # A hold with no layer-1 frame holds its first frame in layer 2 (`_LATER_LAYERS`).
+            slot = next((n for n in (2, 3, 4) if f"frame{n}" not in record.fields), None)
+            if slot is not None and _frame_edu(frames[free[at]], by_num) == want:
+                given[(int(record.attrs["cmper1"]), measure)] = {f"frame{slot}": str(free[at])}
+                at += 1
+        return at
+
+    cursor = take(head, 0)
+    left = len(free) - cursor
+    cursor = take(tail[max(0, len(tail) - left) :], cursor)
+    if not given:
+        return gfholds
+    out: list[Record] = []
+    for record in gfholds:
+        extra = given.get(
+            (int(record.attrs.get("cmper1", "0")), int(record.attrs.get("cmper2", "0")))
+        )
+        if record.tag == "gfhold" and extra:
+            record = Record(
+                tag=record.tag,
+                attrs=record.attrs,
+                text=record.text,
+                fields={**record.fields, **extra},
+            )
+        out.append(record)
+    return out
 
 
 def _measure_edu(rows: MusRows, measure: int) -> int:
