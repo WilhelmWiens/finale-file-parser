@@ -20,6 +20,7 @@ from finale_file_parser.ir import (
     Ending,
     Event,
     Expression,
+    Harmony,
     Lyric,
     Measure,
     Part,
@@ -741,11 +742,33 @@ def _append_attributes(
 
 
 def _append_event(element: ET.Element, event: Event, voice: Voice, divisions: int) -> None:
+    for harmony in event.harmonies:
+        _append_harmony(element, harmony)
     if event.is_rest:
         _append_note(element, event, voice, divisions, pitch=None, chord=False)
         return
     for index, pitch in enumerate(event.pitches):
         _append_note(element, event, voice, divisions, pitch=pitch, chord=bool(index))
+
+
+def _append_harmony(element: ET.Element, harmony: Harmony) -> None:
+    """A `<harmony>` before the note it sits over: root, kind, optional bass."""
+    node = ET.SubElement(element, "harmony")
+    root = ET.SubElement(node, "root")
+    ET.SubElement(root, "root-step").text = harmony.root_step
+    if harmony.root_alter:
+        ET.SubElement(root, "root-alter").text = str(harmony.root_alter)
+    kind = ET.SubElement(node, "kind")
+    kind.text = harmony.kind
+    # Chord text is the file's own spelling; only plain ASCII survives reading, so it is
+    # offered as `text` and the semantic kind stays authoritative.
+    if harmony.text:
+        kind.set("text", harmony.text)
+    if harmony.bass_step is not None:
+        bass = ET.SubElement(node, "bass")
+        ET.SubElement(bass, "bass-step").text = harmony.bass_step
+        if harmony.bass_alter:
+            ET.SubElement(bass, "bass-alter").text = str(harmony.bass_alter)
 
 
 def _append_note(

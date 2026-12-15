@@ -91,7 +91,7 @@ from finale_file_parser.enigma.mus_others import (
     read_mus_others,
 )
 from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, read_mus_streams
-from finale_file_parser.enigma.mus_rows import MusRows, read_mus_rows
+from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows, read_mus_rows
 from finale_file_parser.enigma.music import duration_from_edu
 from finale_file_parser.enigma.text import plain_text, staff_names
 from finale_file_parser.enigma.text_fonts import (
@@ -110,6 +110,13 @@ from finale_file_parser.version import mus as mus_header
 __all__ = ["UNTRANSLATED", "read_mus_document"]
 
 UNTRANSLATED = (
+    "Chord symbols in a .mus: `CH` (chord on an entry, root/bass/suffix) with `IV` (suffix "
+    "characters) and `IK` (suffix playback) ARE read -- see enigma.chords. Not read: the .musx "
+    "reading (none exists), learned chords (`hC`), chord roots with unexplained flag bits, "
+    "chords not shown on the page, the suffix's own text where its font is a symbol font "
+    "(the quality comes from the playback intervals instead), and the chord's position offset. "
+    "No paired .musx or oracle was available: the roots are checked only against the harmony of "
+    "the pieces themselves (D A D Bm in D major).",
     "staffSpec part names: the names ARE in the file -- text stream 3 carries "
     "them as ^block(N) sections, and staffSpec +30 selects one. What is missing "
     "is the FIXED TABLE from that id to the block number. This entry has twice "
@@ -1282,6 +1289,8 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                     fields={"charMain": str(_u16(record.payload, 0, rows.byte_order))},
                 )
             )
+        elif tag == "IV" and len(record.payload) >= _ROWS_CHORD_CHAR:
+            out.append(_chord_suffix(rows, cmper, record, attrs))
         elif tag == "TX":
             # ETF: `^TX(cmper) textID ...`: the first field is the `^block(N)` the row shows.
             out.append(
@@ -1355,6 +1364,7 @@ def _rows_details(
         )
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
+    out.extend(_rows_chords(rows))
     out.extend(_rows_groups(rows))
     return out
 
@@ -1646,6 +1656,78 @@ def _rows_articulations(rows: MusRows) -> list[Record]:
                 )
             )
     return out
+
+
+_ROWS_CHORD_CHAR = 12
+"""One `IV` incidence is one character of a chord suffix: `[char, x, y, font, ?, flags]`."""
+
+_ROWS_CHORD_INCIDENCE = 10
+"""One `CH` incidence is a chord: `[root, bass, suffix, x, y]`, five u16s."""
+
+_CHORD_NUMBER = 0x0800
+"""Bit of an `IV` character's flag word: the character is a number (`7`, `13`), not a letter."""
+
+
+def _rows_chords(rows: MusRows) -> list[Record]:
+    """`CH` entry details as `chordAssign` records, one per chord on an entry.
+
+    ETF: `^CH(0,1) 97 99 1 0 10` -- entry 1 shows a chord whose root word is 97, bass word 99 and
+    suffix 1. See `enigma.chords` for what the words mean and the evidence.
+    """
+    out: list[Record] = []
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag != "CH":
+            continue
+        entnum = (cmper1 << 16) | cmper2
+        for index in range(len(record.payload) // _ROWS_CHORD_INCIDENCE):
+            at = index * _ROWS_CHORD_INCIDENCE
+            out.append(
+                Record(
+                    tag="chordAssign",
+                    # Not `entnum`: that attribute marks a record with a numeric 2011 tag in
+                    # `mus_details.ENTRY_DETAIL_TAGS`, and a `CH` has none identified.
+                    attrs={"entry": str(entnum), "inci": str(index)},
+                    text="",
+                    fields={
+                        "root": str(_u16(record.payload, at, rows.byte_order)),
+                        "bass": str(_u16(record.payload, at + 2, rows.byte_order)),
+                        "suffix": str(_u16(record.payload, at + 4, rows.byte_order)),
+                    },
+                )
+            )
+    return out
+
+
+def _chord_suffix(rows: MusRows, cmper: int, record: MusRowRecord, attrs: dict[str, str]) -> Record:
+    """A `chordSuffix`: the printed characters and the playback's semitone offsets.
+
+    The playback is `IK` under the same cmper: u16 words as signed semitones from the root, ended
+    by a zero. The text is kept only when every character is plain ASCII.
+    """
+    order = rows.byte_order
+    text: str | None = ""
+    for at in range(0, len(record.payload) - _ROWS_CHORD_CHAR + 1, _ROWS_CHORD_CHAR):
+        char = _u16(record.payload, at, order)
+        if _u16(record.payload, at + 10, order) & _CHORD_NUMBER:
+            text = None if text is None else text + str(char)
+        elif 0x20 <= char < 0x7F:
+            text = None if text is None else text + chr(char)
+        else:
+            text = None
+    fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {}
+    if text is not None:
+        fields["text"] = text
+    playback = rows.others.get(("IK", cmper))
+    if playback is not None:
+        notes: list[int] = []
+        for at in range(0, len(playback.payload) - 1, 2):
+            raw = _u16(playback.payload, at, order)
+            value = raw - 0x10000 if raw >= 0x8000 else raw
+            if not value:
+                break
+            notes.append(value)
+        fields["intervals"] = ",".join(str(value) for value in notes)
+    return Record(tag="chordSuffix", attrs=attrs, text="", fields=fields)
 
 
 _ROWS_LYRIC_TAGS = {"ve": "lyrDataVerse", "ch": "lyrDataChorus", "se": "lyrDataSection"}

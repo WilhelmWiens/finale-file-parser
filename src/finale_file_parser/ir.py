@@ -24,6 +24,7 @@ __all__ = [
     "Ending",
     "Event",
     "Expression",
+    "Harmony",
     "Lyric",
     "Measure",
     "Part",
@@ -107,6 +108,29 @@ class Lyric:
 
 
 @dataclass(frozen=True)
+class Harmony:
+    """A chord symbol printed above one event: root, quality, and an optional bass."""
+
+    root_step: str
+    """Letter name of the root, ``A``-``G``."""
+
+    root_alter: int
+    """Semitones from the natural: -1 flat, +1 sharp."""
+
+    kind: str
+    """A MusicXML `kind-value` -- ``major``, ``minor``, ``dominant``, ``other`` ..."""
+
+    text: str | None = None
+    """The suffix as printed (``7``, ``min``), where the source gives it as plain characters.
+    None when the suffix is drawn from symbols this project cannot read; `kind` still stands."""
+
+    bass_step: str | None = None
+    """Letter of a slash-chord bass, or None."""
+
+    bass_alter: int = 0
+
+
+@dataclass(frozen=True)
 class Event:
     """One note, chord, or rest.
 
@@ -170,6 +194,9 @@ class Event:
     articulations: tuple[str, ...] = ()
     """MusicXML articulation names -- "staccato", "accent", "tenuto",
     "strong-accent", "breath-mark" -- in document order."""
+
+    harmonies: tuple[Harmony, ...] = ()
+    """Chord symbols attached to this event, in document order."""
 
     @property
     def is_rest(self) -> bool:
