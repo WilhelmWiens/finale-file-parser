@@ -514,6 +514,26 @@ def _append_expressions(element: ET.Element, measure: Measure) -> None:
             words.text = expression.text
 
 
+def _append_tempos(element: ET.Element, measure: Measure, divisions: int) -> None:
+    """Playback tempo changes as a hidden metronome mark plus `<sound tempo>`.
+
+    The score does not print them (a printed `q = 60` is a text expression, exported as words),
+    so the metronome is `print-object="no"`; `<offset>` places a change inside the measure.
+    """
+    for tempo in measure.tempos:
+        direction = ET.SubElement(element, "direction", placement="above")
+        metronome = ET.SubElement(
+            ET.SubElement(direction, "direction-type"), "metronome", {"print-object": "no"}
+        )
+        ET.SubElement(metronome, "beat-unit").text = "quarter"
+        bpm = f"{tempo.bpm:g}"
+        ET.SubElement(metronome, "per-minute").text = bpm
+        at = int(tempo.offset * 4 * divisions)
+        if at:
+            ET.SubElement(direction, "offset").text = str(at)
+        ET.SubElement(direction, "sound", tempo=bpm)
+
+
 def _wedge_positions(measure: Measure, divisions: int) -> list[tuple[Wedge, int, bool]]:
     """Each wedge end as `(wedge, position in divisions, at the measure's end)`.
 
@@ -630,6 +650,7 @@ def _append_measure(
         direction = ET.SubElement(element, "direction", placement="above")
         ET.SubElement(ET.SubElement(direction, "direction-type"), "words").text = words
     _append_expressions(element, measure)
+    _append_tempos(element, measure, divisions)
     _append_wedges(element, measure, divisions, late=False)
 
     for index, voice in enumerate(measure.voices):

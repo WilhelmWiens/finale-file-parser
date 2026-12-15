@@ -885,3 +885,30 @@ oracle; the `E` in D major reads as a major triad (it may be E7 in the print).
 **Consequence.** 15 of the 140 small-set files change, every one of them gains `<harmony>`; OK
 unchanged. Left out and not attempted: `mt`, `ED`, `CN`, `Sx` type 14, slur direction, `AC`
 (no evidence checked this session).
+
+## 2026-12-15 — DECIDED: tempo (`AC`) is read as absolute bpm and exported as a hidden metronome plus `<sound tempo>`
+
+**Context.** `AC` (ETF "Tempo") records the playback tempo changes of the Tempo Tool, per measure,
+12 bytes each. The spec lists no field layout. The oracles (Finale's own MusicXML) put `<sound
+tempo>` in measure 1 whether or not an `AC` exists (their default 100 or 96), so they cannot
+calibrate it.
+
+**Decision.** `enigma.tempo` reads `[edu u32][ratio u32][unit u16][flags u16]`. With flag bit 0
+clear, `ratio` is 16.16 fixed point EDU per millisecond and `bpm = ratio/65536*1000/unit*60/1024
+*1000` (quarter beat assumed, as the record names none). With bit 0 set it is a percentage
+(750 = 75%) and is not read. The mark goes on the top part only, as `<direction>` with a
+`<metronome print-object="no">` and `<sound tempo>`, not as a visible `q = N`: Finale's `AC` is
+playback, and the printed tempo is a text expression already exported as `<words>` (so nothing is
+duplicated). A change to the tempo already in force is dropped.
+
+**Evidence.** `Stille Nacht, Heilige Nacht.MUS`: 67108 gives 60.0 bpm at measure 1 and again at the
+"a tempo" of measure 16, after the "rit." of measures 13-16 whose 11 steps fall 57.9 ... 41.5 (the
+`DY` of measure 13 holds the "rit." expression at the same 1841 EDU as the first `AC`).
+`Das ist der Tag_Gesang.mus`: 89456 gives 80.0 and then steps of exactly 0.5 bpm every 256 EDU.
+`Einst strahlt ewiges Licht_Akkordeon.MUS`: flag 1, ratios 750/2000/666 at 0/512/1023 EDU, a
+swing feel as percentages. MuseScore re-imports the `Stille Nacht` output with hidden tempo 1.0
+(60 bpm) and shows nothing on the page. **Unverified:** flag bit 0x8000 (set throughout `Das ist
+der Tag`, ignored), the beat unit in compound meters, and 2011-era tempo records (none read).
+
+**Consequence.** Of the 140-file set, 1 file changes (`Das ist der Tag_Gesang.mus`: `<sound tempo>`
+added); OK unchanged. `Stille Nacht` is not in the set.

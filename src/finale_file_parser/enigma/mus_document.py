@@ -110,6 +110,12 @@ from finale_file_parser.version import mus as mus_header
 __all__ = ["UNTRANSLATED", "read_mus_document"]
 
 UNTRANSLATED = (
+    "Tempo in a .mus: `AC` (playback tempo changes) IS read as absolute quarter-note bpm and "
+    "exported as a hidden metronome plus `<sound tempo>` on the top part -- see enigma.tempo. "
+    "Not read: relative changes (flag bit 0: a percentage of the tempo in force), flag bit "
+    "0x8000 (meaning unknown, ignored), a beat unit other than the quarter (the record names "
+    "none), and the 2011-era tempo record. No paired .musx or oracle covers an `AC`; the "
+    "scale is checked by two files whose tempi come out as exactly 60.0 and 80.0 bpm.",
     "Chord symbols in a .mus: `CH` (chord on an entry, root/bass/suffix) with `IV` (suffix "
     "characters) and `IK` (suffix playback) ARE read -- see enigma.chords. Not read: the .musx "
     "reading (none exists), learned chords (`hC`), chord roots with unexplained flag bits, "
@@ -1222,6 +1228,24 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                         attrs={**attrs, "inci": str(inci)},
                         text="",
                         fields={"textExprID": str(expr_id), "staffAssign": str(flags & 0xFF)},
+                    )
+                )
+        elif tag == "AC" and len(record.payload) >= _ROWS_EXPR_SLOT:
+            # ETF `AC`, a tempo: 12-byte incidences, one per change; see `enigma.tempo`.
+            for inci in range(len(record.payload) // _ROWS_EXPR_SLOT):
+                at = inci * _ROWS_EXPR_SLOT
+                order = rows.byte_order
+                out.append(
+                    Record(
+                        tag="tempoChange",
+                        attrs={**attrs, "inci": str(inci)},
+                        text="",
+                        fields={
+                            "edu": str(_u32(record.payload, at, order)),
+                            "ratio": str(_u32(record.payload, at + 4, order)),
+                            "unit": str(_u16(record.payload, at + 8, order)),
+                            "flags": str(_u16(record.payload, at + 10, order)),
+                        },
                     )
                 )
         elif tag == "IU" and len(record.payload) >= _ROWS_INST_SLOT:

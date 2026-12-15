@@ -41,6 +41,7 @@ from finale_file_parser.enigma.music import read_entry
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.slurs import slurs_by_entry
+from finale_file_parser.enigma.tempo import tempos_by_measure
 from finale_file_parser.enigma.text import file_info, staff_names
 from finale_file_parser.enigma.timesig import TimeSignature as EnigmaTimeSignature
 from finale_file_parser.enigma.timesig import time_signatures
@@ -55,6 +56,7 @@ from finale_file_parser.ir import (
     PartGroup,
     Pitch,
     Score,
+    Tempo,
     TimeSignature,
     Voice,
     Wedge,
@@ -173,6 +175,7 @@ def build_score(document: EnigmaDocument) -> Score:
     barlines = barline_styles(document)
     expressions = expressions_by_measure(document)
     wedges = wedges_by_measure(document)
+    tempos = tempos_by_measure(document)
 
     staves = _ordered_staves(document, {staff for staff, _ in cells})
     keys = effective_keys(document)
@@ -203,6 +206,7 @@ def build_score(document: EnigmaDocument) -> Score:
                     barlines=barlines,
                     expressions=expressions,
                     wedges=wedges,
+                    tempos=tempos if staff == staves[0] else None,
                     transposition=transpositions.get(staff, _NO_TRANSPOSITION),
                 )
                 for index, number in enumerate(numbers)
@@ -576,6 +580,7 @@ def _measure(
     barlines: dict[int, str] | None = None,
     expressions: dict[tuple[int, int], tuple[Expression, ...]] | None = None,
     wedges: dict[tuple[int, int], tuple[Wedge, ...]] | None = None,
+    tempos: dict[int, tuple[Tempo, ...]] | None = None,
     transposition: StaffTransposition = _NO_TRANSPOSITION,
 ) -> Measure:
     cell = cells.get((staff, number))
@@ -629,6 +634,7 @@ def _measure(
         # keyed by (staff, measure) and the parts can legitimately differ.
         expressions=(expressions or {}).get((staff, number), ()),
         wedges=(wedges or {}).get((staff, number), ()),
+        tempos=(tempos or {}).get(number, ()),
         barline_style=(barlines or {}).get(number),
         repeat_forward=here.forward,
         repeat_backward=here.backward,

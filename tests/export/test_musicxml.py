@@ -1019,3 +1019,16 @@ def test_a_chord_symbol_is_written_before_its_note() -> None:
     assert (kind.text, kind.get("text")) == ("minor-seventh", "m7")
     assert node.findtext("bass/bass-step") == "E"
     assert node.findtext("bass/bass-alter") == "-1"
+
+
+def test_a_tempo_is_a_hidden_metronome_with_sound_tempo() -> None:
+    from finale_file_parser.ir import Tempo
+
+    root = _tree(_score(_note(), tempos=(Tempo(Fraction(0), 60.0), Tempo(Fraction(1, 4), 79.5))))
+    directions = root.findall("part/measure/direction")
+    assert [d.find("sound").get("tempo") for d in directions] == ["60", "79.5"]
+    first = directions[0].find("direction-type/metronome")
+    assert first is not None and first.get("print-object") == "no"
+    assert first.findtext("per-minute") == "60"
+    assert directions[0].find("offset") is None
+    assert directions[1].findtext("offset") is not None
