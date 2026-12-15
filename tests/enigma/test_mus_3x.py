@@ -58,6 +58,7 @@ def _file(
     dynamic_flags: int | None = None,
     ending: bool = False,
     hairpin: bool = False,
+    spare: tuple[int, ...] = (),
 ) -> bytes:
     """A 6/8 piece in C minor: two measures, three dotted-quarter-grouped notes."""
     others = (
@@ -71,6 +72,8 @@ def _file(
         # FR: startEntry, endEntry as u32 pairs
         + _others_row(1, "FR", 1, 0, 2, 0, 0, 0)
         + _others_row(2, "FR", 3, 0, 3, 0, 0, 0)
+        # frames no hold names: frame 3 + k is the one entry 4 + k
+        + b"".join(_others_row(3 + k, "FR", 4 + k, 0, 4 + k, 0, 0, 0) for k in range(len(spare)))
     )
     if named:
         # TX(5): text block 5 shows ^block(7), as in the ETF spec's `^TX(1) 1 0 0 0 100 0`.
@@ -121,6 +124,7 @@ def _file(
         # IM(0,1): entry 1 stores the same assignment twice, as real files do.
         details += _details_row(0, 1, "IM", 1, 2, 0, 0, 0) + _details_row(0, 1, "IM", 1, 6, 0, 0, 0)
     entries = _entry(1, 0, 2, 1536, 4) + _entry(2, 1, 3, 1536, 2) + _entry(3, 2, 0, 3072, 0)
+    entries += b"".join(_entry(4 + k, 0, 0, length, 4) for k, length in enumerate(spare))
     if named:
         text = (
             "^block(7)^font(Times)^size(12)Fl\xf6te\r\nzwei^end"
@@ -481,3 +485,24 @@ def test_creation_order_needs_a_word_3(tmp_path: Path) -> None:
 def test_creation_order_keeps_no_frame_whose_length_differs(tmp_path: Path) -> None:
     data = _out_of_order().replace(_entry(2, 1, 3, 1536, 2), _entry(2, 1, 3, 768, 2))
     assert _notes(_write(tmp_path / "short.mus", data)) == 1
+
+
+def _layered(frames: int, *, length: int = 3072) -> bytes:
+    """`_file()` plus `frames` frames no hold names, each one entry of `length` EDU."""
+    return _file(spare=(length,) * frames)
+
+
+def test_frames_no_hold_names_become_the_later_layers_when_there_is_one_per_hold(
+    tmp_path: Path,
+) -> None:
+    """Two holds, two unnamed frames that fill their measures: layer 2 of each (3 + 2 notes)."""
+    assert _notes(_write(tmp_path / "layers.mus", _layered(2))) == 5
+
+
+def test_a_few_unnamed_frames_are_not_taken_as_later_layers(tmp_path: Path) -> None:
+    assert _notes(_write(tmp_path / "stale.mus", _layered(1))) == 3
+    assert _notes(_write(tmp_path / "many.mus", _layered(3))) == 3
+
+
+def test_an_unnamed_frame_of_the_wrong_length_is_not_a_later_layer(tmp_path: Path) -> None:
+    assert _notes(_write(tmp_path / "short.mus", _layered(2, length=768))) == 3
