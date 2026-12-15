@@ -843,3 +843,42 @@ abbreviations aside) or holding two or more letters outside German and French. M
 Heuristic fixes from that check: fonts with `FLF` at the end of a word of their name are keyboard-mapped (`GlasnostFLF-Demibold` too)
 (`SvobodaFLF`, `VremyaFLF`, `MurmanskFLF`), and text of five or more letters, none of them
 ASCII, is tested as cp1251 even when its letters look French (`Î ìîëèòâà` = `О молитва`).
+
+## 2026-12-15 — DECIDED: page layout is read from `PS`, `SS`, `Iu`, `MS` and page text, and exported with `layout=True`
+
+**Context.** A MusicXML without `<defaults>` prints in MuseScore with the reader's own paper,
+staff size and breaks. The row-era `.mus` records the author's layout; the byte offsets were
+unverified guesses.
+
+**Evidence.** Three ETF text exports (the spec's field names, `docs/etfspec.pdf`) compared with
+what the decoder reads from the `.mus` beside each:
+
+| file | matched |
+|---|---|
+| Bruder sei nie ohne Hoffnung | `PS` 1 and 2: height 3367, width 2381, margins -186/217/30/-117 and -186/217/144/-144, percent 50, first system 1; `SS` 1-7: first measure, `mend`, margins, system percent 100, `above` (-227, -340); `pT(1)`: x, y, alignment of all three blocks (flags 40 centre, 20 right, 0 left); `Iu(0)` tops 0, 194, 436, 655, 880, 1158; `MS` widths 638, 638, 638, 640 ... |
+| Christus weint (Chor) | `PS` 1-5 (3368 x 2381, margins -144/144/144/-144, percent 82, first systems 1, 7, 11, 15, 21); `SS` 1-10 (top -80, bottom -193 or -96, first measure, `mend`, `above` -170/-57/-113); `pT` x, y, flags; `MS` widths 572, 370, 606, 360, 630 |
+| Kasnili Christa (_drucken_einzelstimmen) | `PS` (3366 x 2380, -144/227/144/-144, percent 165); `SS(1)`: top 0, left 140, right -43, bottom -346, `above` -246, system percent 49; `pT` x, y and the two flag values. The `.mus` of this file has 2 measures and the ETF 66, so `mend`, stretch and widths cannot be compared; the full `000 Kasnili Christa.MUS` is a different edit |
+
+Every offset agreed; none was changed. Two differences are not decoder errors: the horizontal
+stretch in the `.mus` is 2-3 hundredths higher than the ETF's (8563 against 8561, 10362 against
+10360), the ETF having been exported after Finale re-laid the page; and Bruder's page 2 has
+first system 5 in the `.mus` but 0 ("Finale decides") in the ETF. The `Iu` slot distance and
+the median-step gap, and `above` as a distance added to `top`, are consistent with the ETF
+values but the ETF does not name them (`Iu` is not documented in the spec), so they are
+inferences from the values.
+
+**Decision.** `Layout` (paper, margins, per-system margins/stretch/percent, system and page starts,
+staff gap, page 1 text) and `Measure.new_system/new_page/width` go into the IR; the exporter
+writes `<defaults>` (staff size = page percent x first system percent, paper and margins in
+tenths), `<credit>` for page 1 text, `<print new-system/new-page>` and measure `width`.
+`to_musicxml(score, layout=False)` omits all of it and is byte-identical to the export before
+this work.
+
+**Deliberately omitted.** A system's measure widths when their total (stored width x stretch x
+scale) is wider than the page's text area: in `000 Kasnili Christa.MUS` that makes MuseScore split the
+system, and it shows the staff scale is not always page x system percent (a resized staff).
+Breaks for pages and systems the file leaves to Finale (first measure 0). Per-system staff
+hiding (Finale's "optimize staves": Christus weint shows empty staves in MuseScore on pages
+that Finale fills with six systems), staff resize, page text on pages after the first.
+In MuseScore the page and system breaks land where the file puts them; the number of systems
+per page differs from Finale's where Finale hides empty staves or MuseScore spaces more widely.
