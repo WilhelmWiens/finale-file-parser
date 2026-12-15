@@ -952,3 +952,25 @@ on a staff with music (the Kasnili ETF's `mt(10,9)` is `a2` on a staff the file 
 and the offset's use.
 
 **Consequence.** Of the 140-file set, 8 files change (words added only); failures unchanged.
+
+## 2026-12-15 — DECIDED: `Sx` type 14 is a trill, exported as `<trill-mark>` only
+
+**Context.** Smart-shape type 14 (117 shapes in the 140-file set, 8 files with a reference) was
+untranslated. It is laid out like a hairpin: staff (+6), measure (+8), EDU position (+10) at the
+start, the end at +36/+38/+40; no entry is named.
+
+**Decision.** Read as a trill; the mark goes on the note whose onset is nearest the start position
+(`enigma.trills`, `to_ir._apply_trills`), written as `<notations><ornaments><trill-mark/>`. The
+extension line is not exported.
+
+**Evidence.** Finale-made MusicXML of the same pieces, trill marks ours/reference: `K trudu, k trudu`
+8/8 (shapes at measures 7, 10-15, 21; reference 6, 9-14, 20, pickup = measure 0), `Schitj dlja ...`
+3/3 (3, 9, 11), `Zuende an dein Feuer` 1/1 (measure 4), and in the last the type-5 shape is the
+octave shift (measure 94). The reference's `<wavy-line>` is present for the first and third file
+and absent for the second, with no word of the shape separating them (end positions 1355-3840
+with wavy, 601-1813 without, but a dotted half with 2231 has one), so it is not read. The
+`Kann nimmermehr` reference is an 19-measure excerpt and `Christos woskress`/`Budjtje` do not
+match (their shapes sit in staves the reference lacks), so they say nothing. **Unverified:** the
+end position and where the nearest-note rule fails (a note beside another within a few EDU).
+
+**Consequence.** Of the 140-file set, 8 files change, all by gaining `<trill-mark>`.

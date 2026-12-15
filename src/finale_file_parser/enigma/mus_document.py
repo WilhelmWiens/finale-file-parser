@@ -110,16 +110,9 @@ from finale_file_parser.version import mus as mus_header
 __all__ = ["UNTRANSLATED", "read_mus_document"]
 
 UNTRANSLATED = (
-    "Measure text in a .mus: `mt` (a text block on one measure of one staff) IS read and exported "
-    "as `<words>` on that staff -- see enigma.measure_text. Not read: its offset, its font and "
-    "size, the 2011-era record, and a block of inserts only (`^title()`). Evidence is the spec's "
-    "own example and the labels themselves (Vers 1, Refrain 2+3, Coda at consistent measures); "
-    "no Finale-made reference carries an `mt` on a staff that holds music.",
-    "Staff expressions in a .mus: `ED` (an expression on one entry: id, x, y, flags) IS read "
-    "and exported at its note as `<words>` or `<dynamics>`, through the same definition and text "
-    "as a score expression -- see enigma.expressions.staff_expressions_by_entry. Not read: the "
-    "offsets, the last word (0x8000 in 293 of 296 incidences, 0 in 3; meaning unknown, both "
-    "kinds exported), rehearsal marks, and an `ED` on an entry no staff places (stale).",
+    "Smart shapes in a .mus: type 14 (trill) IS read as a trill mark on the nearest note -- see "
+    "enigma.trills; its extension line (`<wavy-line>`) is not, the file's words do not say when "
+    "the reference draws one.",
     "Tempo in a .mus: `AC` (playback tempo changes) IS read as absolute quarter-note bpm and "
     "exported as a hidden metronome plus `<sound tempo>` on the top part -- see enigma.tempo. "
     "Not read: relative changes (flag bit 0: a percentage of the tempo in force), flag bit "
@@ -1297,6 +1290,27 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                     },
                 )
             )
+        elif (
+            tag == "Sx"
+            and rows.byte_order == "little"
+            and len(record.payload) >= _SX_START_POS + 4
+            and _u16(record.payload, 0, rows.byte_order) == _SX_TRILL
+        ):
+            # Type 14 is a trill; see `_SX_TRILL`. Placed like a hairpin's start: staff, measure
+            # and EDU position, no entry named.
+            payload, order = record.payload, rows.byte_order
+            out.append(
+                Record(
+                    tag="trill",
+                    attrs=attrs,
+                    text="",
+                    fields={
+                        "staff": str(_u16(payload, _SX_START_STAFF, order)),
+                        "measure": str(_u16(payload, _SX_START_MEASURE, order)),
+                        "edu": str(_u32(payload, _SX_START_POS, order)),
+                    },
+                )
+            )
         elif tag == "Sx" and cmper in attached and len(record.payload) >= _SX_END_ENTRY + 4:
             # ETF smart shape: a type word, then the left and right endpoints, each naming its
             # entry as a u32 (`Sx(507)` = type 15, start entry 3914, end entry 3918). Type 15 is
@@ -1779,6 +1793,16 @@ file), and the two other files with a reference disagree (it has hairpins the fi
 lacks ones the file has), so a record may be stale or the reference edited. In a 40-file sample
 every type 2 or 3 record has the same staff at both ends and an end no earlier than its start. The
 EDU positions are not snapped to notes in the file, the reference puts them on notes."""
+
+_SX_TRILL = 14
+"""An `Sx` of type 14 is a trill, laid out like a hairpin (staff, measure, EDU position).
+
+Against Finale-made MusicXML of the same pieces: `K trudu, k trudu` has 8 type-14 shapes at
+measures 7, 10-15 and 21 of staff 1 and the reference 8 trill marks at 6, 9-14 and 20 (one lower: a
+pickup is its measure 0), the notes the trills sit on; `Schitj dlja iisusa` 3 of 3 at measures 3, 9
+and 11 of staff 11; `Zuende an dein Feuer` 1 of 1 at measure 4 of staff 13. Type 5 there is the
+octave shift the reference holds at measure 94. Where the reference also draws an extension line
+(`<wavy-line>`) the file's own words do not say, so only the trill mark is read."""
 
 _ROWS_REPEAT_TAGS = {"BR", "ES", "EE"}
 

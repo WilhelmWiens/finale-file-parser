@@ -1041,3 +1041,8 @@ def test_a_staff_expression_is_written_before_its_note() -> None:
     children = [child.tag for child in measure]
     assert children.index("direction") < children.index("note")
     assert measure.findtext("direction/direction-type/words") == "a2"
+
+
+def test_a_trill_mark_is_an_ornament() -> None:
+    root = _tree(_score(_note(ornaments=("trill-mark",))))
+    assert root.find("part/measure/note/notations/ornaments/trill-mark") is not None

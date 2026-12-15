@@ -47,6 +47,7 @@ from finale_file_parser.enigma.tempo import tempos_by_measure
 from finale_file_parser.enigma.text import file_info, staff_names
 from finale_file_parser.enigma.timesig import TimeSignature as EnigmaTimeSignature
 from finale_file_parser.enigma.timesig import time_signatures
+from finale_file_parser.enigma.trills import trills_by_measure
 from finale_file_parser.enigma.tuplet import entry_chain, sounded_durations, tuplets_by_entry
 from finale_file_parser.ir import (
     Event,
@@ -168,6 +169,10 @@ def build_score(document: EnigmaDocument) -> Score:
 
     for cell in cells.values():
         _apply_beams(cell)
+    for (staff, measure), offsets in trills_by_measure(document).items():
+        found = cells.get((staff, measure))
+        if found is not None:
+            _apply_trills(found, offsets)
 
     signatures = time_signatures(document)
     clef_table = clef_definitions(document)
@@ -386,6 +391,29 @@ def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, .
             )
         )
     return tuple(out)
+
+
+def _apply_trills(cell: _Cell, offsets: tuple[Fraction, ...]) -> None:
+    """Put a trill mark on the note whose onset is nearest each position.
+
+    A rest never takes one. The lowest layer wins a tie, and the earlier note within a layer.
+    """
+    candidates: list[tuple[Fraction, int, int]] = []
+    for layer in sorted(cell.events_by_layer):
+        onset = Fraction(0)
+        for index, event in enumerate(cell.events_by_layer[layer]):
+            if event.pitches:
+                candidates.append((onset, layer, index))
+            onset += event.duration
+    for target in offsets:
+        if not candidates:
+            return
+        _, layer, index = min(candidates, key=lambda c: (abs(c[0] - target), c[1], c[2]))
+        event = cell.events_by_layer[layer][index]
+        if "trill-mark" not in event.ornaments:
+            cell.events_by_layer[layer][index] = replace(
+                event, ornaments=(*event.ornaments, "trill-mark")
+            )
 
 
 def _apply_beams(cell: _Cell) -> None:

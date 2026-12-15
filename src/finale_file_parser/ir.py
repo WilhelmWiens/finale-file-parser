@@ -199,6 +199,9 @@ class Event:
     harmonies: tuple[Harmony, ...] = ()
     """Chord symbols attached to this event, in document order."""
 
+    ornaments: tuple[str, ...] = ()
+    """MusicXML ornament names on this event -- ``trill-mark``."""
+
     expressions: tuple[Expression, ...] = ()
     """Staff expressions (Finale `ED`) attached to this entry: dynamics and words printed at
     this note, as against `Measure.expressions`, which belong to the measure."""

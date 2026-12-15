@@ -862,7 +862,8 @@ def _append_note(
     fermata = not chord and "fermata" in event.articulations
     digits = () if chord else event.fingerings
     slurs = () if chord else event.slurs
-    if event.tie_start or event.tie_end or marks or digits or slurs or fermata:
+    ornaments = () if chord else event.ornaments
+    if event.tie_start or event.tie_end or marks or digits or slurs or fermata or ornaments:
         notations = ET.SubElement(note, "notations")
         if event.tie_end:
             ET.SubElement(notations, "tied", type="stop")
@@ -870,6 +871,10 @@ def _append_note(
             ET.SubElement(notations, "tied", type="start")
         for role, number in slurs:
             ET.SubElement(notations, "slur", type=role, number=str(number))
+        if ornaments:
+            ornament_node = ET.SubElement(notations, "ornaments")
+            for name in ornaments:
+                ET.SubElement(ornament_node, name)
         if fermata:
             ET.SubElement(notations, "fermata", type="upright")
         if marks:
