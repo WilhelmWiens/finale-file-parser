@@ -455,3 +455,29 @@ def test_a_chosen_font_reading_overrides_the_heuristic(tmp_path: Path) -> None:
     [use] = text_font_uses(path)
     assert (use.font, use.default) == ("Unknown", "latin")
     assert use.previews["keyboard"] == "нет нет нет"
+
+
+def _gfw(measure: int, frame: int, number: int) -> bytes:
+    """A 3.x hold with a creation number in word 3 (byte 6)."""
+    return _details_row(1, measure, "GF", frame, 0, 0, number)
+
+
+def _out_of_order(*, number: int = 5) -> bytes:
+    """Measure 1 names frame 2; measure 2 names none, and its own number 2 is taken."""
+    return _file().replace(_gf(1, 1), _gfw(1, 2, 6)).replace(_gf(2, 2), _gfw(2, 0, number))
+
+
+def test_a_frameless_hold_created_just_before_an_anchor_takes_the_frame_below_it(
+    tmp_path: Path,
+) -> None:
+    """Created first, measure 2's hold owns the frame just below the anchor's: frame 1."""
+    assert _notes(_write(tmp_path / "order.mus", _out_of_order())) == 3
+
+
+def test_creation_order_needs_a_word_3(tmp_path: Path) -> None:
+    assert _notes(_write(tmp_path / "none.mus", _out_of_order(number=0))) == 1
+
+
+def test_creation_order_keeps_no_frame_whose_length_differs(tmp_path: Path) -> None:
+    data = _out_of_order().replace(_entry(2, 1, 3, 1536, 2), _entry(2, 1, 3, 768, 2))
+    assert _notes(_write(tmp_path / "short.mus", data)) == 1

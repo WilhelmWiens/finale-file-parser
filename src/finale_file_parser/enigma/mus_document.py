@@ -500,6 +500,11 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         filled = _holds_by_measure_number(rows, gfholds, frames, entries)
         if filled != gfholds:
             gfholds, kept = filled, _live_entries(entries, frames, filled)
+    if legacy:
+        # See `_CREATION_ORDER`; a file no frame reaches gets the unanchored reading too.
+        filled = _holds_by_creation_order(rows, gfholds, frames, entries, unanchored=not kept)
+        if filled != gfholds:
+            gfholds, kept = filled, _live_entries(entries, frames, filled)
     if entries and not kept:
         # The pool holds music but no frame reaches any of it. Pruning would
         # leave an empty pool and `build_score` would return a Score with no
@@ -1429,6 +1434,133 @@ def _holds_by_measure_number(
                 attrs=record.attrs,
                 text=record.text,
                 fields={**record.fields, "frame1": str(measure)},
+            )
+        out.append(record)
+    return out
+
+
+_GF_3X_SEQUENCE = 3
+_CREATION_ORDER = """A 3.x hold with no frame in word 0 but a word 3: frames sit in creation order.
+
+Word 3 (byte 6) of a 3.x `GF` is a running number that rises with the order the holds were made
+(not the measure order, not a frame number: 109-169 in a file with 68 frames). Holds that carry a
+frame in word 0 are the anchors; in 3 of 3 files read closely (`o_mol_vc.MUS`, `du_gr_bs.MUS`,
+`G_GNA001.MUS`) the holds between two anchors, in word-3 order, take the frames just below the
+next anchor, one each, and the anchor's own layer-2 frame is the one after it (so an anchor is
+followed by a step of 2): frames 1-91 and 1-68 are used up exactly (59 holds + 32 anchors = 91;
+61 + 7 = 68), with no gap and no overlap. `Blagadarju tebja, sasdatel.MUS` has staff 2 between two
+runs of staff 1, and the frames just below the next anchor are the bass-register ones
+(17-26); word 3 itself reads 8 too low there.
+Taken only where every frame of the run exists, is claimed by no hold, and fills its measure. See
+`docs/DECISIONS.md`."""
+
+
+def _holds_by_creation_order(
+    rows: MusRows,
+    gfholds: list[Record],
+    frames: dict[int, tuple[int, int, int | None]],
+    entries: tuple[Record, ...],
+    unanchored: bool = False,
+) -> list[Record]:
+    """`gfholds`, with frameless 3.x holds that carry a word 3 given frames by `_CREATION_ORDER`.
+
+    With `unanchored`, a file where no hold names a frame at all takes frame k for the k-th hold
+    in word-3 order; the caller passes it only for a file that would otherwise be refused.
+    """
+    by_num = {int(r.attrs["entnum"]): r for r in entries}
+    sequence: list[tuple[int, int, int, Record, int | None]] = []
+    for record in gfholds:
+        if record.tag != "gfhold":
+            continue
+        staff = int(record.attrs["cmper1"])
+        measure = int(record.attrs["cmper2"])
+        raw = rows.details.get(("GF", staff, measure))
+        if raw is None or len(raw.payload) < 2 * (_GF_3X_SEQUENCE + 1) or staff == 32767:
+            continue
+        number = _u16(raw.payload, 2 * _GF_3X_SEQUENCE, rows.byte_order)
+        if not number:
+            continue
+        named = _u16(raw.payload, 0, rows.byte_order)
+        frame = int(str(record.fields["frame1"])) if "frame1" in record.fields else None
+        if named and frame is None:
+            frame = -1  # names a frame that is not there: a wall
+        sequence.append((number, staff, measure, record, frame))
+    sequence.sort(key=lambda item: item[:3])
+    claimed = {
+        int(str(r.fields["frame1"])) for r in gfholds if r.tag == "gfhold" and "frame1" in r.fields
+    }
+
+    def fits(frame: int, measure: int) -> bool:
+        span = frames.get(frame)
+        return (
+            span is not None
+            and frame not in claimed
+            and _frame_edu(span, by_num) == _measure_edu(rows, measure)
+        )
+
+    given: dict[tuple[int, int], dict[str, str]] = {}
+    if unanchored and sequence and all(item[4] is None for item in sequence):
+        ordered = sorted(frames)
+        if len(ordered) >= len(sequence):
+            for (_, staff, measure, _, _), frame in zip(sequence, ordered, strict=False):
+                if not fits(frame, measure):
+                    return gfholds
+                claimed.add(frame)
+                given[(staff, measure)] = {"frame1": str(frame)}
+    else:
+        index = 0
+        while index < len(sequence):
+            if sequence[index][4] is not None:
+                index += 1
+                continue
+            end = index
+            while end < len(sequence) and sequence[end][4] is None:
+                end += 1
+            run = sequence[index:end]
+            if end < len(sequence) and sequence[end][4] is not None and sequence[end][4] != -1:
+                top = int(str(sequence[end][4])) - len(run)
+                chosen = list(range(top, top + len(run)))
+                floor = sequence[index - 1][4] if index and sequence[index - 1][4] else 0
+                ok = (
+                    top > int(str(floor))
+                    and all(fits(frame, item[2]) for frame, item in zip(chosen, run, strict=True))
+                    and len(set(chosen)) == len(chosen)
+                )
+                if ok:
+                    for frame, item in zip(chosen, run, strict=True):
+                        claimed.add(frame)
+                        given[(item[1], item[2])] = {"frame1": str(frame)}
+            index = end
+        # The layer-2 frame of an anchor is the one after it, when the next hold skips exactly it.
+        for position, item in enumerate(sequence[:-1]):
+            own = given.get((item[1], item[2]), {}).get("frame1") or (
+                str(item[4]) if item[4] and item[4] > 0 else None
+            )
+            after = sequence[position + 1]
+            following = given.get((after[1], after[2]), {}).get("frame1") or (
+                str(after[4]) if after[4] and after[4] > 0 else None
+            )
+            if (
+                own is not None
+                and following is not None
+                and "frame2" not in item[3].fields
+                and int(following) == int(own) + 2
+                and fits(int(own) + 1, item[2])
+            ):
+                claimed.add(int(own) + 1)
+                given.setdefault((item[1], item[2]), {})["frame2"] = str(int(own) + 1)
+    if not given:
+        return gfholds
+    out: list[Record] = []
+    for record in gfholds:
+        key = (int(record.attrs.get("cmper1", "0")), int(record.attrs.get("cmper2", "0")))
+        extra = given.get(key)
+        if record.tag == "gfhold" and extra:
+            record = Record(
+                tag=record.tag,
+                attrs=record.attrs,
+                text=record.text,
+                fields={**record.fields, **extra},
             )
         out.append(record)
     return out
