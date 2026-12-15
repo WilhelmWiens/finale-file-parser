@@ -999,3 +999,23 @@ def test_two_hairpins_over_one_held_note_both_span_it() -> None:
         ("crescendo", "1"),
         ("diminuendo", "2"),
     ]
+
+
+def test_a_chord_symbol_is_written_before_its_note() -> None:
+    from finale_file_parser.ir import Harmony
+
+    harmony = Harmony("B", -1, "minor-seventh", text="m7", bass_step="E", bass_alter=-1)
+    root = _tree(_score(_note(harmonies=(harmony,))))
+    measure = root.find("part/measure")
+    assert measure is not None
+    children = [child.tag for child in measure]
+    assert children.index("harmony") < children.index("note")
+    node = measure.find("harmony")
+    assert node is not None
+    assert node.findtext("root/root-step") == "B"
+    assert node.findtext("root/root-alter") == "-1"
+    kind = node.find("kind")
+    assert kind is not None
+    assert (kind.text, kind.get("text")) == ("minor-seventh", "m7")
+    assert node.findtext("bass/bass-step") == "E"
+    assert node.findtext("bass/bass-alter") == "-1"

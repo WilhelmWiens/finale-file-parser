@@ -1,0 +1,104 @@
+"""Unit tests for chord symbols, on synthetic records (no corpus file is involved)."""
+
+from __future__ import annotations
+
+from finale_file_parser.enigma.chords import (
+    chord_symbols_by_entry,
+    harmony_in_key,
+    kind_for_intervals,
+)
+from finale_file_parser.enigma.document import (
+    DetailsPool,
+    EnigmaDocument,
+    EntriesPool,
+    OptionsPool,
+    OthersPool,
+    Pool,
+    Record,
+    TextsPool,
+)
+from finale_file_parser.enigma.key import decode_key
+
+EMPTY: tuple[Record, ...] = ()
+
+
+def document(
+    assigns: tuple[tuple[int, int, int, int], ...], suffixes: dict[int, tuple[str, str]]
+) -> EnigmaDocument:
+    others = tuple(
+        Record(
+            tag="chordSuffix",
+            attrs={"cmper": str(cmper)},
+            text="",
+            fields={"text": text, "intervals": intervals},
+        )
+        for cmper, (text, intervals) in suffixes.items()
+    )
+    details = tuple(
+        Record(
+            tag="chordAssign",
+            attrs={"cmper1": str(entnum >> 16), "cmper2": str(entnum & 0xFFFF), "inci": str(i)},
+            text="",
+            fields={"root": str(root), "bass": str(bass), "suffix": str(suffix)},
+        )
+        for i, (entnum, root, bass, suffix) in enumerate(assigns)
+    )
+    return EnigmaDocument(
+        version="test",
+        header=Pool(records=EMPTY),
+        mappings=Pool(records=EMPTY),
+        options=OptionsPool(records=EMPTY),
+        others=OthersPool(records=others),
+        details=DetailsPool(records=details),
+        entries=EntriesPool(records=EMPTY),
+        texts=TextsPool(records=EMPTY),
+    )
+
+
+def test_the_quality_comes_from_the_playback_not_the_letters() -> None:
+    assert kind_for_intervals((3, 7, 10)) == "minor-seventh"
+    assert kind_for_intervals((4, 7)) == "major"
+    assert kind_for_intervals((1, 2, 3)) == "other"
+
+
+def test_the_root_is_a_degree_of_the_key() -> None:
+    """Degree 3 of D major is G; the same word in C major is F."""
+    doc = document(((5, 0x63, 0, 1),), {1: ("", "4,7")})
+    (symbol,) = chord_symbols_by_entry(doc)[5]
+    d_major = harmony_in_key(symbol, decode_key(2))
+    c_major = harmony_in_key(symbol, decode_key(0))
+    assert (d_major.root_step, d_major.root_alter) == ("G", 0)
+    assert (c_major.root_step, c_major.root_alter) == ("F", 0)
+
+
+def test_the_key_signature_gives_the_accidental() -> None:
+    """Degree 6 of D major is C sharp."""
+    doc = document(((5, 0x66, 0, 1),), {1: ("m", "3,7")})
+    (symbol,) = chord_symbols_by_entry(doc)[5]
+    harmony = harmony_in_key(symbol, decode_key(2))
+    assert (harmony.root_step, harmony.root_alter, harmony.kind) == ("C", 1, "minor")
+
+
+def test_an_alteration_nibble_moves_the_root() -> None:
+    doc = document(((5, 0x140, 0, 1),), {1: ("", "4,7")})
+    (symbol,) = chord_symbols_by_entry(doc)[5]
+    assert harmony_in_key(symbol, decode_key(0)).root_alter == 1
+
+
+def test_a_shown_bass_makes_a_slash_chord() -> None:
+    doc = document(((5, 0x40, 0x42, 1),), {1: ("", "4,7")})
+    (symbol,) = chord_symbols_by_entry(doc)[5]
+    harmony = harmony_in_key(symbol, decode_key(0))
+    assert (harmony.bass_step, harmony.bass_alter) == ("E", 0)
+
+
+def test_a_chord_that_is_not_shown_is_playback_only() -> None:
+    assert chord_symbols_by_entry(document(((5, 0x20, 0, 1),), {1: ("", "4,7")})) == {}
+
+
+def test_unknown_root_bits_are_skipped_not_guessed() -> None:
+    assert chord_symbols_by_entry(document(((5, 0x4000 | 0x40, 0, 1),), {1: ("", "4,7")})) == {}
+
+
+def test_a_missing_suffix_is_skipped() -> None:
+    assert chord_symbols_by_entry(document(((5, 0x40, 0, 9),), {})) == {}

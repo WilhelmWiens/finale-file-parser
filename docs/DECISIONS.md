@@ -866,3 +866,22 @@ change, every one gaining notes only (+1 to +129). **Unverified:** no reference 
 them; the check is the exact use of the frame range and the length fit. Still open: "Blagadarju
 tebja, sasdatel" staff 4 (2 holds with word 3 0) and frames 9-16, 36-53 unreached; `G_GNA001.MUS`
 frames 1-7 and 47 unreached (possibly stale).
+
+## 2026-12-15 — DECIDED: chord symbols are read from `.mus` `CH`, named by playback, exported as `<harmony>`
+
+**Context.** `CH` entry details place a chord on an entry (`root`, `bass`, `suffix` words); the
+suffix's printed characters (`IV`) are drawn in a font the file does not let us resolve.
+
+**Decision.** `enigma.chords` reads shown chords only. The root word is a scale degree of the
+key at that measure plus an alteration nibble (see its docstring); the quality comes from the
+suffix's `IK` playback intervals mapped to a MusicXML `kind`, not from the letters. Text is kept
+as `kind@text` only if plain ASCII, and dropped for plain major (kc400 draws `n`, a glyph). A chord
+with unexplained flag bits, a missing suffix or no playback is skipped, not guessed.
+
+**Evidence.** ETF spec (`^CH(0,1) 97 99 1 0 10`, shown/played bits). Real files: `Menschen die ihr
+wart verloren.MUS` (D major) reads D A D Bm E A D, and `kc400.MUS` (E major) E A B F# -- the
+progressions of the songs; MuseScore imports and prints them. **Unverified:** no paired `.musx` or
+oracle; the `E` in D major reads as a major triad (it may be E7 in the print).
+**Consequence.** 15 of the 140 small-set files change, every one of them gains `<harmony>`; OK
+unchanged. Left out and not attempted: `mt`, `ED`, `CN`, `Sx` type 14, slur direction, `AC`
+(no evidence checked this session).

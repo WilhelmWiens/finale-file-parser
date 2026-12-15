@@ -15,6 +15,7 @@ from fractions import Fraction
 from finale_file_parser.enigma.articulations import articulations_by_entry
 from finale_file_parser.enigma.barlines import barline_styles
 from finale_file_parser.enigma.beams import BeamedNote, beams_for
+from finale_file_parser.enigma.chords import chord_symbols_by_entry, harmony_in_key
 from finale_file_parser.enigma.clef import (
     Clef,
     ClefSign,
@@ -47,6 +48,7 @@ from finale_file_parser.enigma.tuplet import entry_chain, sounded_durations, tup
 from finale_file_parser.ir import (
     Event,
     Expression,
+    Harmony,
     Lyric,
     Measure,
     Part,
@@ -119,6 +121,7 @@ def build_score(document: EnigmaDocument) -> Score:
     transpositions = _transpositions(document)
     lyrics = lyrics_by_entry(document)
     articulations = articulations_by_entry(document)
+    chords = chord_symbols_by_entry(document)
     fingerings = fingerings_by_entry(document)
     slurs = slurs_by_entry(document, location, {n: i for i, n in enumerate(chain.order)})
 
@@ -150,6 +153,10 @@ def build_score(document: EnigmaDocument) -> Score:
                     articulations=articulations.get(entnum, ()),
                     fingerings=fingerings.get(entnum, ()),
                     slurs=slurs.get(entnum, ()),
+                    harmonies=tuple(
+                        harmony_in_key(chord, decode_key(here.key_signature))
+                        for chord in chords.get(entnum, ())
+                    ),
                 )
             )
 
@@ -463,6 +470,7 @@ def _event(
     articulations: tuple[str, ...] = (),
     fingerings: tuple[str, ...] = (),
     slurs: tuple[tuple[str, int], ...] = (),
+    harmonies: tuple[Harmony, ...] = (),
 ) -> Event:
     entry = read_entry(record)
     key = decode_key(key_raw)
@@ -502,6 +510,7 @@ def _event(
         articulations=articulations,
         slurs=slurs,
         fingerings=fingerings,
+        harmonies=harmonies,
     )
 
 
