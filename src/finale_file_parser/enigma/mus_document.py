@@ -113,6 +113,8 @@ UNTRANSLATED = (
     "Smart shapes in a .mus: type 14 (trill) IS read as a trill mark on the nearest note -- see "
     "enigma.trills; its extension line (`<wavy-line>`) is not, the file's words do not say when "
     "the reference draws one.",
+    "Slur direction (above/below) and notehead changes (`CN`, a size percentage) in a .mus are "
+    "not read: see the 'LEFT OUT' entry in docs/DECISIONS.md for the evidence.",
     "Tempo in a .mus: `AC` (playback tempo changes) IS read as absolute quarter-note bpm and "
     "exported as a hidden metronome plus `<sound tempo>` on the top part -- see enigma.tempo. "
     "Not read: relative changes (flag bit 0: a percentage of the tempo in force), flag bit "

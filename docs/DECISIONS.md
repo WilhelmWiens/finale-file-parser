@@ -974,3 +974,19 @@ match (their shapes sit in staves the reference lacks), so they say nothing. **U
 end position and where the nearest-note rule fails (a note beside another within a few EDU).
 
 **Consequence.** Of the 140-file set, 8 files change, all by gaining `<trill-mark>`.
+
+## 2026-12-15 — LEFT OUT: slur direction (`Sx` type 15), notehead changes (`CN`)
+
+**Slur direction.** Only `Zuende an dein Feuer` carries explicit placements (52 slurs, 14 in
+checkable staves). Stored slurs differ in the last word of each endpoint (0x4100 vs 0x4200) and in
+the sign of the y offset. Those agree with the reference's above/below for 12 of 14, but the stem
+rule (slur against the stem of its first note) gets 21 of 23 on the same file, and the two
+slurs the stored words get wrong are the same two the stem rule gets wrong -- so the words follow the stems and say
+nothing a user chose. In the other file with placements (`Kann nimmermehr`) every slur has zero offsets and no direction
+word, and the reference places them below, with stems up. No separate direction field was found.
+MuseScore places an unplaced slur by stems already. Not exported.
+
+**Notehead changes (`CN`).** The ETF example `^CN(0,1) 1 50 0 0 0` is a size reduction of note 1 to
+50%; the two shapes in the set (`G_Gnade.mus`, `1 85 0 0 0` on entries 368 and 375) are the same
+record with 85. MusicXML sizes are `cue`/`grace-cue`/`large`, not percentages, and no reference
+carries one. Not exported.
