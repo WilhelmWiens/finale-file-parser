@@ -37,7 +37,7 @@ def document(
     details = tuple(
         Record(
             tag="chordAssign",
-            attrs={"entry": str(entnum), "inci": str(i)},
+            attrs={"cmper1": str(entnum >> 16), "cmper2": str(entnum & 0xFFFF), "inci": str(i)},
             text="",
             fields={"root": str(root), "bass": str(bass), "suffix": str(suffix)},
         )

@@ -109,7 +109,9 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
     }
     out: dict[int, list[ChordSymbol]] = {}
     for record in document.details.of_tag(_ASSIGN):
-        entnum = field_int(record.attrs.get("entry"))
+        high = field_int(record.attrs.get("cmper1"))
+        low = field_int(record.attrs.get("cmper2"))
+        entnum = None if high is None or low is None else (high << 16) | low
         root = field_int(record.fields.get("root"))
         bass = field_int(record.fields.get("bass")) or 0
         suffix_id = field_int(record.fields.get("suffix")) or 0

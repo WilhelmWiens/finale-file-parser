@@ -1678,15 +1678,15 @@ def _rows_chords(rows: MusRows) -> list[Record]:
     for (tag, cmper1, cmper2), record in rows.details.items():
         if tag != "CH":
             continue
-        entnum = (cmper1 << 16) | cmper2
         for index in range(len(record.payload) // _ROWS_CHORD_INCIDENCE):
             at = index * _ROWS_CHORD_INCIDENCE
             out.append(
                 Record(
                     tag="chordAssign",
-                    # Not `entnum`: that attribute marks a record with a numeric 2011 tag in
-                    # `mus_details.ENTRY_DETAIL_TAGS`, and a `CH` has none identified.
-                    attrs={"entry": str(entnum), "inci": str(index)},
+                    # Keyed by the raw (cmper1, cmper2), not `entnum`: that attribute marks a
+                    # record with a numeric 2011 tag in `mus_details.ENTRY_DETAIL_TAGS`, and a
+                    # `CH` has none identified. `enigma.chords` joins them back into an entry.
+                    attrs={"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(index)},
                     text="",
                     fields={
                         "root": str(_u16(record.payload, at, rows.byte_order)),
