@@ -34,6 +34,7 @@ from finale_file_parser.enigma.groups import staff_groups, staff_order
 from finale_file_parser.enigma.hairpins import wedges_by_measure
 from finale_file_parser.enigma.jumps import jumps_by_measure
 from finale_file_parser.enigma.key import Mode, decode_key
+from finale_file_parser.enigma.layout import measure_widths, read_layout
 from finale_file_parser.enigma.location import effective_keys, locate_entries
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
 from finale_file_parser.enigma.lyrics import lyrics_by_entry
@@ -49,6 +50,7 @@ from finale_file_parser.ir import (
     Event,
     Expression,
     Harmony,
+    Layout,
     Lyric,
     Measure,
     Part,
@@ -210,6 +212,8 @@ def build_score(document: EnigmaDocument) -> Score:
         )
         for staff in staves
     ]
+    layout = read_layout(document)
+    parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]
     return Score(
         parts=tuple(parts),
         groups=_groups(document, [part.id for part in parts]),
@@ -218,7 +222,27 @@ def build_score(document: EnigmaDocument) -> Score:
         composer=info.get("composer", ""),
         lyricist=info.get("lyricist", ""),
         arranger=info.get("arranger", ""),
+        layout=layout,
         metadata={k: v for k, v in info.items() if k not in _SCORE_INFO},
+    )
+
+
+def _with_layout(part: Part, layout: Layout | None, widths: dict[int, int]) -> Part:
+    """`part` with each measure marked where a system or page starts and how wide it is."""
+    if layout is None:
+        return part
+    first = part.measures[0].number if part.measures else None
+    return replace(
+        part,
+        measures=tuple(
+            replace(
+                measure,
+                new_system=measure.number in layout.system_starts and measure.number != first,
+                new_page=measure.number in layout.page_starts and measure.number != first,
+                width=widths.get(measure.number),
+            )
+            for measure in part.measures
+        ),
     )
 
 

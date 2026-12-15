@@ -15,12 +15,16 @@ from finale_file_parser.ir import (
     Ending,
     Event,
     Expression,
+    Layout,
     Lyric,
     Measure,
+    PageGeometry,
+    PageText,
     Part,
     PartGroup,
     Pitch,
     Score,
+    SystemGeometry,
     TimeSignature,
     Voice,
 )
@@ -1019,3 +1023,70 @@ def test_a_chord_symbol_is_written_before_its_note() -> None:
     assert (kind.text, kind.get("text")) == ("minor-seventh", "m7")
     assert node.findtext("bass/bass-step") == "E"
     assert node.findtext("bass/bass-alter") == "-1"
+
+
+def _laid_out_score() -> Score:
+    def measure(number: int, **kwargs: object) -> Measure:
+        return Measure(
+            number=number,
+            voices=(Voice(number=1, events=(_note(),)),),
+            **kwargs,  # type: ignore[arg-type]
+        )
+
+    layout = Layout(
+        page=PageGeometry(
+            height=3367, width=2381, top=186, left=217, bottom=30, right=117, percent=50
+        ),
+        systems=(
+            SystemGeometry(first_measure=1, top=0, above=227, percent=100),
+            SystemGeometry(first_measure=2, top=0, above=340, percent=100),
+        ),
+        system_starts=(1, 2),
+        staff_gap=129,
+        page_text=(PageText(text="Title", x=-48, y=185, size=22, align="center"),),
+    )
+    part = Part(
+        id="P1",
+        name="Flute",
+        measures=(measure(1, width=600), measure(2, new_system=True), measure(3, new_page=True)),
+    )
+    return Score(parts=(part,), layout=layout)
+
+
+def test_layout_off_is_the_export_of_a_score_without_layout() -> None:
+    plain = Score(
+        parts=tuple(
+            Part(
+                id=p.id,
+                name=p.name,
+                measures=tuple(Measure(number=m.number, voices=m.voices) for m in p.measures),
+            )
+            for p in _laid_out_score().parts
+        )
+    )
+    assert to_musicxml(_laid_out_score(), layout=False) == to_musicxml(plain)
+
+
+def test_layout_on_writes_defaults_credit_breaks_and_widths() -> None:
+    root = _tree(_laid_out_score())
+    assert root.findtext("./defaults/scaling/millimeters") == "4.23"
+    assert root.findtext("./defaults/page-layout/page-height") == "2805.83"
+    assert root.findtext("./defaults/page-layout/page-margins/left-margin") == "180.83"
+    assert root.findtext("./defaults/staff-layout/staff-distance") == "53.75"
+    credit = root.find("./credit/credit-words")
+    assert credit is not None
+    assert credit.text == "Title"
+    assert credit.get("justify") == "center"
+    measures = root.findall("./part/measure")
+    assert measures[0].get("width") == "250"
+    assert measures[0].find("print") is None
+    assert measures[1].find("print") is not None
+    assert measures[1].find("print").get("new-system") == "yes"
+    assert measures[2].find("print").get("new-page") == "yes"
+    # print is the first child, as the schema requires
+    assert measures[1][0].tag == "print"
+
+
+def test_a_score_with_no_layout_exports_the_same_either_way() -> None:
+    score = _score(_note())
+    assert to_musicxml(score) == to_musicxml(score, layout=False)

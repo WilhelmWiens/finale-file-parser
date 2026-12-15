@@ -528,13 +528,13 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
 
     others = _lift_silent_top_staff_marks(rows, tuple(_rows_others(rows, frames)), gfholds)
 
-    def build(records: list[Record]) -> EnigmaDocument:
+    def build(records: list[Record], credits: tuple[Record, ...] = ()) -> EnigmaDocument:
         return EnigmaDocument(
             version=_VERSION,
             header=Pool(records=_EMPTY),
             mappings=Pool(records=_EMPTY),
             options=OptionsPool(records=tuple(_rows_options(rows, legacy_3x=legacy))),
-            others=OthersPool(records=others),
+            others=OthersPool(records=(*others, *credits)),
             details=DetailsPool(records=tuple(gfholds)),
             entries=EntriesPool(records=kept),
             texts=TextsPool(records=tuple(records)),
@@ -547,7 +547,11 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         for each in staff_names(build(texts)).values()
         for name in (each.full, each.abbreviated)
     } - {""}
-    return build(_texts_with_credits(rows, texts, names, fallback))
+    full = _texts_with_credits(rows, texts, names, fallback)
+    title = next(
+        (r.text for r in full if r.tag == "fileInfo" and r.attrs.get("type") == "title"), ""
+    )
+    return build(full, tuple(_credit_records(_page_blocks(rows, texts, fallback), title)))
 
 
 _SCORE_WIDE_KINDS = 0x10 | 0x08
@@ -659,6 +663,9 @@ class _PageBlock:
     fonts: int
     """How many distinct fonts the block sets. A name in a second font may be a Cyrillic font read
     as Latin letters (`Arr.: F Lfdsltyrj`), which no text check can tell from a name."""
+    y: int = 0
+    raw: str = ""
+    """The block's markup, before it is reduced to text."""
 
 
 _PAGE_ALIGN = 0x3C
@@ -738,6 +745,7 @@ def _page_blocks(rows: MusRows, texts: list[Record], fallback: str) -> list[_Pag
                 continue
             body = " ".join(plain_text(raw).split())
             x = _u16(record.payload, at + 2, rows.byte_order)
+            y = _u16(record.payload, at + 4, rows.byte_order)
             out.append(
                 _PageBlock(
                     body=body if body and "^" not in body and "^title(" not in raw else "",
@@ -746,8 +754,44 @@ def _page_blocks(rows: MusRows, texts: list[Record], fallback: str) -> list[_Pag
                     align=_u16(record.payload, at + 10, rows.byte_order) & _PAGE_ALIGN,
                     x=x - 0x10000 if x >= 0x8000 else x,
                     fonts=_font_count(raw, fallback),
+                    y=y - 0x10000 if y >= 0x8000 else y,
+                    raw=raw,
                 )
             )
+    return out
+
+
+_CREDIT_ALIGN = {_ALIGN_LEFT: "left", _ALIGN_RIGHT: "right", 0x28: "center"}
+_DEFAULT_CREDIT_SIZE = 12
+
+
+def _credit_records(blocks: list[_PageBlock], title: str) -> list[Record]:
+    """A `pageCredit` per text block of page 1 that has words to show.
+
+    `x` is from the left margin, the text area's centre or the right margin by `align`; `y` is
+    above the top margin (negative below), as `pT` stores them (`^pT(1) 3 592 -904`). A block
+    that is only an insert shows File Info's title when that is known and is skipped otherwise.
+    """
+    out = []
+    for index, block in enumerate(blocks):
+        text = block.body
+        if not text and "^title(" in block.raw and title:
+            text = " ".join(plain_text(block.raw.replace("^title()", title)).split())
+        if not text or "^" in text:
+            continue
+        out.append(
+            Record(
+                tag="pageCredit",
+                attrs={"cmper": str(index)},
+                text=text,
+                fields={
+                    "x": str(block.x),
+                    "y": str(block.y),
+                    "size": str(block.size or _DEFAULT_CREDIT_SIZE),
+                    "align": _CREDIT_ALIGN.get(block.align, "left"),
+                },
+            )
+        )
     return out
 
 
@@ -1159,6 +1203,14 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                     | _composite_time(rows, record.payload),
                 )
             )
+        elif tag in ("PS", "SS"):
+            layout = _page_or_system_spec(tag, record.payload, rows.byte_order)
+            if layout is not None:
+                out.append(Record(tag=layout[0], attrs=attrs, text="", fields=layout[1]))
+        elif tag == "Iu" and cmper == 0:
+            gap = _staff_gap(record.payload, rows.byte_order)
+            if gap is not None:
+                out.append(Record(tag="staffGap", attrs=attrs, text="", fields={"gap": str(gap)}))
         elif tag == "IS":
             staff_fields = _row_staff_transposition(record.payload, rows.byte_order)
             staff_fields.update(_staff_names(record.payload, rows.byte_order))
@@ -2578,6 +2630,88 @@ def _staff_names(payload: bytes, order: ByteOrder = "little") -> dict[str, str]:
     return out
 
 
+_Fields = dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]]
+
+_STAFF_HEIGHT = 96
+"""EVPU from a staff's top line to its bottom: four spaces of 24."""
+
+_PS_WORDS = 6
+"""A page spec or staff system spec is two 12-byte incidences of six words. Files of 1997-1998
+store only the first (`incidences == 1`); the later words (margins, `mend`, stretch) are then
+absent."""
+
+_PAGE_EVPU_RANGE = range(288, 28_800)
+"""A paper side between one and a hundred inches; anything else is not a page spec."""
+
+
+def _i16(payload: bytes, offset: int, order: ByteOrder = "little") -> int:
+    return int.from_bytes(payload[offset : offset + 2], order, signed=True)
+
+
+def _page_or_system_spec(tag: str, payload: bytes, order: ByteOrder) -> tuple[str, _Fields] | None:
+    """`PS` as a `pageSpec` and `SS` as a `staffSystemSpec`, with the ETF spec's field names.
+
+    `PS`: height and width are 32-bit (each followed by a zero word), then `stavestr` (first
+    system on the page) and a flag word; the second incidence holds the top, left, bottom and
+    right margins (top and right stored negative) and the page reduction percent.
+    `SS`: top, left, right, bottom, `mestart` (first measure), flags; then `mend` (first measure
+    of the next system, 0 = Finale decides), the horizontal stretch in hundredths of a percent
+    as a high and low word, the system's own percent, and a distance above the system
+    (the file's own name for it is unknown; it adds to `top` in the gap before the system).
+    """
+    if len(payload) < _PS_WORDS * 2:
+        return None
+    if tag == "PS":
+        height, width = _u32(payload, 0, order), _u32(payload, 4, order)
+        if height not in _PAGE_EVPU_RANGE or width not in _PAGE_EVPU_RANGE:
+            return None
+        page: _Fields = {
+            "height": str(height),
+            "width": str(width),
+            "firstSystem": str(_u16(payload, 8, order)),
+        }
+        if len(payload) >= 4 * _PS_WORDS:
+            page.update(
+                top=str(_i16(payload, 12, order)),
+                left=str(_i16(payload, 14, order)),
+                bottom=str(_i16(payload, 16, order)),
+                right=str(_i16(payload, 18, order)),
+                percent=str(_u16(payload, 20, order)),
+            )
+        return "pageSpec", page
+    system: _Fields = {
+        "top": str(_i16(payload, 0, order)),
+        "left": str(_i16(payload, 2, order)),
+        "right": str(_i16(payload, 4, order)),
+        "bottom": str(_i16(payload, 6, order)),
+        "firstMeasure": str(_u16(payload, 8, order)),
+    }
+    if len(payload) >= 4 * _PS_WORDS:
+        system["nextMeasure"] = str(_u16(payload, 12, order))
+        system["horzPercent"] = str((_u16(payload, 14, order) << 16) | _u16(payload, 16, order))
+        system["percent"] = str(_u16(payload, 18, order))
+        system["above"] = str(_i16(payload, 20, order))
+    return "staffSystemSpec", system
+
+
+_IU_SLOT = 24
+"""An `Iu` slot is two incidences: `[staff, 0, 0, 0, distance, -1]`, then a fixed tail."""
+
+
+def _staff_gap(payload: bytes, order: ByteOrder) -> int | None:
+    """EVPU between one staff's bottom line and the next one's top line, or None for one staff.
+
+    Each slot of the score's instrument list carries its staff's top line as a distance below
+    the first staff's. The median step less a staff's height is the gap.
+    """
+    tops = [-_i16(payload, at + 8, order) for at in range(0, len(payload) - _IU_SLOT + 1, _IU_SLOT)]
+    steps = sorted(b - a for a, b in zip(tops, tops[1:], strict=False) if b > a)
+    if not steps:
+        return None
+    gap = steps[len(steps) // 2] - _STAFF_HEIGHT
+    return gap if gap > 0 else None
+
+
 def _meas_spec(
     payload: bytes, order: ByteOrder = "little"
 ) -> dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]]:
@@ -2591,6 +2725,7 @@ def _meas_spec(
     `.mus` stores 0 exactly where the `.musx` omits the element.
     """
     fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
+        "width": str(_u16(payload, 0, order)),
         "beats": str(_u16(payload, 4, order)),
         "divbeat": str(_u16(payload, 6, order)),
     }

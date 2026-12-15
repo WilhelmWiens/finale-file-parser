@@ -368,6 +368,16 @@ class Measure:
     """Ending brackets opening or closing at this measure. A single-measure
     ending does both, so this can hold two."""
 
+    new_system: bool = False
+    """The source file starts a staff system at this measure."""
+
+    new_page: bool = False
+    """The source file starts a page at this measure."""
+
+    width: int | None = None
+    """The measure's engraved width in EVPU at the staff's own scale (the stored measure space
+    times its system's horizontal stretch), or None where the file does not say."""
+
 
 @dataclass(frozen=True)
 class Part:
@@ -402,6 +412,90 @@ class PartGroup:
 
 
 @dataclass(frozen=True)
+class PageGeometry:
+    """Paper size, margins and staff scale, all in EVPU (288 to the inch)."""
+
+    height: int
+    width: int
+    top: int = 0
+    left: int = 0
+    bottom: int = 0
+    right: int = 0
+    """Margins as positive distances in from each edge of the paper."""
+
+    percent: int = 100
+    """Page reduction: the staff is drawn at this percent of its nominal size."""
+
+
+@dataclass(frozen=True)
+class SystemGeometry:
+    """Margins of one staff system, in EVPU of the staff's own scale."""
+
+    first_measure: int
+    """The first measure Finale fixes on this system; 0 where Finale lays it out itself."""
+
+    next_measure: int = 0
+    """The first measure of the next system, when Finale fixes it; otherwise 0."""
+
+    stretch: int = 10000
+    """How far the system's measures are stretched to fill the line, in hundredths of a percent."""
+
+    top: int = 0
+    left: int = 0
+    right: int = 0
+    bottom: int = 0
+    """Distances from the system's staves to the edges of its area, positive."""
+
+    above: int = 0
+    """A further distance above the system (`top` and `above` together place its first staff),
+    in EVPU of the page rather than of the staff."""
+
+    percent: int = 100
+    """This system's own reduction, applied on top of the page's."""
+
+
+@dataclass(frozen=True)
+class PageText:
+    """A text block set on page 1, positioned as Finale positions it."""
+
+    text: str
+    x: int
+    """EVPU from the left margin (`align` left), the centre of the text area (centre) or the
+    right margin (right)."""
+
+    y: int
+    """EVPU above the top margin; negative is below it."""
+
+    size: int
+    """Point size, 0 where the block does not say."""
+
+    align: str
+    """`left`, `center` or `right`."""
+
+
+@dataclass(frozen=True)
+class Layout:
+    """The page layout a file records. Everything is optional: older files store less."""
+
+    page: PageGeometry | None = None
+    """The first page's geometry."""
+
+    systems: tuple[SystemGeometry, ...] = ()
+    """In system order."""
+
+    system_starts: tuple[int, ...] = ()
+    """The measure numbers where a system starts, as far as the file fixes them."""
+
+    page_starts: tuple[int, ...] = ()
+    """The measure numbers where a page after the first starts, when the file fixes them."""
+
+    staff_gap: int | None = None
+    """EVPU between one staff's bottom line and the next staff's top line in the score."""
+
+    page_text: tuple[PageText, ...] = ()
+
+
+@dataclass(frozen=True)
 class Score:
     """A whole score."""
 
@@ -415,6 +509,7 @@ class Score:
     composer: str = ""
     lyricist: str = ""
     arranger: str = ""
+    layout: Layout | None = None
     metadata: dict[str, str] = field(default_factory=dict)
     """Anything a reader recovered that the IR does not model yet. Kept so
     information is not silently discarded on the way in -- the decision above

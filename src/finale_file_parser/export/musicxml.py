@@ -21,6 +21,7 @@ from finale_file_parser.ir import (
     Event,
     Expression,
     Harmony,
+    Layout,
     Lyric,
     Measure,
     Part,
@@ -69,8 +70,12 @@ class ExportError(FinaleFileError):
     """The score cannot be represented as MusicXML."""
 
 
-def to_musicxml(score: Score) -> bytes:
+def to_musicxml(score: Score, *, layout: bool = True) -> bytes:
     """Render `score` as a MusicXML document.
+
+    With `layout` (the default) the page layout the file records is written too: paper size,
+    margins and staff scaling, system spacing, where systems and pages break, measure widths
+    and the positions of page 1's text. `layout=False` leaves all of that to the reader.
 
     Raises:
         ExportError: a duration has no MusicXML note type, or the divisions
@@ -78,17 +83,114 @@ def to_musicxml(score: Score) -> bytes:
     """
     root = ET.Element("score-partwise", version=MUSICXML_VERSION)
     _append_identification(root, score)
+    if layout and score.layout is not None:
+        _append_defaults(root, score.layout)
+        _append_credits(root, score.layout)
 
     _append_part_list(root, score)
 
     for part in score.parts:
-        _append_part(root, part)
+        _append_part(root, part, layout=layout)
 
     ET.indent(root, space="  ")
     # Text from a `.mus` can carry control bytes no XML 1.0 document may hold; one would make the
     # whole file unreadable, so they are dropped here whatever field they reached.
     body = _INVALID_XML.sub("", ET.tostring(root, encoding="unicode"))
     return f'<?xml version="1.0" encoding="UTF-8"?>\n{_DOCTYPE}\n{body}\n'.encode()
+
+
+_STAFF_HEIGHT = 96
+"""EVPU from a staff's top line to its bottom line, at the staff's own scale."""
+
+_TENTHS_PER_STAFF = 40
+_STAFF_UNIT = _TENTHS_PER_STAFF / _STAFF_HEIGHT
+"""Tenths per EVPU measured in the staff's own units (a measure's width, the gap between staves)."""
+
+_EVPU_PER_INCH = 288
+_MM_PER_INCH = 25.4
+
+
+def _number(value: float) -> str:
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _staff_scale(layout: Layout) -> float:
+    """How much of its nominal size the staff is drawn at: page reduction times the first
+    system's own reduction (1.0 when the file records neither)."""
+    page = layout.page.percent if layout.page else 100
+    system = layout.systems[0].percent if layout.systems else 100
+    return page * system / 10_000 or 1.0
+
+
+def _append_defaults(root: ET.Element, layout: Layout) -> None:
+    """`<defaults>`: staff size, paper, system and staff spacing, all in tenths.
+
+    A staff is 40 tenths high, so its height on paper in millimetres is the scaling; paper
+    EVPU then convert at `40 / (96 * scale)` tenths each. Page-level distances (page text,
+    the space above a system) are stored already scaled by the page reduction alone.
+    """
+    scale = _staff_scale(layout)
+    per_paper = _TENTHS_PER_STAFF / (_STAFF_HEIGHT * scale)
+    defaults = ET.SubElement(root, "defaults")
+    scaling = ET.SubElement(defaults, "scaling")
+    mm = _STAFF_HEIGHT * scale * _MM_PER_INCH / _EVPU_PER_INCH
+    ET.SubElement(scaling, "millimeters").text = _number(mm)
+    ET.SubElement(scaling, "tenths").text = str(_TENTHS_PER_STAFF)
+    page = layout.page
+    if page is not None:
+        page_layout = ET.SubElement(defaults, "page-layout")
+        ET.SubElement(page_layout, "page-height").text = _number(page.height * per_paper)
+        ET.SubElement(page_layout, "page-width").text = _number(page.width * per_paper)
+        if page.top or page.left or page.bottom or page.right:
+            margins = ET.SubElement(page_layout, "page-margins", type="both")
+            for side in ("left", "right", "top", "bottom"):
+                value = getattr(page, side) * per_paper
+                ET.SubElement(margins, f"{side}-margin").text = _number(value)
+    if layout.systems:
+        reduction = (page.percent if page else 100) / 100
+        system_layout = ET.SubElement(defaults, "system-layout")
+        first = layout.systems[0]
+        margins = ET.SubElement(system_layout, "system-margins")
+        ET.SubElement(margins, "left-margin").text = _number(first.left * _STAFF_UNIT)
+        ET.SubElement(margins, "right-margin").text = _number(first.right * _STAFF_UNIT)
+        if len(layout.systems) > 1:
+            later = layout.systems[1]
+            distance = (later.top + later.above) * reduction * per_paper
+            if distance:
+                ET.SubElement(system_layout, "system-distance").text = _number(distance)
+        top = (first.top + first.above) * reduction * per_paper
+        if top:
+            ET.SubElement(system_layout, "top-system-distance").text = _number(top)
+    if layout.staff_gap:
+        staff_layout = ET.SubElement(defaults, "staff-layout")
+        ET.SubElement(staff_layout, "staff-distance").text = _number(layout.staff_gap * _STAFF_UNIT)
+
+
+_JUSTIFY = {"left": "left", "center": "center", "right": "right"}
+
+
+def _append_credits(root: ET.Element, layout: Layout) -> None:
+    """Page 1's text blocks as `<credit>`s, placed from the paper's bottom-left corner."""
+    page = layout.page
+    if page is None or not page.height:
+        return
+    reduction = page.percent / 100
+    per_paper = _TENTHS_PER_STAFF / (_STAFF_HEIGHT * _staff_scale(layout))
+    area = page.width - page.left - page.right
+    anchors = {"left": page.left, "center": page.left + area / 2, "right": page.width - page.right}
+    for text in layout.page_text:
+        credit = ET.SubElement(root, "credit", page="1")
+        words = ET.SubElement(credit, "credit-words")
+        words.set("default-x", _number((anchors[text.align] + text.x * reduction) * per_paper))
+        words.set(
+            "default-y",
+            _number((page.height - page.top + text.y * reduction) * per_paper),
+        )
+        words.set("font-size", _number(text.size * reduction))
+        words.set("justify", _JUSTIFY[text.align])
+        words.set("valign", "top")
+        words.text = text.text
 
 
 def _append_part_list(root: ET.Element, score: Score) -> None:
@@ -435,7 +537,7 @@ def _is_pickup(part: Part) -> bool:
     return 0 < actual < nominal
 
 
-def _append_part(root: ET.Element, part: Part) -> None:
+def _append_part(root: ET.Element, part: Part, *, layout: bool = False) -> None:
     element = ET.SubElement(root, "part", id=part.id)
     part = _with_extension_roles(part)
     divisions = _divisions_for(part)
@@ -449,6 +551,7 @@ def _append_part(root: ET.Element, part: Part) -> None:
             emit_divisions=first,
             transpose=part.transpose if first else None,
             pickup=first and pickup,
+            layout=layout,
         )
         first = False
 
@@ -613,6 +716,7 @@ def _append_measure(
     emit_divisions: bool,
     transpose: tuple[int, int, int] | None = None,
     pickup: bool = False,
+    layout: bool = False,
 ) -> None:
     if pickup:
         # An upbeat is measure 0 and "implicit": MuseScore then neither numbers it nor flags it
@@ -620,6 +724,13 @@ def _append_measure(
         element = ET.SubElement(parent, "measure", number="0", implicit="yes")
     else:
         element = ET.SubElement(parent, "measure", number=str(measure.number))
+    if layout:
+        if measure.width:
+            element.set("width", _number(measure.width * _STAFF_UNIT))
+        if measure.new_system or measure.new_page:
+            ET.SubElement(
+                element, "print", {"new-page" if measure.new_page else "new-system": "yes"}
+            )
     _append_barline(element, measure, "left")
     _append_attributes(
         element, measure, divisions, emit_divisions=emit_divisions, transpose=transpose
