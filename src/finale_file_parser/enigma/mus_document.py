@@ -1745,8 +1745,8 @@ def _later_layers_in_order(
     }
     free = sorted(set(frames) - named)
     # Only a file whose unnamed frames are about one per hold (every measure has a second
-    # layer). A few unnamed frames among hundreds of holds (16 of 18 files so changed lost pitch agreement
-    # with NotePad's export) cannot be told apart from stale ones by order.
+    # layer). A few unnamed frames among hundreds of holds (16 of 18 files so changed lost
+    # pitch agreement with NotePad's export) cannot be told apart from stale ones by order.
     # Every hold counts, an empty one or one whose named frame is gone too.
     counted = sum(1 for r in gfholds if r.tag == "gfhold" and r.attrs["cmper1"] != "32767")
     if not free or not holds or not 0.85 * counted <= len(free) <= 1.15 * counted:
