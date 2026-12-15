@@ -14,6 +14,9 @@ __all__ = ["measure_widths", "read_layout", "system_ranges"]
 
 _PERCENT = 100
 _UNSTRETCHED = 10_000
+_NOMINAL_STAFF_HEIGHT = 96
+_DEFAULT_MARGIN = 144
+"""Half an inch in EVPU."""
 
 
 def _int(record: Record, name: str, default: int = 0) -> int:
@@ -38,25 +41,76 @@ def _systems(document: EnigmaDocument) -> tuple[SystemGeometry, ...]:
             bottom=abs(_int(r, "bottom")),
             above=abs(_int(r, "above")),
             percent=_int(r, "percent") or _PERCENT,
+            staff_height=_int(r, "staffHeight") or _NOMINAL_STAFF_HEIGHT,
         )
         for r in records
     )
 
 
-def system_ranges(systems: tuple[SystemGeometry, ...]) -> list[tuple[int, int | None]]:
+_OVERFLOW = 1.05
+"""Slack before a system's widths count as too wide for its line."""
+
+_FILL = 0.92
+"""How much of its line a justified system's measures fill, at stored widths times stretch, page
+and system reduction (they omit the clef, key and time signature a system opens with).
+Measured over 560 systems whose ends the file fixes: 0.92 names the true last measure of 517."""
+
+
+def _text_area(page: PageGeometry | None, system: SystemGeometry) -> float:
+    """EVPU of paper between the margins and the system's own margins, at the later pages'."""
+    if page is None or not page.width:
+        return 0.0
+    left = page.later_margins[1] if page.later_margins else page.left
+    return page.width - left - page.right - system.left - system.right
+
+
+def _inferred_end(
+    system: SystemGeometry,
+    start: int,
+    spaces: dict[int, int],
+    page: PageGeometry | None,
+) -> int | None:
+    """Where a stretched system with no stored end stops: the measure count whose stretched
+    widths fill the line best. None for an unstretched one (the last system is not justified)."""
+    area = _text_area(page, system)
+    if system.stretch == _UNSTRETCHED or area <= 0 or page is None or not spaces:
+        return None
+    scale = page.percent * system.percent * system.staff_height / (_PERCENT * _PERCENT * 96)
+    last = max(spaces)
+    best: tuple[float, int] | None = None
+    total = 0.0
+    for measure in range(start, last + 1):
+        total += spaces.get(measure, 0) * system.stretch / _UNSTRETCHED * scale / area
+        miss = abs(total - _FILL)
+        if best is None or miss < best[0]:
+            best = (miss, measure + 1)
+        if total > _FILL + 0.3:
+            break
+    return best[1] if best else None
+
+
+def system_ranges(
+    systems: tuple[SystemGeometry, ...],
+    spaces: dict[int, int] | None = None,
+    page: PageGeometry | None = None,
+) -> list[tuple[int, int | None]]:
     """The measures each system covers, `(first, first of the next system or None)`.
 
-    A system whose `first_measure` is 0 starts where the one before it ends. One whose start
-    cannot be worked out comes back as `(0, None)`.
+    A system whose `first_measure` is 0 starts where the one before it ends. With the measure
+    spaces and the page, a justified system whose end the file leaves to Finale ends where its
+    measures fill the line. One whose start cannot be worked out comes back as `(0, None)`.
     """
-    starts: list[int] = []
-    for index, system in enumerate(systems):
-        start = system.first_measure or (systems[index - 1].next_measure if index else 0)
-        starts.append(start)
     out: list[tuple[int, int | None]] = []
+    previous_end: int | None = 0
     for index, system in enumerate(systems):
-        end = system.next_measure or (starts[index + 1] if index + 1 < len(systems) else 0)
-        out.append((starts[index], end or None))
+        start = system.first_measure or previous_end or 0
+        end: int | None = system.next_measure or None
+        if end is None and start and index + 1 < len(systems) and systems[index + 1].first_measure:
+            end = systems[index + 1].first_measure
+        if end is None and start and spaces:
+            end = _inferred_end(system, start, spaces, page)
+        out.append((start, end))
+        previous_end = end
     return out
 
 
@@ -65,6 +119,27 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
     if not pages:
         return None
     first = pages[0]
+    if "top" not in first.fields:
+        # A 3.x page spec stores no margins: NotePad shows its default of half an inch each.
+        return PageGeometry(
+            height=_int(first, "height"),
+            width=_int(first, "width"),
+            top=_DEFAULT_MARGIN,
+            left=_DEFAULT_MARGIN,
+            bottom=_DEFAULT_MARGIN,
+            right=_DEFAULT_MARGIN,
+            percent=_int(first, "percent") or _PERCENT,
+        )
+    later = (
+        (
+            abs(_int(pages[1], "top")),
+            abs(_int(pages[1], "left")),
+            abs(_int(pages[1], "bottom")),
+            abs(_int(pages[1], "right")),
+        )
+        if len(pages) > 1
+        else None
+    )
     return PageGeometry(
         height=_int(first, "height"),
         width=_int(first, "width"),
@@ -73,16 +148,65 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
         bottom=abs(_int(first, "bottom")),
         right=abs(_int(first, "right")),
         percent=_int(first, "percent") or _PERCENT,
+        later_margins=later,
     )
 
 
-def _page_starts(document: EnigmaDocument, ranges: list[tuple[int, int | None]]) -> tuple[int, ...]:
+_PAGE_SLACK = 1.01
+"""A page takes one more system while the sum stays within this much of its height: the
+fit gives the right count on 78 of 105 pages whose first systems the file fixes."""
+
+
+def _page_starts(
+    document: EnigmaDocument,
+    ranges: list[tuple[int, int | None]],
+    systems: tuple[SystemGeometry, ...],
+    page: PageGeometry | None,
+    stack: int | None,
+) -> tuple[int, ...]:
+    """The first measure of each page after the first.
+
+    A page spec names its first system, or leaves it to Finale (0). Then the page begins where
+    the one before it ran out of room: systems are added while their staves, their own spacing
+    above and the page's text height allow.
+    """
+    specs = sorted(document.others.of_tag("pageSpec"), key=_cmper)
     starts: list[int] = []
-    for record in sorted(document.others.of_tag("pageSpec"), key=_cmper)[1:]:
-        system = _int(record, "firstSystem")
-        if 1 < system <= len(ranges) and ranges[system - 1][0]:
+    system = 1
+    for index, record in enumerate(specs):
+        named = _int(record, "firstSystem")
+        if index and named:
+            system = named
+        elif index and (fit := _systems_per_page(systems, page, stack, system - 1)) is not None:
+            system += fit
+        elif index:
+            continue
+        if index and 1 < system <= len(ranges) and ranges[system - 1][0]:
             starts.append(ranges[system - 1][0])
     return tuple(starts)
+
+
+def _systems_per_page(
+    systems: tuple[SystemGeometry, ...],
+    page: PageGeometry | None,
+    stack: int | None,
+    first: int,
+) -> int | None:
+    """How many systems, counting from index `first`, fit on a page; None when unknowable."""
+    if page is None or stack is None or not page.height or not systems:
+        return None
+    lead = systems[0]
+    scale = page.percent * lead.percent * lead.staff_height / (_PERCENT * _PERCENT * 96)
+    room = (page.height - page.top - page.bottom) / scale * _PAGE_SLACK
+    used = 0.0
+    count = 0
+    for system in systems[first:]:
+        size = stack + system.top + system.above
+        if used + size > room:
+            break
+        used += size
+        count += 1
+    return max(count, 1)
 
 
 def read_layout(document: EnigmaDocument) -> Layout | None:
@@ -102,23 +226,27 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
     gaps = document.others.of_tag("staffGap")
     if page is None and not systems and not texts and not gaps:
         return None
-    ranges = system_ranges(systems)
-    system_starts = sorted(
-        {
-            m
-            for system, (start, _) in zip(systems, ranges, strict=True)
-            for m in (start, system.next_measure)
-            if m
-        }
-    )
+    ranges = system_ranges(systems, _measure_spaces(document), page)
+    system_starts = sorted({m for start, end in ranges for m in (start, end) if m})
     return Layout(
         page=page,
         systems=systems,
         system_starts=tuple(system_starts),
-        page_starts=_page_starts(document, ranges),
-        staff_gap=_int(gaps[0], "gap") if gaps else None,
+        page_starts=_page_starts(
+            document, ranges, systems, page, _int(gaps[0], "stack") if gaps else None
+        ),
+        staff_gap=(_int(gaps[0], "gap") or None) if gaps else None,
+        staff_stack=_int(gaps[0], "stack") or None if gaps else None,
         page_text=texts,
     )
+
+
+def _measure_spaces(document: EnigmaDocument) -> dict[int, int]:
+    return {
+        _cmper(r): _int(r, "width")
+        for r in document.others.of_tag("measSpec")
+        if "part" not in r.attrs
+    }
 
 
 def measure_widths(document: EnigmaDocument, layout: Layout | None) -> dict[int, int]:
@@ -127,16 +255,14 @@ def measure_widths(document: EnigmaDocument, layout: Layout | None) -> dict[int,
     Only measures inside a system whose first and last measure the file fixes are given a width,
     and none for a system whose widths would overflow the page's text area.
     """
-    spaces = {
-        _cmper(r): _int(r, "width")
-        for r in document.others.of_tag("measSpec")
-        if "part" not in r.attrs
-    }
+    spaces = _measure_spaces(document)
     if layout is None:
         return {}
     out: dict[int, int] = {}
     page = layout.page
-    for system, (start, end) in zip(layout.systems, system_ranges(layout.systems), strict=True):
+    for system, (start, end) in zip(
+        layout.systems, system_ranges(layout.systems, spaces, page), strict=True
+    ):
         if not start or end is None:
             continue
         widths = {
@@ -148,9 +274,8 @@ def measure_widths(document: EnigmaDocument, layout: Layout | None) -> dict[int,
             # The widths of a system are laid out to fill the line, so a total that overflows
             # the text area means the staff's scale is not the page's times the system's
             # (a resized staff). Then no width is a safe one.
-            scale = page.percent * system.percent / (_PERCENT * _PERCENT)
-            area = page.width - page.left - page.right
-            if sum(widths.values()) * scale > area:
+            scale = page.percent * system.percent * system.staff_height / (_PERCENT * _PERCENT * 96)
+            if sum(widths.values()) * scale > _text_area(page, system) * _OVERFLOW:
                 continue
         out.update(widths)
     return out

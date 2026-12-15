@@ -1028,3 +1028,61 @@ MuseScore places an unplaced slur by stems already. Not exported.
 50%; the two shapes in the set (`G_Gnade.mus`, `1 85 0 0 0` on entries 368 and 375) are the same
 record with 85. MusicXML sizes are `cue`/`grace-cue`/`large`, not percentages, and no reference
 carries one. Not exported.
+
+
+## 2026-12-15 — DECIDED: layout scale, margins, system ends, page fit and first widths follow NotePad 2012's export
+
+**Context.** NotePad 2012's MusicXML of 140 sample files (`Example2/notepad/out/`, scored per feature
+by `tools/compare_notepad.py`) is the reference for the layout export. Baseline means over those
+files: scaling 0.47, sysbreaks 0.82, widths 0.37.
+
+**Evidence and decisions.**
+
+1. **Staff height.** NotePad's `<scaling>` is `staff height in EVPU x page% x system% x 25.4 / 288` mm
+   per 40 tenths. The page size in millimetres always equals the `.mus` paper (checked on all 126
+   files), so only the scale was wrong. The staff height is not always 96: the last word of the first
+   `SS` incidence holds it in sixteenths of an EVPU (1312 -> 82, 1290 -> 81, 1536 or 0 -> 96).
+   A search over every byte of every record in the 91 files whose ratio is 0.854 (29, staff 82) or
+   1.0 (62) found this word (`SS(1)` offset 22) the one that separates them with no exception; 1290/16 = 80.6 is rounded to 81 as NotePad shows. Staff-height 0 means 96.
+   A 3.x file keeps its reductions apart: `PP(page)` and `SP(system)` first word (both `PS`/`SS`
+   hold no percent there): 11 files whose NotePad scale was 0.56, 0.58, 0.62, ..., 9.99 (999 %)
+   now read right. Scaling 0.47 -> 0.86 (97 of 133 files fully equal, none worse).
+2. **Page margins** are those of the **second** page when the file has one (23 files whose first
+   page differs from the later pages: NotePad shows the later ones, e.g. 227 EVPU against 143 on
+   page 1), written as `type="both"` always (zeros too: `Ein Jubellied` has margins 0 and
+   NotePad writes `0`). A 3.x page spec stores none: NotePad shows 144 EVPU each. Not matched:
+   about 22 files where NotePad shows 144 for margins the file stores as 213-316 or 54-192
+   (no common rule found: files from 2000-2006 with the same stored values disagree).
+3. **Measure widths.** NotePad's width of a measure is `stored space x system stretch x 40/96`
+   tenths **whatever the staff height** (an 82 EVPU staff gives widths 0.854 of 40/82), plus, on
+   the first measure of a system, the clef, key and (piece's first measure) time signature:
+   41 + 17 per accidental, +30 for the time signature, tenths, medians over all measures that open
+   a system. A measure left at the default space 360 is **kept**: in 3.x files NotePad's own
+   widths are near constant (160-165 tenths, ours 150), within the 10 % the comparison allows;
+   omitting them lowered 23 files. A system whose widths overflow its line is still left out
+   (now measured with the staff height and the line less the system margins, 5 % slack): that
+   guard had dropped every width of the 2005-2006 files with a smaller staff.
+   Widths 0.37 -> 0.71. Not done: the exact clef/key/time widths, widths of unspaced systems
+   (3.x files store no start for them), `1_pause.mus` (999 %, NotePad 84 tenths).
+4. **System ends.** A system the file leaves to Finale (`mend` 0) but justifies (stretch not
+   100 %) ends where `stored widths x stretch x page% x system% x height/96` fill the line,
+   at 0.92 of the text area less the system margins (the clef and key it opens with are not in
+   the stored widths): this names the true last measure of 517 of 560 systems whose end the file
+   fixes. The last system, not justified, is not inferred.
+5. **Page starts.** A page whose first system the file leaves to Finale (0) begins where the
+   previous page ran out: systems fill it while `stack + top + above` (the staves' height from
+   the instrument list, then `SS` spacing, all in staff EVPU) stay within `(page height - top -
+   bottom) / scale`, plus 1 %. That gives the true system count on 78 of 105 pages the file
+   fixes. Sysbreaks 0.82 -> 0.94; three files lost (`Stille Nacht DA` -0.18: the page that
+   starts at its last measure; `Wie gross ist der Herr` -0.07; one -0.01).
+
+**Not done, with the evidence.** `system-distance` and `top-system-distance`: NotePad's values do
+not follow from `top`, `above` and `bottom` (the three files `O godi`, `Schitj`, `nadeschda` give
+257/157 whatever their `above` (110, 68, 73) and `Christos woßkreß` gives 229 for a `top` of
+61 against 48); a least-squares fit over the files with two systems explained under 26 % of them to 5 %. MuseScore therefore still
+spaces the staves more widely than Finale: `Bruder sei nie ohne Hoffnung` renders on 3 pages and
+`Christus weint (Chor)` on 8, the page counts of the previous round, although the breaks now
+agree with the file (new-page at the first measure of each of the file's pages). Credits. Per-system
+`<system-layout>` inside `<print>`. The ETF text exports do not name the staff-height word
+(the spec's `AAAA`, `BBBB` padding), so it is an inference from NotePad's numbers.
+
