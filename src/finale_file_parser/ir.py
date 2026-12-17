@@ -435,6 +435,11 @@ class PartGroup:
     name: str = ""
     abbreviation: str = ""
 
+    one_part: bool = False
+    """A two-staff piano brace whose second staff carries no name of its own: one instrument
+    on two staves (a grand staff). An exporter whose format has a multi-staff part writes the
+    two parts of `part_ids` as one; one without may keep them apart and draw the brace."""
+
 
 @dataclass(frozen=True)
 class PageGeometry:

@@ -483,6 +483,7 @@ def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, .
     position and belongs in its own slice.
     """
     at = {part_id: index for index, part_id in enumerate(part_ids)}
+    named = staff_names(document)
     out: list[PartGroup] = []
     for group in staff_groups(document):
         ids = [f"P{staff}" for staff in group.staves]
@@ -496,6 +497,14 @@ def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, .
                 barline=group.barline,
                 name=group.name,
                 abbreviation=group.abbreviation,
+                # NotePad 2012 writes a brace pair as one two-staff part when the second staff
+                # has no name of its own, and as two parts when both are named (55 of 63 corpus
+                # pairs against 8 of 63, the 8 all a choir SA / TB or Vokal / strings pair).
+                one_part=(
+                    group.symbol == "brace"
+                    and len(group.staves) == 2
+                    and group.staves[1] not in named
+                ),
             )
         )
     return tuple(out)

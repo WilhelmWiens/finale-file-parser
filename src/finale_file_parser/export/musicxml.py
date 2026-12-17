@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from finale_file_parser.errors import FinaleFileError
@@ -70,12 +70,65 @@ class ExportError(FinaleFileError):
     """The score cannot be represented as MusicXML."""
 
 
-def to_musicxml(score: Score, *, layout: bool = True) -> bytes:
+_LOWER_VOICE_BASE = 4
+"""Voice numbers of a grand staff's lower staff start after the upper's four layers."""
+
+_LOWER_NUMBER_BASE = 8
+"""Slur and wedge numbers of the lower staff start here, so the two staves of one part never
+share a number while both have one open."""
+
+
+@dataclass(frozen=True)
+class _Unit:
+    """One `<part>` of the output: a part, and the part written as its lower staff if any."""
+
+    part: Part
+    lower: Part | None = None
+    group: int | None = None
+    """Index in `Score.groups` of the brace this unit's two staves came from."""
+
+
+def _units(score: Score, *, grand_staff: bool) -> list[_Unit]:
+    """The score's parts as output parts: each `one_part` brace pair merged into one unit.
+
+    A pair is merged only where the two parts are neighbours with the same measures and the
+    same transposition; otherwise they stay separate and the brace is written as a group.
+    """
+    merge: dict[str, tuple[str, int]] = {}
+    if grand_staff:
+        for index, group in enumerate(score.groups):
+            if group.one_part and len(group.part_ids) == 2:
+                merge[group.part_ids[0]] = (group.part_ids[1], index)
+    units: list[_Unit] = []
+    skip: set[str] = set()
+    for position, part in enumerate(score.parts):
+        if part.id in skip:
+            continue
+        pair = merge.get(part.id)
+        nxt = score.parts[position + 1] if position + 1 < len(score.parts) else None
+        if (
+            pair is not None
+            and nxt is not None
+            and nxt.id == pair[0]
+            and len(nxt.measures) == len(part.measures)
+            and nxt.transpose == part.transpose
+        ):
+            skip.add(nxt.id)
+            units.append(_Unit(part, nxt, pair[1]))
+        else:
+            units.append(_Unit(part))
+    return units
+
+
+def to_musicxml(score: Score, *, layout: bool = True, grand_staff: bool = True) -> bytes:
     """Render `score` as a MusicXML document.
 
     With `layout` (the default) the page layout the file records is written too: paper size,
     margins and staff scaling, system spacing, where systems and pages break, measure widths
     and the positions of page 1's text. `layout=False` leaves all of that to the reader.
+
+    With `grand_staff` (the default) a piano brace pair whose second staff is unnamed is written
+    as one part of two staves, as Finale NotePad does; without it every staff is its own part.
 
     Raises:
         ExportError: a duration has no MusicXML note type, or the divisions
@@ -87,11 +140,12 @@ def to_musicxml(score: Score, *, layout: bool = True) -> bytes:
         _append_defaults(root, score.layout)
         _append_credits(root, score.layout, score)
 
-    _append_part_list(root, score)
+    units = _units(score, grand_staff=grand_staff)
+    _append_part_list(root, score, units)
 
     unit = _STAFF_UNIT if layout else None
-    for part in score.parts:
-        _append_part(root, part, unit=unit)
+    for item in units:
+        _append_part(root, item.part, item.lower, unit=unit)
 
     ET.indent(root, space="  ")
     # Text from a `.mus` can carry control bytes no XML 1.0 document may hold; one would make the
@@ -218,7 +272,7 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
             words.text = text.text.replace("{page}", str(number))
 
 
-def _append_part_list(root: ET.Element, score: Score) -> None:
+def _append_part_list(root: ET.Element, score: Score, units: list[_Unit]) -> None:
     """The part list, with each group's brace or bracket wrapped around it.
 
     MusicXML expresses a group as a matched pair of `<part-group>` elements
@@ -227,15 +281,18 @@ def _append_part_list(root: ET.Element, score: Score) -> None:
     lets an arbitrarily deep score use few of them.
     """
     part_list = ET.SubElement(root, "part-list")
-    starting, stopping = _group_edges(score)
+    starting, stopping = _group_edges(score, units)
     open_numbers: dict[int, str] = {}
-    for index, part in enumerate(score.parts):
+    for index, item in enumerate(units):
+        part = item.part
         for group_index in starting.get(index, ()):
             number = _lowest_free(open_numbers)
             open_numbers[group_index] = number
             _append_group(part_list, score.groups[group_index], number, "start")
         score_part = ET.SubElement(part_list, "score-part", id=part.id)
         name = part.name or part.id
+        if item.group is not None and not part.name:
+            name = score.groups[item.group].name or name
         # A positional placeholder ("Staff 3") is an identifier, not a name worth printing. An
         # empty <part-name/> is what hides the label in MuseScore (checked by rendering):
         # `print-object="no"` and <part-name-display> are both ignored there.
@@ -248,12 +305,23 @@ def _append_part_list(root: ET.Element, score: Score) -> None:
             ET.SubElement(part_list, "part-group", number=number, type="stop")
 
 
-def _group_edges(score: Score) -> tuple[dict[int, list[int]], dict[int, list[int]]]:
-    """Which groups start and stop at each part index, in opening order."""
-    at = {part.id: index for index, part in enumerate(score.parts)}
+def _group_edges(
+    score: Score, units: list[_Unit]
+) -> tuple[dict[int, list[int]], dict[int, list[int]]]:
+    """Which groups start and stop at each output part index, in opening order.
+
+    A brace that became one part is not written: it would enclose a single part."""
+    at: dict[str, int] = {}
+    for index, item in enumerate(units):
+        at[item.part.id] = index
+        if item.lower is not None:
+            at[item.lower.id] = index
+    merged = {item.group for item in units if item.group is not None}
     starting: dict[int, list[int]] = {}
     stopping: dict[int, list[int]] = {}
     for group_index, group in enumerate(score.groups):
+        if group_index in merged:
+            continue
         positions = [at[part_id] for part_id in group.part_ids if part_id in at]
         if not positions:
             continue
@@ -304,7 +372,7 @@ def _append_identification(root: ET.Element, score: Score) -> None:
             ET.SubElement(identification, "creator", type=kind).text = name
 
 
-def _divisions_for(part: Part) -> int:
+def _divisions_for(part: Part, lower: Part | None = None) -> int:
     """Divisions per quarter note that make every duration in `part` an integer.
 
     MusicXML durations are integers, so the denominators have to be cleared. A
@@ -312,14 +380,15 @@ def _divisions_for(part: Part) -> int:
     picking 1 (or any power of two) silently truncates it to zero.
     """
     denominator = 1
-    for measure in part.measures:
-        for voice in measure.voices:
-            for event in voice.events:
-                if event.is_grace:
-                    continue
-                # duration is a fraction of a whole note; a quarter is 1/4, so
-                # duration * 4 * divisions must be a whole number.
-                denominator = math.lcm(denominator, (event.duration * 4).denominator)
+    for staff in (part,) if lower is None else (part, lower):
+        for measure in staff.measures:
+            for voice in measure.voices:
+                for event in voice.events:
+                    if event.is_grace:
+                        continue
+                    # duration is a fraction of a whole note; a quarter is 1/4, so
+                    # duration * 4 * divisions must be a whole number.
+                    denominator = math.lcm(denominator, (event.duration * 4).denominator)
     if denominator > _MAX_DIVISIONS:
         raise ExportError(f"durations require {denominator} divisions per quarter; refusing")
     return denominator
@@ -355,7 +424,7 @@ _INVISIBLE_TEXT = "\u200b"
 """A zero-width space: text for a lyric that exists only to end the line before it."""
 
 
-def _with_extension_roles(part: Part) -> Part:
+def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
     """`part` with each lyric extension given its extent: start, continue, stop.
 
     The source marks a syllable as extended (a held word, a melisma) without saying where the
@@ -413,7 +482,7 @@ def _with_extension_roles(part: Part) -> Part:
                         Lyric(number=lyric.number, text=_INVISIBLE_TEXT, hidden=True),
                     )
     _offset_verse_numbers(streams, replaced)
-    numbered = _number_slurs(part)
+    numbered = _number_slurs(part, slur_base)
     if not replaced and not numbered:
         return part
     return replace(
@@ -451,7 +520,7 @@ _MAX_SLUR_NUMBER = 16
 """MusicXML allows slur numbers 1-16."""
 
 
-def _number_slurs(part: Part) -> dict[int, tuple[tuple[str, int], ...]]:
+def _number_slurs(part: Part, base: int = 1) -> dict[int, tuple[tuple[str, int], ...]]:
     """Slur ends with MusicXML numbers: the lowest not held by a slur that is still open.
 
     Ids arrive from the source; numbers are assigned in the order the notes are written, so two
@@ -476,7 +545,9 @@ def _number_slurs(part: Part) -> dict[int, tuple[tuple[str, int], ...]]:
                             marks.append(("stop", number))
                         continue
                     taken = set(open_numbers.values())
-                    free = next((n for n in range(1, _MAX_SLUR_NUMBER + 1) if n not in taken), None)
+                    free = next(
+                        (n for n in range(base, _MAX_SLUR_NUMBER + 1) if n not in taken), None
+                    )
                     if free is None:
                         continue
                     open_numbers[shape] = free
@@ -578,14 +649,19 @@ def _line_start_width(key: int, first_of_piece: bool) -> float:
     )
 
 
-def _append_part(root: ET.Element, part: Part, *, unit: float | None = None) -> None:
+def _append_part(
+    root: ET.Element, part: Part, lower: Part | None = None, *, unit: float | None = None
+) -> None:
+    """One `<part>`; with `lower`, a grand staff: `part` is staff 1 and `lower` staff 2."""
     element = ET.SubElement(root, "part", id=part.id)
     part = _with_extension_roles(part)
-    divisions = _divisions_for(part)
+    if lower is not None:
+        lower = _with_extension_roles(lower, _LOWER_NUMBER_BASE + 1)
+    divisions = _divisions_for(part, lower)
     pickup = _is_pickup(part)
     first = True
     key = 0
-    for measure in part.measures:
+    for index, measure in enumerate(part.measures):
         key = key if measure.key_fifths is None else measure.key_fifths
         _append_measure(
             element,
@@ -596,6 +672,7 @@ def _append_part(root: ET.Element, part: Part, *, unit: float | None = None) -> 
             transpose=part.transpose if first else None,
             pickup=first and pickup,
             unit=unit,
+            lower=lower.measures[index] if lower is not None else None,
         )
         first = False
 
@@ -622,11 +699,19 @@ is for.
 """
 
 
-def _append_expressions(element: ET.Element, measure: Measure) -> None:
-    _append_expression_list(element, measure.expressions)
+def _append_expressions(element: ET.Element, measure: Measure, staff: int | None = None) -> None:
+    _append_expression_list(element, measure.expressions, staff)
 
 
-def _append_expression_list(element: ET.Element, expressions: tuple[Expression, ...]) -> None:
+def _put_staff(parent: ET.Element, staff: int | None) -> None:
+    """`<staff>` where the schema wants it, as the last child of a direction or harmony."""
+    if staff is not None:
+        ET.SubElement(parent, "staff").text = str(staff)
+
+
+def _append_expression_list(
+    element: ET.Element, expressions: tuple[Expression, ...], staff: int | None = None
+) -> None:
     """Emit this staff's markings.
 
     Three cases, and the third is why they are not all `<words>`:
@@ -652,6 +737,7 @@ def _append_expression_list(element: ET.Element, expressions: tuple[Expression, 
             direction = ET.SubElement(element, "direction", placement="above")
             mark = ET.SubElement(ET.SubElement(direction, "direction-type"), "rehearsal")
             mark.text = expression.text
+            _put_staff(direction, staff)
         elif expression.marking:
             direction = ET.SubElement(element, "direction", placement=_DYNAMICS_PLACEMENT)
             dynamics = ET.SubElement(ET.SubElement(direction, "direction-type"), "dynamics")
@@ -659,13 +745,17 @@ def _append_expression_list(element: ET.Element, expressions: tuple[Expression, 
                 ET.SubElement(dynamics, expression.marking)
             else:
                 ET.SubElement(dynamics, "other-dynamics").text = expression.marking
+            _put_staff(direction, staff)
         elif prints_as_words(expression):
             direction = ET.SubElement(element, "direction", placement="above")
             words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
             words.text = expression.text
+            _put_staff(direction, staff)
 
 
-def _append_tempos(element: ET.Element, measure: Measure, divisions: int) -> None:
+def _append_tempos(
+    element: ET.Element, measure: Measure, divisions: int, staff: int | None = None
+) -> None:
     """Playback tempo changes as a hidden metronome mark plus `<sound tempo>`.
 
     The score does not print them (a printed `q = 60` is a text expression, exported as words),
@@ -682,6 +772,7 @@ def _append_tempos(element: ET.Element, measure: Measure, divisions: int) -> Non
         at = int(tempo.offset * 4 * divisions)
         if at:
             ET.SubElement(direction, "offset").text = str(at)
+        _put_staff(direction, staff)
         ET.SubElement(direction, "sound", tempo=bpm)
 
 
@@ -742,7 +833,14 @@ def _wedge_positions(measure: Measure, divisions: int) -> list[tuple[Wedge, int,
     return [(wedge, at, at >= total and wedge.kind == "stop") for wedge, at in ordered]
 
 
-def _append_wedges(element: ET.Element, measure: Measure, divisions: int, *, late: bool) -> None:
+def _append_wedges(
+    element: ET.Element,
+    measure: Measure,
+    divisions: int,
+    *,
+    late: bool,
+    staff: int | None = None,
+) -> None:
     """Emit this staff's hairpin ends as `<wedge>` directions.
 
     A stop at the end of the measure is written `late`, after the notes; the others come before
@@ -754,9 +852,10 @@ def _append_wedges(element: ET.Element, measure: Measure, divisions: int, *, lat
         direction = ET.SubElement(element, "direction", placement=_DYNAMICS_PLACEMENT)
         mark = ET.SubElement(ET.SubElement(direction, "direction-type"), "wedge")
         mark.set("type", wedge.kind)
-        mark.set("number", str(wedge.number))
+        mark.set("number", str(wedge.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))
         if at and not at_end:
             ET.SubElement(direction, "offset").text = str(at)
+        _put_staff(direction, staff)
 
 
 def prints_as_words(expression: Expression) -> bool:
@@ -786,7 +885,12 @@ def _append_measure(
     pickup: bool = False,
     unit: float | None = None,
     lead: float = 0.0,
+    lower: Measure | None = None,
 ) -> None:
+    """One measure; with `lower`, the same bar of a grand staff's second staff follows the
+    first, after a `<backup>` to the bar's start. Marks that belong to the bar (repeats,
+    barlines, text jumps, tempo, layout) are taken from the upper staff only."""
+    upper = 1 if lower is not None else None
     if pickup:
         # An upbeat is measure 0 and "implicit": MuseScore then neither numbers it nor flags it
         # as an irregular measure, and the last bar completes it.
@@ -802,36 +906,53 @@ def _append_measure(
             )
     _append_barline(element, measure, "left")
     _append_attributes(
-        element, measure, divisions, emit_divisions=emit_divisions, transpose=transpose
+        element, measure, divisions, emit_divisions=emit_divisions, transpose=transpose, lower=lower
     )
     for words in measure.directions:
         # Before the notes: the marking applies to the measure, and a direction
         # placed after them would read as belonging to the next bar.
         direction = ET.SubElement(element, "direction", placement="above")
         ET.SubElement(ET.SubElement(direction, "direction-type"), "words").text = words
-    _append_expressions(element, measure)
-    _append_tempos(element, measure, divisions)
-    _append_wedges(element, measure, divisions, late=False)
+    _append_staff_body(element, measure, divisions, upper, tempos=True)
+    if lower is not None:
+        spent = _voice_length(measure.voices[-1], divisions) if measure.voices else 0
+        _append_backup(element, spent)
+        _append_staff_body(element, lower, divisions, 2)
 
+    _append_barline(element, measure, "right")
+
+
+def _voice_length(voice: Voice, divisions: int) -> int:
+    return sum((_duration_in_divisions(e.duration, divisions) for e in voice.events), 0)
+
+
+def _append_backup(element: ET.Element, spent: int) -> None:
+    if spent:
+        backup = ET.SubElement(element, "backup")
+        ET.SubElement(backup, "duration").text = str(spent)
+
+
+def _append_staff_body(
+    element: ET.Element,
+    measure: Measure,
+    divisions: int,
+    staff: int | None,
+    *,
+    tempos: bool = False,
+) -> None:
+    """One staff's markings and voices for the measure; `staff` is None outside a grand staff."""
+    _append_expressions(element, measure, staff)
+    if tempos:
+        _append_tempos(element, measure, divisions, staff)
+    _append_wedges(element, measure, divisions, late=False, staff=staff)
     for index, voice in enumerate(measure.voices):
         if index:
             # Voices are written in sequence, so the cursor must be rewound to the
             # start of the measure before each one after the first.
-            spent = sum(
-                (
-                    _duration_in_divisions(e.duration, divisions)
-                    for e in measure.voices[index - 1].events
-                ),
-                0,
-            )
-            if spent:
-                backup = ET.SubElement(element, "backup")
-                ET.SubElement(backup, "duration").text = str(spent)
+            _append_backup(element, _voice_length(measure.voices[index - 1], divisions))
         for event in voice.events:
-            _append_event(element, event, voice, divisions)
-    _append_wedges(element, measure, divisions, late=True)
-
-    _append_barline(element, measure, "right")
+            _append_event(element, event, voice, divisions, staff)
+    _append_wedges(element, measure, divisions, late=True, staff=staff)
 
 
 def _append_barline(element: ET.Element, measure: Measure, location: str) -> None:
@@ -888,13 +1009,27 @@ def _append_attributes(
     *,
     emit_divisions: bool,
     transpose: tuple[int, int, int] | None = None,
+    lower: Measure | None = None,
 ) -> None:
+    """`<attributes>`; with `lower` (a grand staff) the clefs carry staff numbers and the lower
+    staff's own key or time signature is written, numbered, only where it differs."""
+    # A second staff's key and time are written only where they differ from the first's.
+    lower_key = (
+        lower is not None
+        and lower.key_fifths is not None
+        and (lower.key_fifths != measure.key_fifths or lower.is_minor != measure.is_minor)
+    )
+    lower_time = lower is not None and lower.time is not None and lower.time != measure.time
+    lower_clef = lower is not None and lower.clef_sign is not None
     needed = (
         emit_divisions
         or transpose is not None
         or measure.key_fifths is not None
         or measure.time is not None
         or measure.clef_sign is not None
+        or lower_key
+        or lower_time
+        or lower_clef
     )
     if not needed:
         return
@@ -906,15 +1041,27 @@ def _append_attributes(
         key = ET.SubElement(attributes, "key")
         ET.SubElement(key, "fifths").text = str(measure.key_fifths)
         ET.SubElement(key, "mode").text = "minor" if measure.is_minor else "major"
+    if lower is not None and lower_key:
+        key = ET.SubElement(attributes, "key", number="2")
+        ET.SubElement(key, "fifths").text = str(lower.key_fifths)
+        ET.SubElement(key, "mode").text = "minor" if lower.is_minor else "major"
     if measure.time is not None:
         _append_time(ET.SubElement(attributes, "time"), measure.time)
-    if measure.clef_sign is not None:
+    if lower is not None and lower_time and lower.time is not None:
+        _append_time(ET.SubElement(attributes, "time", number="2"), lower.time)
+    if lower is not None and emit_divisions:
+        ET.SubElement(attributes, "staves").text = "2"
+    for staff, clef_measure in ((1, measure), (2, lower)):
+        if clef_measure is None or clef_measure.clef_sign is None:
+            continue
         clef = ET.SubElement(attributes, "clef")
-        ET.SubElement(clef, "sign").text = measure.clef_sign
-        if measure.clef_line is not None:
-            ET.SubElement(clef, "line").text = str(measure.clef_line)
-        if measure.clef_octave:
-            ET.SubElement(clef, "clef-octave-change").text = str(measure.clef_octave)
+        if lower is not None:
+            clef.set("number", str(staff))
+        ET.SubElement(clef, "sign").text = clef_measure.clef_sign
+        if clef_measure.clef_line is not None:
+            ET.SubElement(clef, "line").text = str(clef_measure.clef_line)
+        if clef_measure.clef_octave:
+            ET.SubElement(clef, "clef-octave-change").text = str(clef_measure.clef_octave)
     if transpose is not None:
         diatonic, chromatic, octave_change = transpose
         transposing = ET.SubElement(attributes, "transpose")
@@ -924,18 +1071,20 @@ def _append_attributes(
             ET.SubElement(transposing, "octave-change").text = str(octave_change)
 
 
-def _append_event(element: ET.Element, event: Event, voice: Voice, divisions: int) -> None:
+def _append_event(
+    element: ET.Element, event: Event, voice: Voice, divisions: int, staff: int | None = None
+) -> None:
     for harmony in event.harmonies:
-        _append_harmony(element, harmony)
-    _append_expression_list(element, event.expressions)
+        _append_harmony(element, harmony, staff)
+    _append_expression_list(element, event.expressions, staff)
     if event.is_rest:
-        _append_note(element, event, voice, divisions, pitch=None, chord=False)
+        _append_note(element, event, voice, divisions, pitch=None, chord=False, staff=staff)
         return
     for index, pitch in enumerate(event.pitches):
-        _append_note(element, event, voice, divisions, pitch=pitch, chord=bool(index))
+        _append_note(element, event, voice, divisions, pitch=pitch, chord=bool(index), staff=staff)
 
 
-def _append_harmony(element: ET.Element, harmony: Harmony) -> None:
+def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = None) -> None:
     """A `<harmony>` before the note it sits over: root, kind, optional bass."""
     node = ET.SubElement(element, "harmony")
     root = ET.SubElement(node, "root")
@@ -953,6 +1102,7 @@ def _append_harmony(element: ET.Element, harmony: Harmony) -> None:
         ET.SubElement(bass, "bass-step").text = harmony.bass_step
         if harmony.bass_alter:
             ET.SubElement(bass, "bass-alter").text = str(harmony.bass_alter)
+    _put_staff(node, staff)
 
 
 def _append_note(
@@ -963,6 +1113,7 @@ def _append_note(
     *,
     pitch: Pitch | None,
     chord: bool,
+    staff: int | None = None,
 ) -> None:
     note = ET.SubElement(element, "note")
     # Schema order: grace, chord, pitch or rest, duration, tie, voice, type...
@@ -996,7 +1147,7 @@ def _append_note(
         ET.SubElement(note, "tie", type="stop")
     if event.tie_start:
         ET.SubElement(note, "tie", type="start")
-    ET.SubElement(note, "voice").text = str(voice.number)
+    ET.SubElement(note, "voice").text = str(voice.number + (_LOWER_VOICE_BASE if staff == 2 else 0))
     if not event.is_measure_rest:
         ET.SubElement(note, "type").text = _note_type(event)
     for _ in range(event.dots):
@@ -1007,6 +1158,8 @@ def _append_note(
         # triplet sounds 2/3, and is 3 notes in the time of 2.
         ET.SubElement(modification, "actual-notes").text = str(event.tuplet_ratio.denominator)
         ET.SubElement(modification, "normal-notes").text = str(event.tuplet_ratio.numerator)
+    # <staff> follows the notehead elements and precedes <beam>.
+    _put_staff(note, staff)
     # Schema order puts <beam> after <time-modification> and before
     # <notations>. Only on a chord's principal note: the beam belongs to the
     # stem, and the schema allows at most eight per note.

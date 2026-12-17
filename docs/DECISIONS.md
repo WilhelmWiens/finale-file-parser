@@ -10,6 +10,34 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-17 — DECIDED: a two-staff piano brace whose second staff is unnamed is one part with two staves
+
+Evidence: 577 NotePad exports (140 + 68 + 400 big) paired with the groups our reader finds.
+
+- **Rule.** `staffGroup` bracket id 3 (piano brace, always two staves) becomes one `<part>` with
+  `<staves>2</staves>` when the **second staff has no name** (no full or abbreviated name in
+  `staffSpec`); when both staves are named it stays two parts under a brace. 63 brace pairs in
+  the sets: 55 are merged by NotePad, all with an unnamed second staff (the first is named
+  "Klavier"/"Piano" or unnamed, the group's own name usually "Klavier"/"Piano"); the 8 that are
+  not are all both-named pairs: "Sopran/Alt" + "Tenor/Baß" (6), "Vokal" + "Kontrabass" or
+  "Violine I" (2). Brace alone, a group name or the same instrument are not the criterion (the
+  SA/TB braces carry no group name, as do some merged ones). Part name: the first staff's, else
+  the group's name, else none (a "Staff N" placeholder prints nothing).
+- **IR.** Parts stay one per staff (what Finale has); `PartGroup.one_part` marks the pair.
+  The exporter merges the two neighbouring parts (same measure count and transposition, else it
+  keeps the brace and two parts): `<staves>` and numbered `<clef>`s in the first measure's
+  attributes, `<staff>` on notes, directions and harmony, a `<backup>` of the upper staff's last
+  voice between the staves, lower voices numbered +4, lower slurs from 9 and lower wedges +8 so
+  no number is shared. Bar-level marks (repeats, barlines, text jumps, tempo, layout) come from
+  the upper staff; the lower staff's key or time is written numbered only if it differs.
+  `to_musicxml(..., grand_staff=False)` keeps every staff a part. Single-staff output is unchanged.
+- **Not covered.** The five 2001-2005 files whose NotePad part has two staves (`111pno`, `010_pno`,
+  `ade`, `G_Gnade`, `007_tag`) have no readable groups (the details pool is not decoded), so they
+  stay split. Whether NotePad also merges a pair with the second staff named but the first not is
+  not in the sample.
+
+---
+
 ## 2026-12-17 — DECIDED: the score's instrument list decides the parts; 8-below clefs; no grand-staff merge yet
 
 Evidence: NotePad 2012 exports (140 + 68 files).

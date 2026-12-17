@@ -1169,3 +1169,55 @@ def test_layout_on_repeats_a_later_page_block_with_its_page_number() -> None:
         for c in _tree(score).findall("./credit")
     ]
     assert credits == [("1", "Title", "top"), ("2", "- 2 -", "bottom")]
+
+
+def _grand(*, one_part: bool = True) -> Score:
+    def part(part_id: str, step: str, clef: str, line: int) -> Part:
+        measure = Measure(
+            number=1,
+            clef_sign=clef,
+            clef_line=line,
+            voices=(Voice(number=1, events=(_note(pitches=(Pitch(step, 4, 0),)),)),),
+        )
+        return Part(id=part_id, name="Piano" if part_id == "P1" else "Staff 2", measures=(measure,))
+
+    return Score(
+        parts=(part("P1", "C", "G", 2), part("P2", "E", "F", 4), part("P3", "G", "G", 2)),
+        groups=(PartGroup(part_ids=("P1", "P2"), symbol="brace", one_part=one_part),),
+    )
+
+
+def test_a_one_part_brace_pair_is_one_part_with_two_staves() -> None:
+    tree = _tree(_grand())
+    assert [p.get("id") for p in tree.findall("part")] == ["P1", "P3"]
+    assert len(tree.findall("part-list/score-part")) == 2
+    assert tree.find("part-list/part-group") is None
+    first = tree.find("part/measure")
+    assert first is not None
+    assert first.findtext("attributes/staves") == "2"
+    assert [(c.get("number"), c.findtext("sign")) for c in first.findall("attributes/clef")] == [
+        ("1", "G"),
+        ("2", "F"),
+    ]
+    assert [c.tag for c in first if c.tag in ("note", "backup")] == ["note", "backup", "note"]
+    assert [n.findtext("staff") for n in first.findall("note")] == ["1", "2"]
+    assert first.findtext("backup/duration") == first.findtext("note/duration")
+
+
+def test_a_single_staff_part_has_no_staff_numbers() -> None:
+    last = _tree(_grand()).findall("part")[1]
+    assert last.find("measure/attributes/staves") is None
+    assert last.find("measure/note/staff") is None
+    assert last.find("measure/attributes/clef").get("number") is None
+
+
+def test_a_pair_that_is_not_one_part_keeps_its_brace_and_two_parts() -> None:
+    tree = _tree(_grand(one_part=False))
+    assert len(tree.findall("part")) == 3
+    assert tree.find("part-list/part-group") is not None
+
+
+def test_grand_staff_can_be_turned_off() -> None:
+    tree = DET.fromstring(to_musicxml(_grand(), grand_staff=False).decode())
+    assert len(tree.findall("part")) == 3
+    assert tree.find("part-list/part-group") is not None
