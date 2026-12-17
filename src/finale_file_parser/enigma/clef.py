@@ -58,12 +58,13 @@ _CHARACTER_SIGNS = {
     38: ClefSign.G,
     63: ClefSign.F,
     66: ClefSign.C,
+    1000: ClefSign.F,  # private: a 3.x file's bass clef with an 8 below (`_3X_BASS_8VB`)
 }
 """Maestro characters: '&' treble, '?' bass, 'B' the C clef. Confirmed for 38 and
 63, which are the only characters any corpus staff actually selects."""
 
 
-_CHARACTER_OCTAVES = {86: -1}
+_CHARACTER_OCTAVES = {86: -1, 1000: -1}
 """Octave a clef character transposes by: 86 is the treble clef with an 8 below (tenor voice).
 Seen in one corpus file (`E644~1.MUS`, clef index 5, adjust -3), where NotePad 2012 exports
 `<sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change>`."""
