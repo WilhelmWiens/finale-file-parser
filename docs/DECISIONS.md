@@ -10,6 +10,33 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-17 — DECIDED: the score's instrument list decides the parts; 8-below clefs; no grand-staff merge yet
+
+Evidence: NotePad 2012 exports (140 + 68 files).
+
+- **Parts.** A 2001-2005 file keeps the score's instrument list as `Iu` list 0 (24-byte slots,
+  staff in word 0); only the 12-byte `IU` was read, so those files fell back to every staff with
+  music. `_ordered_staves` now takes the list when there is one: a listed staff is a part even
+  with no music (`45KAKPRE.MUS` "Viol II"), an unlisted one with music is not (`Chor.MUS`: staves
+  5-10 are in no list 0, NotePad writes 3 parts, we wrote 8). Parts mean 0.952 -> 0.973 (14 files up),
+  0.963 -> 0.993 on the second set; part order now follows NotePad too. The earlier rule "keep a
+  staff with music but no slot" is reversed: the reference never exports one.
+- **8-below clef** (Maestro character 86, `clef-octave-change` -1): read and exported. On a
+  staff with no transposition and the second clef byte `IS+13` set, written pitch is an octave
+  lower and the part gets `<transpose>` octave +1, as NotePad writes `E644~1.MUS` (pitch 0.52 ->
+  1.00). Transposing staves (`0321~1.MUS`) and a mandola staff with `IS+13` clear
+  (`Wieder geht ein Tag zu Ende_Mandolinen.MUS`) keep their stored pitch under the same clef.
+  What `IS+13` means is not known: two samples, flagged.
+- **`0321~1.MUS` p5/p8, `CC02~1.MUS` p5** from the entry above are already right (pitch 1.000).
+- **Grand staff** (NotePad writes brace pairs as one part with `<staves>2</staves>`: 15 files,
+  `Partitur - 008 Klavier.MUS` 11 parts -> 1, `Klavier (fuer Kinder).MUS` 10 -> 1, `Jerusalem-Chor`
+  2 -> 1, ...): not done. It needs a staves dimension in the IR and exporter; the pitch
+  leftovers of `Zuende an dein Feuer`, `Partitur.MUS`, `G_Gnade`, `Jerusalem-Chor`,
+  `Gruppenlied` are this, not wrong notes (every unmatched part is one NotePad part split in two).
+- Exposed, not fixed: a listed staff whose music the reader does not find now shows as an empty
+  part (`Meine Seele ist stille zu Gott (2).MUS` staff 2: 3.x frame word is not at the offset read;
+  `45KAKPRE.MUS` Viol II).
+
 ## 2026-12-15 — DECIDED: the written octave follows the concert tonic, not the interval alone
 
 `written_octave_correction(interval, concert_key)` now returns `7 * ((tonic + interval) // 7)` for a

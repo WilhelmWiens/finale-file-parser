@@ -63,6 +63,12 @@ _CHARACTER_SIGNS = {
 63, which are the only characters any corpus staff actually selects."""
 
 
+_CHARACTER_OCTAVES = {86: -1}
+"""Octave a clef character transposes by: 86 is the treble clef with an 8 below (tenor voice).
+Seen in one corpus file (`E644~1.MUS`, clef index 5, adjust -3), where NotePad 2012 exports
+`<sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change>`."""
+
+
 @dataclass(frozen=True)
 class Clef:
     """One entry in the document's clef table."""
@@ -81,6 +87,11 @@ class Clef:
     @property
     def is_shape(self) -> bool:
         return self.shape_id is not None
+
+    @property
+    def octave_change(self) -> int:
+        """Octaves the clef shifts what its staff shows: -1 for a clef with an 8 below."""
+        return _CHARACTER_OCTAVES.get(self.clef_char, 0) if self.clef_char is not None else 0
 
     @property
     def sign(self) -> ClefSign:

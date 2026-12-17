@@ -1263,9 +1263,28 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                 if stack is not None:
                     gap_fields["stack"] = str(stack)
                 out.append(Record(tag="staffGap", attrs=attrs, text="", fields=gap_fields))
+            # List 0 is the score's own instrument list: the staves the score shows, in order.
+            # The slot's first word is the staff, as in the 12-byte `IU` slots below.
+            for inci in range(len(record.payload) // _IU_SLOT):
+                staff = _u16(record.payload, inci * _IU_SLOT, rows.byte_order)
+                if staff:
+                    out.append(
+                        Record(
+                            tag="instUsed",
+                            attrs={**attrs, "inci": str(inci)},
+                            text="",
+                            fields={"inst": str(staff)},
+                        )
+                    )
         elif tag == "IS":
             staff_fields = _row_staff_transposition(record.payload, rows.byte_order)
             staff_fields.update(_staff_names(record.payload, rows.byte_order))
+            if len(record.payload) > _STAFF_CLEF_ALT and record.payload[_STAFF_CLEF_ALT]:
+                # `IS+13`: a second clef byte beside the staff's clef at +12. Not identified.
+                # Set on the one tenor-voice staff whose 8-below clef NotePad writes an octave
+                # down (`E644~1.MUS`: 5 beside 5), clear on a mandola staff with the same clef
+                # that it writes as stored (`Wieder geht ein Tag zu Ende_Mandolinen.MUS`).
+                staff_fields["clefAlt"] = str(record.payload[_STAFF_CLEF_ALT])
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
         elif tag in _ROWS_REPEAT_TAGS and rows.byte_order == "little":
             # ETF `BR`, `ES`, `EE`: the same records as the 2011 layout, keyed by measure -- a
@@ -2920,6 +2939,8 @@ def _row_staff_transposition(
         "transposition": Record(tag="transposition", attrs={}, text="", fields={"keysig": keysig})
     }
 
+
+_STAFF_CLEF_ALT = 13
 
 _STAFF_FULL_NAME = 30
 _STAFF_ABBRV_NAME = 32

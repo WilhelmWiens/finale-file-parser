@@ -194,10 +194,17 @@ def test_parts_follow_the_instrument_list_rather_than_staff_number() -> None:
     assert _ordered_staves(doc, {1, 2, 3, 14}) == [1, 2, 14, 3]
 
 
-def test_a_staff_with_music_but_no_slot_keeps_a_place() -> None:
-    """It has notes; losing a part is worse than putting it last."""
+def test_a_staff_with_music_but_no_slot_is_not_a_part() -> None:
+    """The score's list decides, as NotePad 2012 does: a staff the list leaves out is not
+    exported even with music (`Chor.MUS`: 8 parts against NotePad's 3)."""
     doc = document(others=inst_used(1, 2))
-    assert _ordered_staves(doc, {1, 2, 7}) == [1, 2, 7]
+    assert _ordered_staves(doc, {1, 2, 7}) == [1, 2]
+
+
+def test_a_listed_staff_without_music_is_still_a_part() -> None:
+    """`45KAKPRE.MUS` lists "Viol II" and NotePad exports it."""
+    doc = document(others=inst_used(1, 2, 3))
+    assert _ordered_staves(doc, {1, 3}) == [1, 2, 3]
 
 
 def test_ordering_falls_back_to_numeric_without_an_instrument_list() -> None:

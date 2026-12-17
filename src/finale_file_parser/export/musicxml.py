@@ -901,6 +901,8 @@ def _append_attributes(
         ET.SubElement(clef, "sign").text = measure.clef_sign
         if measure.clef_line is not None:
             ET.SubElement(clef, "line").text = str(measure.clef_line)
+        if measure.clef_octave:
+            ET.SubElement(clef, "clef-octave-change").text = str(measure.clef_octave)
     if transpose is not None:
         diatonic, chromatic, octave_change = transpose
         transposing = ET.SubElement(attributes, "transpose")

@@ -353,6 +353,9 @@ class Measure:
     """``G``, ``F``, ``C``, or ``percussion``."""
 
     clef_line: int | None = None
+    clef_octave: int = 0
+    """MusicXML `clef-octave-change`: -1 for a clef with an 8 below. Written pitches already
+    sit that octave lower, as NotePad exports them."""
 
     directions: tuple[str, ...] = ()
     """Words printed over this measure -- "Fine", "D.C. al Coda". Text only:
