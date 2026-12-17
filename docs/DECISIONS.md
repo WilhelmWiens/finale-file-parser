@@ -37,6 +37,37 @@ Evidence: 577 NotePad exports (140 + 68 + 400 big) paired with the groups our re
   not in the sample.
 
 ---
+## 2026-12-17 — DECIDED: a score expression's flag word names a staff list (`DC`), and a text repeat may sit on the top part only
+
+Evidence: NotePad 2012 exports (140 + 68 + 400 files); words and dynamics are scored as a multiset per file.
+
+- **`DY` flag word.** Its low byte was read as a staff number. It is one only when bit 0x10 of the
+  high byte is set (`0x1404` = staff 4; own-staff match in 70 + 46 + 22 of the cases that decide
+  it). Otherwise it is the number of a **staff list**, record `DC` (cmper = list number, up to six
+  or twelve `uint16` staff numbers, zero-filled; a first word of `0xFFFF` is "all staves", a
+  later one ends the list). `Ich liebe Herr, Deine Verheissungen (g-Moll).MUS`: `DC` 1 = (4, 5),
+  `DC` 2 = (1, 2, 3), `DC` 3 = (7, 8, 9, 10), and NotePad puts the marks "of staff 1" on the two
+  mandolins (parts 4, 5), those of "staff 2" on flute and oboe, those of "staff 3" on the four
+  strings: the dynamics were attached to the wrong parts (831 missing dynamics in the big set,
+  `f` 252, `mf` 216, `p` 176). With the list read, the list-reading prediction equals the exported
+  part set in 244 marks against 121 with the other bits (`mus_document._staff_list_targets`).
+  Without a `DC` the low byte stays a staff number, 0 stays "every staff".
+- **All-staves list (`DC` first word `0xFFFF`) with a nonzero low byte** is printed once, on the top
+  part: `000 O godi.MUS` (`Andante`, `rit.`, `Tempo 1`, `Fine` once in part 1 -- this is the file
+  that lost its words when the parts started to follow the staff list: the marks sit on staff 1,
+  which is no longer a part, and the old rule only lifted them off a silent top staff), `amazing.MUS`,
+  `O molitwa.MUS`. 22 of 31 such marks are in one part (21 of them the first), 9 in every part
+  (`naweki ne ostawlju (1).MUS`: not explained; bit 0x04 of the flag high byte, set on every mark
+  of `O godi`, always means once, 43 of 44). Low byte 0 stays on every staff.
+- **Text repeats (`RU`).** Flag word at +10: `0x0000` or high byte bit 0x04 with a zero low byte
+  puts the `D.S.`/`Fine` on the top part only (`Das grosse Wunder.mus` 1 of 5 parts, `Herr, du bist
+  da.MUS` 1 of 2); every other value (`0x0001`, `0x0011`, `0x3c40`, `0x3000`) shows it on every part.
+  Only eight multi-part files have such a repeat: thin, flagged.
+- **Not explained.** `Stille Nacht DA.MUS`: NotePad puts the `Vorspiel`/`Vers`/`Coda` marks (low
+  byte 0, no `DC` record) on 8 of 12 parts, the staves 11, 3, 6, 10 excluded; no staff byte
+  separates them (checked `IS`, `PL`, `RS`). `Fröhlich ... Komprimiert` `D.C.` has no `RU` here.
+  Single non-letter glyphs in text fonts (`u`, `þ`, `9`, `ã`: 54 + 25 + ... extra words in the
+  big set) are still written as words.
 
 ## 2026-12-17 — DECIDED: the score's instrument list decides the parts; 8-below clefs; no grand-staff merge yet
 

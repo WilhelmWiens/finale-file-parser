@@ -600,12 +600,16 @@ def _text_repeats(rows: MusRows, fallback: str) -> tuple[Record, ...]:
             for inci in range(len(record.payload) // _ROWS_EXPR_SLOT):
                 repnum = _u16(record.payload, inci * _ROWS_EXPR_SLOT + 6, rows.byte_order)
                 if repnum:
+                    flags = _u16(record.payload, inci * _ROWS_EXPR_SLOT + 10, rows.byte_order)
+                    fields = {"repnum": str(repnum)}
+                    if _text_repeat_top_only(flags):
+                        fields["topOnly"] = "1"
                     out.append(
                         Record(
                             tag="textRepeatAssign",
                             attrs={"cmper": str(cmper), "inci": str(inci)},
                             text="",
-                            fields={"repnum": str(repnum)},
+                            fields=fields,
                         )
                     )
     return tuple(out)
@@ -1391,21 +1395,24 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                 flags = _u16(record.payload, at + 10, rows.byte_order)
                 if not expr_id or (flags >> 8) & _ROWS_EXPR_SHAPE:
                     continue
-                # The low byte of the flag word is the staff number (`0x1404` = staff 4, `0x040B` =
-                # staff 11, `0x0441` = staff 65); 0 means every staff. A mark on several staves is
+                # The low byte of the flag word is a staff number when bit 0x10 of the high byte
+                # is set (`0x1404` = staff 4) and otherwise the number of a staff list (`DC`,
+                # see `_staff_list_targets`); 0 means every staff. A mark on several staves is
                 # one row per staff, each with its own offsets.
-                out.append(
-                    Record(
-                        tag="measExprAssign",
-                        attrs={**attrs, "inci": str(inci)},
-                        text="",
-                        fields={
-                            "textExprID": str(expr_id),
-                            "staffAssign": str(flags & 0xFF),
-                            "flagHigh": str(flags >> 8),
-                        },
+                for copy, target in enumerate(_staff_list_targets(rows, flags)):
+                    out.append(
+                        Record(
+                            tag="measExprAssign",
+                            # One row per staff of the list; the identity needs a distinct `inci`.
+                            attrs={**attrs, "inci": str(inci + copy * 4096)},
+                            text="",
+                            fields={
+                                "textExprID": str(expr_id),
+                                "staffAssign": str(target),
+                                "flagHigh": str(flags >> 8),
+                            },
+                        )
                     )
-                )
         elif tag == "AC" and len(record.payload) >= _ROWS_EXPR_SLOT:
             # ETF `AC`, a tempo: 12-byte incidences, one per change; see `enigma.tempo`.
             for inci in range(len(record.payload) // _ROWS_EXPR_SLOT):
@@ -2236,6 +2243,64 @@ octave shift the reference holds at measure 94. Where the reference also draws a
 (`<wavy-line>`) the file's own words do not say, so only the trill mark is read."""
 
 _ROWS_REPEAT_TAGS = {"BR", "ES", "EE"}
+
+
+def _text_repeat_top_only(flags: int) -> bool:
+    """Whether an `RU` incidence's flag word (+10) puts the text on the top part only.
+
+    NotePad 2012 writes `D.S.` once, in the first part, where a score had it on every staff:
+    flags `0x0000` (`Das grosse Wunder.mus`: 1 of 5 parts) and high byte bit 0x04 (`0x0400`:
+    `Herr, du bist da.MUS` 1 of 2, `Der Herr ist mein Hirte.MUS` 2 of 3, `G_Gnade.mus` 2 of 3). A
+    non-zero low byte or the other high-byte values (`0x0001`, `0x0011`, `0x3c40`, `0x3000`: 5
+    files, 3 to 14 parts) show on every part. Thin evidence: 8 multi-part files.
+    """
+    return flags == 0 or bool(flags >> 8 & _DY_TOP_ONLY and not flags & 0xFF)
+
+
+_DY_OWN_STAFF = 0x10
+_DY_TOP_ONLY = 0x04
+_ALL_STAVES = 0xFFFF
+
+
+def _staff_list_targets(rows: MusRows, flags: int) -> tuple[int, ...]:
+    """The `staffAssign` values one score-expression incidence (`DY`) stands for.
+
+    The flag word's low byte is **not** always a staff. Its high-byte bit 0x10 says it is one;
+    otherwise it names a staff list, a `DC` record (cmper = list number, up to six `uint16` staff
+    numbers, zero-filled; a first word of `0xFFFF` means every staff, and a `0xFFFF` after a
+    staff ends the list). Evidence, NotePad 2012 exports of 608 files: a mark with bit 0x10 clear
+    and a list shows on exactly the staves of the list (`Ich liebe Herr, Deine Verheissungen`:
+    marks on "staff 1" show on the two mandolins, the staves of `DC` 1; 244 matches against 121
+    for the other bits), a mark with 0x10 set shows on its own staff (own-staff match in 70, 46
+    and 22 of the list cases that decide it, none for the list reading). Bit 0x04 with an
+    all-staves list shows on the top staff only (`000 O godi.MUS`: `Andante`, `rit.`, `Fine`
+    appear once, in the first part); so do the other all-staves lists, with exceptions. Without a
+    `DC` the low byte stays a staff number, and 0 an unrestricted mark (every staff).
+    """
+    low = flags & 0xFF
+    high = flags >> 8
+    if low == 0 or high & _DY_OWN_STAFF:
+        return (low,)
+    record = rows.others.get(("DC", low))
+    if record is None or len(record.payload) < 2:
+        return (low,)
+    payload = record.payload
+    words = [_u16(payload, at, rows.byte_order) for at in range(0, len(payload) - 1, 2)]
+    top_only = bool(high & _DY_TOP_ONLY)
+    if words[0] == _ALL_STAVES:
+        # An all-staves list prints once, on the top staff, unless the score says otherwise: 22
+        # of the 31 marks (words of 5+ letters, 3+ parts) NotePad exports from one are in one
+        # part, and 21 of those 22 in the first (`O godi`, `amazing.MUS`, `O molitwa.MUS`); 9 are
+        # on every part (`naweki ne ostawlju (1).MUS`). A flag word with a low byte of 0 is the
+        # other thing, "every staff", and stays on every staff (93 of 161 in every part).
+        return (-1,)
+    staves: list[int] = []
+    for word in words:
+        if word in (0, _ALL_STAVES):
+            break
+        staves.append(word)
+    return tuple(staves[:1] if top_only else staves) or (low,)
+
 
 _ROWS_EXPR_SLOT = 12
 _ROWS_EXPR_SHAPE = 0x20

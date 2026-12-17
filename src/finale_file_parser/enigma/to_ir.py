@@ -192,6 +192,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     info = file_info(document)
     repeats = repeats_for(document)
     directions = jumps_by_measure(document)
+    directions_below = jumps_by_measure(document, top_staff=False)
     barlines = barline_styles(document)
     expressions = expressions_by_measure(document)
     wedges = wedges_by_measure(document)
@@ -242,7 +243,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     clef_table=clef_table,
                     clef_at=clef_at,
                     repeats=repeats,
-                    directions=directions,
+                    directions=directions if staff == staves[0] else directions_below,
                     barlines=barlines,
                     expressions=expressions,
                     wedges=wedges,
