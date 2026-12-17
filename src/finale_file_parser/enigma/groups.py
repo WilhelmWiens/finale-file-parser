@@ -50,7 +50,7 @@ from dataclasses import dataclass
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.text import plain_text, text_block
 
-__all__ = ["BRACKET_SYMBOLS", "StaffGroup", "staff_groups", "staff_order"]
+__all__ = ["BRACKET_SYMBOLS", "StaffGroup", "has_staff_list", "staff_groups", "staff_order"]
 
 _GROUP = "staffGroup"
 _INST_USED = "instUsed"
@@ -83,6 +83,11 @@ class StaffGroup:
 
     name: str = ""
     abbreviation: str = ""
+
+
+def has_staff_list(document: EnigmaDocument) -> bool:
+    """Whether the document carries the score's own instrument list, as `staff_order` reads it."""
+    return any("part" not in r.attrs for r in document.others.all_with(_INST_USED, _SCORE_LIST))
 
 
 def staff_order(document: EnigmaDocument) -> tuple[int, ...]:

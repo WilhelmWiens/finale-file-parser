@@ -31,7 +31,7 @@ from finale_file_parser.enigma.expressions import (
     staff_expressions_by_entry,
 )
 from finale_file_parser.enigma.fingerings import fingerings_by_entry
-from finale_file_parser.enigma.groups import staff_groups, staff_order
+from finale_file_parser.enigma.groups import has_staff_list, staff_groups, staff_order
 from finale_file_parser.enigma.hairpins import wedges_by_measure
 from finale_file_parser.enigma.jumps import jumps_by_measure
 from finale_file_parser.enigma.key import Mode, decode_key
@@ -100,6 +100,9 @@ def _clef_line(clef: Clef) -> int | None:
     anchor = _CLEF_ANCHORS.get(clef.sign)
     if anchor is None:
         return None
+    if clef.octave_change:
+        # An octave clef's adjust is measured from its own glyph; it sits on the standard line.
+        return anchor[1]
     anchor_adjust, anchor_line = anchor
     return anchor_line + (clef.adjust - anchor_adjust) // _ADJUST_PER_LINE
 
@@ -195,6 +198,17 @@ def build_score(document: EnigmaDocument) -> Score:
     expressions = _place_score_wide(expressions, staves)
     for key, texts in measure_texts_by_staff(document).items():
         expressions[key] = texts + expressions.get(key, ())
+    # Staves whose written pitch is left as stored under an 8-below clef: transposing ones, and
+    # ones without the second clef byte (`mus_document._STAFF_CLEF_ALT`).
+    marked = {
+        int(r.attrs["cmper"])
+        for r in document.others.of_tag("staffSpec")
+        if "part" not in r.attrs and "clefAlt" in r.fields
+    }
+    transposing = {staff for staff, t in transpositions.items() if t.interval or t.adjust} | {
+        staff for staff in staves if staff not in marked
+    }
+    octaves = _clef_octaves(cells, staves, numbers, clef_table, clef_at, transposing)
     parts = [
         Part(
             id=f"P{staff}",
@@ -203,7 +217,10 @@ def build_score(document: EnigmaDocument) -> Score:
             name=names[staff].full or names[staff].abbreviated
             if staff in names
             else f"Staff {staff}",
-            transpose=_musicxml_transpose(transpositions.get(staff, _NO_TRANSPOSITION)),
+            transpose=_with_octave(
+                _musicxml_transpose(transpositions.get(staff, _NO_TRANSPOSITION)),
+                octaves.get((staff, numbers[0]), 0) if numbers and staff not in transposing else 0,
+            ),
             measures=tuple(
                 _measure(
                     staff=staff,
@@ -221,6 +238,7 @@ def build_score(document: EnigmaDocument) -> Score:
                     wedges=wedges,
                     tempos=tempos if staff == staves[0] else None,
                     transposition=transpositions.get(staff, _NO_TRANSPOSITION),
+                    clef_octave=octaves.get((staff, number), 0),
                 )
                 for index, number in enumerate(numbers)
             ),
@@ -240,6 +258,57 @@ def build_score(document: EnigmaDocument) -> Score:
         layout=layout,
         metadata={k: v for k, v in info.items() if k not in _SCORE_INFO},
     )
+
+
+def _clef_octaves(
+    cells: dict[tuple[int, int], _Cell],
+    staves: list[int],
+    numbers: list[int],
+    clef_table: dict[int, Clef],
+    clef_at: dict[tuple[int, int], int],
+    transposing: set[int],
+) -> dict[tuple[int, int], int]:
+    """Octave of the clef in force at each (staff, measure) that has one.
+
+    On a staff with no transposition the notes of such measures are also written that octave
+    lower: NotePad 2012 writes the pitch under an 8-below clef an octave down and adds an
+    octave `<transpose>` to the part so the sound is unchanged (`E644~1.MUS`: E3, +1 octave).
+    A transposing staff keeps its written pitch -- `written_octave_correction` already lands it
+    where NotePad writes it, under the same clef (`0321~1.MUS`, three staves) -- and only
+    gains the clef's octave sign."""
+    out: dict[tuple[int, int], int] = {}
+    for staff in staves:
+        for number in numbers:
+            index = clef_at.get((staff, number))
+            clef = clef_table.get(index) if index is not None else None
+            octave = clef.octave_change if clef else 0
+            if not octave:
+                continue
+            out[(staff, number)] = octave
+            cell = cells.get((staff, number))
+            if cell is None or staff in transposing:
+                continue
+            for events in cell.events_by_layer.values():
+                events[:] = [
+                    replace(
+                        event,
+                        pitches=tuple(replace(p, octave=p.octave + octave) for p in event.pitches),
+                    )
+                    if event.pitches and not event.is_measure_rest
+                    else event
+                    for event in events
+                ]
+    return out
+
+
+def _with_octave(
+    transpose: tuple[int, int, int] | None, clef_octave: int
+) -> tuple[int, int, int] | None:
+    """`transpose` with the octaves an 8-below clef took off the written notes put back."""
+    if not clef_octave:
+        return transpose
+    diatonic, chromatic, octave_change = transpose or (0, 0, 0)
+    return (diatonic, chromatic, octave_change - clef_octave)
 
 
 def _with_layout(part: Part, layout: Layout | None, widths: dict[int, int]) -> Part:
@@ -367,24 +436,24 @@ def _carried_clefs(
 
 
 def _ordered_staves(document: EnigmaDocument, present: set[int]) -> list[int]:
-    """The staves carrying music, in the order the score lays them out.
+    """The staves the score shows, in the order the document lays them out.
 
-    `instUsed` gives that order, and it is not always ascending: 10 corpus
-    documents list their staves in an order the staff numbers do not follow, and
-    sorting instead puts those parts down the page in the wrong places. Where
-    the document has no such list -- every `.mus`, whose equivalent record is
-    unidentified -- `staff_order` already falls back to numeric order, so this
-    changes nothing there.
+    Where the document has the score's instrument list (`instUsed`: every 2011-era file, and
+    a 2001-2005 `Iu` list 0) the list decides, and NotePad 2012 agrees with it both ways: a
+    listed staff is exported even when it holds no music (`45KAKPRE.MUS`, "Viol II"), and a
+    staff with music that the list leaves out is not (`Chor.MUS`: staves 5-10 hold a part
+    extraction's music, the score lists 1, 11 and 12; 10 corpus files, part counts 8 -> 3,
+    9 -> 8, ...). The order is not always ascending: 10 corpus documents list their staves in
+    an order the staff numbers do not follow.
 
-    A staff with music but no slot in the list keeps a place, after the listed
-    ones, rather than being dropped: it has notes, and losing a part is worse
-    than putting it last. The one exception is `RESERVED_STAFF`, which every
-    document declares and none lays out.
+    Without a list -- a file whose list is not read -- the staves holding music come in
+    numeric order. `RESERVED_STAFF`, which every document declares and none lays out, is
+    never one.
     """
-    order = staff_order(document)
-    wanted = present - {RESERVED_STAFF}
-    listed = [staff for staff in order if staff in wanted]
-    return listed + sorted(wanted - set(order))
+    listed = [staff for staff in staff_order(document) if staff != RESERVED_STAFF]
+    if has_staff_list(document):
+        return listed
+    return sorted(present - {RESERVED_STAFF})
 
 
 def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, ...]:
@@ -642,6 +711,7 @@ def _measure(
     wedges: dict[tuple[int, int], tuple[Wedge, ...]] | None = None,
     tempos: dict[int, tuple[Tempo, ...]] | None = None,
     transposition: StaffTransposition = _NO_TRANSPOSITION,
+    clef_octave: int = 0,
 ) -> Measure:
     cell = cells.get((staff, number))
 
@@ -685,6 +755,7 @@ def _measure(
         ),
         clef_sign=_MUSICXML_SIGNS.get(clef.sign) if clef_changed and clef else None,
         clef_line=_clef_line(clef) if clef_changed and clef else None,
+        clef_octave=clef_octave if clef_changed else 0,
         # Repeats belong to the measure, not the staff: every part carries the
         # same barline, which is what a reader of one part expects to see.
         # A marking belongs to the measure, so every part shows it -- which is
