@@ -55,8 +55,12 @@ _MAX_GLYPH = 2
 than words -- `%` for the segno. See the module docstring."""
 
 
-def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[str, ...]]:
+def jumps_by_measure(
+    document: EnigmaDocument, *, top_staff: bool = True
+) -> dict[int, tuple[str, ...]]:
     """The words each measure carries, keyed by measure number.
+
+    `top_staff=False` leaves out the ones the score shows on its top staff only (`topOnly`).
 
     A measure can hold more than one, and order follows the document.
     """
@@ -68,6 +72,8 @@ def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[str, ...]]:
         measure = field_int(record.attrs.get("cmper"))
         repnum = field_int(record.fields.get("repnum"))
         if measure is None or repnum is None:
+            continue
+        if not top_staff and record.fields.get("topOnly"):
             continue
         text = words.get(repnum)
         if text:
