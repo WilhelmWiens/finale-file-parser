@@ -1295,6 +1295,13 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                 reduction = rows.others.get(("PP" if tag == "PS" else "SP", cmper))
                 if "percent" not in spec and reduction is not None and len(reduction.payload) >= 2:
                     spec = spec | {"percent": str(_u16(reduction.payload, 0, rows.byte_order))}
+                margins = rows.others.get(("PO", cmper)) if tag == "PS" else None
+                if "top" not in spec and margins is not None and len(margins.payload) >= 8:
+                    # A 3.x page's `PO` holds top, left, bottom, right margins.
+                    po = (str(_i16(margins.payload, 2 * i, rows.byte_order)) for i in range(4))
+                    spec = spec | dict(
+                        zip(("poTop", "poLeft", "poBottom", "poRight"), po, strict=True)
+                    )
                 out.append(Record(tag=layout[0], attrs=attrs, text="", fields=spec))
         elif tag == "Iu" and cmper == 0:
             gap = _staff_gap(record.payload, rows.byte_order)

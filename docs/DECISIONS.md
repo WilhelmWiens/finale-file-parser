@@ -68,6 +68,34 @@ Evidence: NotePad 2012 exports (140 + 68 + 400 files); words and dynamics are sc
   separates them (checked `IS`, `PL`, `RS`). `Fröhlich ... Komprimiert` `D.C.` has no `RU` here.
   Single non-letter glyphs in text fonts (`u`, `þ`, `9`, `ã`: 54 + 25 + ... extra words in the
   big set) are still written as words.
+## 2026-12-18 — DECIDED: layout round 4 (last page's reduction, exported top margin, 3.x `PO`, justified unstretched systems)
+
+Evidence: NotePad 2012 exports, 140 + 68 + 400 files (the 400 were not used to tune anything).
+
+- **Reduction.** The staff scale is the *last* page's percent, not the first's. All 7 files whose
+  pages differ agree (`Drausen scheint die Sonne` 75, 75, 44 -> 3.73 mm; `21886~1`, `Generalpartitur`,
+  `Chor`, ...); no file fits the first page. Unexplained, left alone: `Heimatland.MUS` and
+  `O wie schoen den Herrn zu lieben.MUS` ignore the system percent (90 / 85) that 114 other
+  files use; `isusdus.mus` shows 1.0 for pages of 65 ... 82.
+- **Exported top margin** (`PageGeometry.shown_top`; the stored margins stay as read, the page fit
+  uses them): a top above half an inch is exported as half an inch or the right margin if that is
+  wider, a top within half an inch as stored, and a file whose bottom is stored negative keeps its
+  top. 444 of 473 files (stored top alone: 342). NotePad also writes a negative bottom margin for
+  those files; not copied (a negative margin is not one). Not explained: identical stored margins
+  export 213 left in one file and 144 in another (`Oboe.MUS` / `Partitur - 008 Klavier.MUS`), 22 files.
+- **3.x `PO`** holds top, left, bottom, right margins (words 0-3). The staves are laid out
+  between them (`PageGeometry.line`, which the line width uses), but NotePad exports them only
+  when the right margin is 68 (5 files, 0 of 7 others) and half an inch otherwise. `Gott der
+  Liebe` (91 all round) exports 144.
+- **Widths of a system with no stretch** (every 3.x file; `horzPercent` 10000 elsewhere): NotePad
+  fills the line by adding the *same* amount to each measure's stored width, not by scaling them
+  (`DERRUFAK.MUS`: stored 75, 75, 75, 106 -> 247, 247, 247, 326; the system sums to the text area,
+  1066 tenths, with the first measure's 75 for clef and key counted at `_LINE_START`). Widths
+  0.713 -> 0.750 / 0.381 -> 0.552 / 0.786 -> 0.815. Only 3.x (stretch absent) justified gave 0.744 / 0.537.
+- **Not done.** `DIRHE003.MUS`, `locruma3.mus` (3.5 files with no `PS`/`SS` at all; NotePad lays
+  out its own page, one landscape, one portrait, scale 0.82): no page, no breaks. A system whose end
+  Finale leaves open is still found by the 0.92 fill rule, which is a measure short on some part
+  files (`Wir grüßen dich mit Innigkeit - 005 Posaune`).
 
 ## 2026-12-17 — DECIDED: the score's instrument list decides the parts; 8-below clefs; no grand-staff merge yet
 

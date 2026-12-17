@@ -212,6 +212,8 @@ def _append_defaults(root: ET.Element, layout: Layout) -> None:
             page.right,
         )
         margins = ET.SubElement(page_layout, "page-margins", type="both")
+        if page.shown_top is not None:
+            top = page.shown_top
         for side, edge in (("left", left), ("right", right), ("top", top), ("bottom", bottom)):
             ET.SubElement(margins, f"{side}-margin").text = _number(edge * per_paper)
     if layout.systems:

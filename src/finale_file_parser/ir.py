@@ -460,6 +460,13 @@ class PageGeometry:
     """Top, left, bottom, right margins of the second page, where the file has one. NotePad
     exports these, not the first page's, as the score's page margins."""
 
+    shown_top: int | None = None
+    """The top margin NotePad exports, where it is not the stored one."""
+
+    line: tuple[int, int] | None = None
+    """Left and right margin the staves are laid out between, where that is not the margins
+    the page exports (a 3.x file's `PO`)."""
+
 
 @dataclass(frozen=True)
 class SystemGeometry:
