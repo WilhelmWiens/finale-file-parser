@@ -1182,3 +1182,31 @@ agree with the file (new-page at the first measure of each of the file's pages).
 `<system-layout>` inside `<print>`. The ETF text exports do not name the staff-height word
 (the spec's `AAAA`, `BBBB` padding), so it is an inference from NotePad's numbers.
 
+
+## Words and dynamics against NotePad 2012 (round 3)
+
+Scored as `tools/compare_notepad.py` does: the multiset of normalised `<words>` texts and of
+dynamics/wedge/metronome elements per file, with no measure or part. Words 0.503 -> 0.588 (small
+set, 99 -> 97 files scored), 0.855 -> 0.868 (r2); dynamics 0.690 -> 0.713 (small), 0.867 (r2)
+unchanged. Notes, pitch, lyrics unchanged.
+
+1. **Rehearsal marks of a `.mus`.** NotePad exports a lone letter or a one- or two-digit number on
+   a `DT` definition whose kind byte (`u16` at +10, high byte) has bit 0x08 as `<rehearsal>`
+   (A-I, 1-10; 68 marks in the 140 exports) and never as `<words>`. We wrote `<words>` (and
+   `F` became a forte). Now `<rehearsal>` with the upper-cased letter. Other kind-8 texts (`a2`,
+   `Solo`, `loco`) stay words, as NotePad has them.
+2. **Text repeats of a `.mus`.** `RU`/`RT` read (see `mus_document._text_repeats`); `Fine`,
+   `D.C./D.S. al Fine` now appear in the three parts, 8/8, 9/9, 14/14 parts of NotePad where it
+   was checked. Cost: `Das große Wunder` 0.500 -> 0.429 (NotePad shows its `D.S.` on 1 of 5
+   parts; we print it on all). The staff selection is in bytes of the `RU` incidence not decoded.
+3. **`U`/`u` on a kind-0xC0 definition** (the Maestro fermata) is no longer written as words
+   (31 marks; NotePad exports none).
+
+**Not done, with the evidence.** (a) NotePad repeats one staff's section words and dynamics
+(`Vorspiel`, `Vers 1`, `Refrain`, `mf`, `p`) on every part in at least `Weil aus Liebe Du starbst`,
+`Naweki ne ostawlju (1)`, `Sei froh, mein Herz`, `Pesnja molchit` (staff 1 or 2 of the file);
+neither the DY flag, the DT kind nor the staff number tells which staff, so no rule is
+implemented (about 12 files, most of the remaining missing words). (b) `Bn` (Arial, centred;
+44 missing) is not identified. (c) `D.C. al Fine` in `Fröhlich ... Komprimiert` has no `RU`
+record. (d) NotePad exports `Mäßig.` as `Mässig.`. (e) Ours and NotePad order and number the
+parts differently (`Naweki`: 11 against 10), so per-part dynamics cannot be compared yet.

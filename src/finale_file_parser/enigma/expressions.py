@@ -218,13 +218,22 @@ def expressions_by_measure(
         # A rehearsal mark prints a label the file does not store; everything
         # else prints what its text record says.
         label = labels.get(measure) if found is not None and found.is_rehearsal else None
+        kind = field_int(definition.fields.get("kind"))
+        if label is None and _is_rehearsal_label(printed, kind):
+            label = printed.upper()
+        if label is None and _is_music_font_letter(printed, kind):
+            continue
         text = label if label is not None else printed
         category = categories.get(field_int(definition.fields.get("categoryID")), "")
-        marking = _marking(
-            printed,
-            category=category,
-            in_music_font=found.in_music_font if found is not None else False,
-            description=str(definition.fields.get("descStr") or ""),
+        marking = (
+            None
+            if label is not None
+            else _marking(
+                printed,
+                category=category,
+                in_music_font=found.in_music_font if found is not None else False,
+                description=str(definition.fields.get("descStr") or ""),
+            )
         )
         # Keep it if there is something to print *or* something to call it. An
         # expression with neither is not a marking -- 461 corpus assignments
@@ -244,6 +253,32 @@ def expressions_by_measure(
             )
         )
     return {where: tuple(items) for where, items in out.items()}
+
+
+_REHEARSAL_KIND = 0x08
+"""Bit of a 2001-2005 `DT` definition's kind byte (see `mus_document._SCORE_WIDE_KINDS`) that Finale
+sets on a rehearsal mark."""
+
+_REHEARSAL_LABEL = re.compile(r"[A-Za-z]|\d{1,2}")
+
+
+def _is_rehearsal_label(printed: str, kind: int | None) -> bool:
+    """A 2001-2005 `.mus` stores a rehearsal mark's letter as plain text, and the kind byte says so.
+
+    Finale NotePad 2012 exports exactly these -- a lone letter or a one- or two-digit number on a
+    kind-8 definition -- as `<rehearsal>` (A-I and 1-10 in 68 of its marks) and never as `<words>`;
+    other kind-8 texts (`a2`, `Solo`, `loco`) it exports as words.
+    """
+    return bool(kind and kind & _REHEARSAL_KIND and _REHEARSAL_LABEL.fullmatch(printed))
+
+
+def _is_music_font_letter(printed: str, kind: int | None) -> bool:
+    """`U` and `u` on a kind-0xC0 definition: the Maestro fermata above and below, not a word.
+
+    The `.mus` does not say which font the text is in. 31 such marks in the 133-file sample, one
+    letter each, and Finale NotePad 2012 exports no `<words>` for any of them.
+    """
+    return bool(kind and kind & 0xC0 == 0xC0 and printed in ("U", "u"))
 
 
 def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expression, ...]]:
