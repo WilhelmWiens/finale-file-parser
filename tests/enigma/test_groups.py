@@ -201,6 +201,12 @@ def test_a_staff_with_music_but_no_slot_is_not_a_part() -> None:
     assert _ordered_staves(doc, {1, 2, 7}) == [1, 2]
 
 
+def test_hidden_staves_come_after_the_listed_ones_when_asked_for() -> None:
+    """The plugin's "include staves Finale hides": unlisted staves with music follow the list."""
+    doc = document(others=inst_used(2, 1))
+    assert _ordered_staves(doc, {1, 2, 7, 5, RESERVED_STAFF}, hidden_staves=True) == [2, 1, 5, 7]
+
+
 def test_a_listed_staff_without_music_is_still_a_part() -> None:
     """`45KAKPRE.MUS` lists "Viol II" and NotePad exports it."""
     doc = document(others=inst_used(1, 2, 3))

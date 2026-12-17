@@ -119,10 +119,16 @@ class _Cell:
     of once the beams themselves are worked out."""
 
 
-def build_score(document: EnigmaDocument) -> Score:
+HIDDEN_SUFFIX = " (hidden in Finale)"
+"""Appended to the name of a part made from a staff the score's staff list leaves out."""
+
+
+def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Score:
     """Convert a parsed EnigmaXML document into the IR.
 
-    One part per staff, measures in order, one IR voice per Finale layer.
+    One part per staff, measures in order, one IR voice per Finale layer. With `hidden_staves`
+    the staves that hold music but that the score's staff list leaves out (and Finale therefore
+    does not show) become parts too, after the listed ones, named with `HIDDEN_SUFFIX`.
     """
     location = locate_entries(document)
     chain = entry_chain(document)
@@ -191,7 +197,8 @@ def build_score(document: EnigmaDocument) -> Score:
     wedges = wedges_by_measure(document)
     tempos = tempos_by_measure(document)
 
-    staves = _ordered_staves(document, {staff for staff, _ in cells})
+    staves = _ordered_staves(document, {staff for staff, _ in cells}, hidden_staves=hidden_staves)
+    shown = set(_ordered_staves(document, {staff for staff, _ in cells}))
     keys = effective_keys(document)
     numbers = _measure_numbers(keys, cells)
     clef_at = _carried_clefs(document, staves, numbers, clef_at)
@@ -214,9 +221,12 @@ def build_score(document: EnigmaDocument) -> Score:
             id=f"P{staff}",
             # Fall back to a positional label only where the document names no
             # staff, which is most of them: 24 of 84 in the sampled corpus.
-            name=names[staff].full or names[staff].abbreviated
-            if staff in names
-            else f"Staff {staff}",
+            name=(
+                names[staff].full or names[staff].abbreviated
+                if staff in names
+                else f"Staff {staff}"
+            )
+            + ("" if staff in shown else HIDDEN_SUFFIX),
             transpose=_with_octave(
                 _musicxml_transpose(transpositions.get(staff, _NO_TRANSPOSITION)),
                 octaves.get((staff, numbers[0]), 0) if numbers and staff not in transposing else 0,
@@ -435,7 +445,9 @@ def _carried_clefs(
     return out
 
 
-def _ordered_staves(document: EnigmaDocument, present: set[int]) -> list[int]:
+def _ordered_staves(
+    document: EnigmaDocument, present: set[int], *, hidden_staves: bool = False
+) -> list[int]:
     """The staves the score shows, in the order the document lays them out.
 
     Where the document has the score's instrument list (`instUsed`: every 2011-era file, and
@@ -448,10 +460,13 @@ def _ordered_staves(document: EnigmaDocument, present: set[int]) -> list[int]:
 
     Without a list -- a file whose list is not read -- the staves holding music come in
     numeric order. `RESERVED_STAFF`, which every document declares and none lays out, is
-    never one.
+    never one. `hidden_staves` adds the staves with music the list leaves out, after the list,
+    in numeric order (the user's choice in the plugin; off by default, as Finale shows them).
     """
     listed = [staff for staff in staff_order(document) if staff != RESERVED_STAFF]
     if has_staff_list(document):
+        if hidden_staves:
+            return listed + sorted(present - set(listed) - {RESERVED_STAFF})
         return listed
     return sorted(present - {RESERVED_STAFF})
 
