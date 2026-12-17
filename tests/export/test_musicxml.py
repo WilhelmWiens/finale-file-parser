@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -1152,3 +1153,19 @@ def test_a_staff_expression_is_written_before_its_note() -> None:
 def test_a_trill_mark_is_an_ornament() -> None:
     root = _tree(_score(_note(ornaments=("trill-mark",))))
     assert root.find("part/measure/note/notations/ornaments/trill-mark") is not None
+
+
+def test_layout_on_repeats_a_later_page_block_with_its_page_number() -> None:
+    score = _laid_out_score()
+    assert score.layout is not None
+    number = PageText(
+        text="- {page} -", x=0, y=10, size=12, align="center", first_page=2, bottom=True
+    )
+    score = replace(
+        score, layout=replace(score.layout, page_text=(*score.layout.page_text, number))
+    )
+    credits = [
+        (c.get("page"), c.findtext("credit-words"), c.find("credit-words").get("valign"))
+        for c in _tree(score).findall("./credit")
+    ]
+    assert credits == [("1", "Title", "top"), ("2", "- 2 -", "bottom")]

@@ -1182,3 +1182,47 @@ agree with the file (new-page at the first measure of each of the file's pages).
 `<system-layout>` inside `<print>`. The ETF text exports do not name the staff-height word
 (the spec's `AAAA`, `BBBB` padding), so it is an inference from NotePad's numbers.
 
+
+## 2026-12-17 — DECIDED: later-page text, per-system staff stacks and a tighter page fit; MuseScore ignores the spacing we write
+
+**Context.** Round 3 of the layout export against NotePad 2012's MusicXML (Example2/notepad, notepad_r2).
+Baseline: scaling 0.857, sysbreaks 0.937, widths 0.714, credits 0.339.
+
+**Evidence and decisions.**
+
+1. **Page text after page 1 (`pT(0)`).** Blocks of `pT(0)` with first page >= 2 and last page 0 (to the
+   end) are the running head and the page number: 42 of 82 multi-page NotePad exports write
+   `- N -` at the bottom (flag 0x100 = set from the bottom margin up) and, where the file has one, the
+   title as a head on every later page. The positions agree with NotePad to the tenth (`Gottes Liebe`:
+   786.46/85.61 against 786/86). The page insert is `^page(n)` or, in the numeric dialect, `^<0x95>` and
+   eight digits. Written for every page the score has (counted from `new-page`). Credits 0.339 -> 0.490
+   (49 files better, none worse). The rest are Cyrillic titles NotePad leaves in their font-mapped
+   Latin letters; ours are decoded, so they cannot agree.
+2. **Per-system staff stacks (`Iu(n)`).** `^Iu(n)` for n = 1.. is the list of staves system n shows, with
+   their tops (Finale's "optimize staves" removes empty ones), `Iu(0)` the score's. Christus weint has 3
+   staves in `Iu(0)` but a single one in `Iu(1)` (the first system). Read into `SystemGeometry.stack`
+   and used by the page fit. Alone it changes nothing measurable (88 against 89 of 116 named pages), but
+   it is the only record of which staves Finale shows.
+3. **Page fit.** The slack on the page's height fell from 1.01 to 0.96: 105 of 116 pages whose system count
+   the file names, up from 89 (plateau 0.94-0.96, 0.95 best). Sysbreaks 0.937 -> 0.942: `Stille Nacht DA`
+   0.60 -> 1.0, `Auf Adlers Flügeln getragen (2)` 0.60 -> 1.0; `Weiß sind die Felder (1)` 1.0 -> 0.88.
+4. **MuseScore ignores the spacing.** MuseScore 4.7.5 reads `<system-distance>`, `<top-system-distance>`,
+   `<staff-distance>` and the per-`<print>` `<system-layout>`/`<staff-layout>` and does nothing with them:
+   PDFs are identical for values 0, 20 and 600 tenths, in `<defaults>` and in `<print>`, on a one-staff
+   test score too. With the style `enableVerticalSpread` off (`-S` style file) the `<defaults>` values
+   do apply (staff step 9.4 sp = 5.4 + 4, system gap 15 sp) but the per-`<print>` ones still do not.
+   So page counts cannot be changed from the MusicXML; a plugin would have to set the style. `<print
+   new-page>` and `new-system` are honoured. The page count of `Bruder sei nie ohne Hoffnung` (3 against
+   Finale's 2) is that file showing 7 staves where Finale's `Iu(0)` lists 6 (staff 1 is not in the
+   score) and MuseScore fitting three systems per page at any spacing.
+
+**Not done, with the evidence.**
+- Negative page margins. NotePad writes the bottom margin with the file's sign (stored -288 gives -120
+  tenths; 10 files). MuseScore then lets systems run past the paper (rendered `WENN003`), so the margin
+  stays positive.
+- The rule for the ~22 files where NotePad shows 144 where the file stores 54-316: top/bottom/right are
+  mostly the stored values and 144 for others (-219, -192, -126, -90, 63, 87 give 144 or 204; -408 gives
+  261), left is capped at 226 in four 85 % files, and 213 is kept at 80 % but cut to 144 at 65-75 % and
+  110-150 %. No single rule fits; the pages' other records (`SS`, `PP`) show no separating value.
+- Hiding the staves a system does not show, and leaving out staves not in `Iu(0)` (NotePad lists fewer
+  parts than we do in about 25 of 133 files).
