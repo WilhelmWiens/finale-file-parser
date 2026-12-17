@@ -1318,3 +1318,71 @@ Baseline: scaling 0.857, sysbreaks 0.937, widths 0.714, credits 0.339.
   110-150 %. No single rule fits; the pages' other records (`SS`, `PP`) show no separating value.
 - Hiding the staves a system does not show, and leaving out staves not in `Iu(0)` (NotePad lists fewer
   parts than we do in about 25 of 133 files).
+
+
+## 2026-12-17 — DECIDED: more 3.x frames placed by creation order and as later layers (round 4, notes not read)
+
+Cases from the NotePad comparison where a staff's music was not read or sat in the wrong measure.
+Every rule below is read from Finale NotePad 2012's export of the same file; none was tuned on the
+400-file random set, which is the check.
+
+1. **A pickup fits its measure (`_CREATION_ORDER`).** `fits` compared a frame's length with the whole
+   measure, so the first measure of a piece with a pickup (frame 1 of 1024 in 4096; start time 3072)
+   never fitted and the run it began was refused. A frame now also fits when start time plus length is
+   the measure, and the last measure of the piece fits a frame of at least three quarters of it
+   (`navek_bs.MUS`: 80 frames, the last 3072 in 4096). `navek_bs.MUS` notes 0.25 -> 1.00, `003fl.MUS`
+   0.34 -> 1.00 (62 -> 181 notes), `Meine Seele ist stille zu Gott (2).MUS` 94 -> 142 of 143.
+2. **A run after the last anchor.** The holds of a staff after its last named hold take the frames after
+   it: past one more (layer 2) only if the last two anchors are in neighbouring measures two frames apart
+   (`navek_bs.MUS`: anchors 13, 15 ... 29 for measures 13-21, then 31-80 for 22-71, not 30-79;
+   `017_bas.MUS`: measures 38, 39 name 38, 40; measure 40 is 42, and 41 is measure 39's layer 2). Only
+   for the staff of that anchor: in `Meine Seele` the staff after staff 1's anchors holds the bass,
+   which sits after staff 1's *second* layer, so the same step would be wrong there.
+3. **An anchor with no word 3.** It was left out of the creation sequence, so the run before it ran on
+   into the next staff's anchor and took frames one too low (`017_bas.MUS`: measure 18 names frame 18,
+   no number; measures 1-17 take 1-17, not 2-18; exact 0.26 -> 1.00). It is tried at its staff's last
+   number and kept only when that places more holds than leaving it out (without that test 4 other
+   files fell: `NICHTSHA`, `G_Gnade`, `31 O ich wünsche nur Dich`, anchors made much later than their
+   neighbours).
+4. **A run mixed with another staff's.** When the whole run of holds before an anchor has no frames
+   fitting just below it, its last staff's part is tried alone (`45KAKPRE.MUS`: 20 holds of staff 16
+   then 17 of staff 2; measures 11-27 are 737-753, measure 28 names 754). And a run between two
+   anchors of the same staff more than twice its length apart is skipped, not guessed (staff 3,
+   measures 2-10 between frames 688 and 713: the frames just below 713 are not its own: 704-712 have
+   4,4,4,1,4,4,4,1,4 notes against NotePad's 6,4,4,4,2,2,2,3,2, which sit in frames 639-647 of staff 15,
+   a copy). A word 0 naming a frame the file does not have (95, 104, ... 320 in `45KAKPRE.MUS`) is a
+   stale word, not a wall.
+5. **Later layers.** (a) A hold with no layer-1 frame takes a pickup frame too. (b) About one free frame
+   per hold of the staves that have no frame at all is enough (`Meine Seele`: 17 free, staff 2 has 17
+   frameless holds and staff 1 17 framed): before, 34 free against 35 holds passed but then 17 against 35
+   did not. (c) A single staff of four or more framed holds with between half and all as many free frames
+   takes them in its last holds (`Jesus ist erstanden/Chor.MUS`: 8 holds, 4 free, the second layer of
+   measures 5-8).
+6. **Clefs 1 and 6 of a 3.x file.** Alto (C on line 3) and bass with an 8 below (F4, octave -1). Index 1
+   and 6 had no definition and so no clef; in the 59 + 3 + 11 + 4 single-staff, single-clef 3.x files of
+   the three sets NotePad exports G2 for 0, C3 for 1, F4 for 3 and F4 with `clef-octave-change -1` for 6.
+   The 8-below bass has a private character (1000) because its Maestro character is not known here.
+   `082_vla.mus` still disagrees (pitches a fourth off, notes and clef now right): not a placement or
+   clef problem, left.
+
+**Not fixed, with the evidence.**
+- `45KAKPRE.MUS` (2489 -> 2570 of 2954 notes): staff 2 ("Man I") is read in measures 11-28, but its
+  measures 29-34 (frames 755-760, right after measure 28's 754) are not; staff 3 ("Man II", 106 of 186)
+  and staff 6 ("Viol II", 0 of 286): their frames are among the 127 unnamed ones with no order that word 3 gives (staff
+  6 numbers 5-24 are below every anchor's). Staves 2, 3, 12, 14 and 15 are copies of each other's music
+  (frames of equal notes counts in equal order), which cannot tell which frame is whose.
+- `Hoch tut euch auf/Chor.MUS` (1194 notes in NotePad, 606 ours): the 220 free frames are the later
+  layers of the two 109-hold staves (five other staves have 9 holds), but the count test sums all holds
+  (272). Counting only the long staves reached 636 notes and 0.28 pitch, no more; not kept.
+- `Es kommt der Tag`, `O ti, prastranstwom`, `psalm47` staff 2: none of the causes above covers them;
+  letting the later layers take pickup frames made all of them place more notes and agree less
+  (pitch 0.60 -> 0.43, 0.43 -> 0.32), so the pickup rule is for holds with no layer-1 frame only.
+- `-006~1.MUS`: NotePad exports no notes at all (ours 52); not a loss. `Partitur - 010 Violine II.MUS`
+  is not a 3.x file and reads all notes and pitches; its durations disagree (pitchdur 0.32).
+
+**Result against NotePad (small / r2 / big sets; baseline -> now).** Notes 0.989 -> 0.992, 0.937 -> 0.943,
+0.982 -> 0.988; pitch 0.969 -> 0.971, 0.909 -> 0.917, 0.969 -> 0.973; exact 0.942 -> 0.945, 0.862 -> 0.894,
+0.939 -> 0.945; 6, 5 and 16 files changed. Worse: `W nebe Pakoi.MUS` pitch 0.832 -> 0.828 (two more notes
+placed, 205 -> 207 of 247); `Partitur - 003 Viola.MUS` dynamics 1.00 -> 0.50 (its notes 0.84 -> 1.00, pitch
+0.91 -> 1.00: measure 17 is now read and carries an `mp` NotePad does not export), which takes the big
+set's dynamics mean from 0.651 to 0.648.

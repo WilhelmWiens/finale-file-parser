@@ -1207,7 +1207,8 @@ length -- 288 and 324 are both divisible by 18 and by 12 -- but from the byte
 identity above: these are the 2011 era's own 18-byte entries."""
 
 
-_3X_CLEFS = {0: (-10, 38), 3: (2, 63)}
+_3X_BASS_8VB = 1000
+_3X_CLEFS = {0: (-10, 38), 1: (-4, 66), 3: (2, 63), 6: (2, _3X_BASS_8VB)}
 """Finale 3.x's clefs by index: `(adjust, Maestro character)`.
 
 A 3.x file carries **no clef table** -- no options record holds a Maestro clef
@@ -1215,6 +1216,11 @@ character, and the clef indices are fixed by the program. Index 0 is treble and 
 bass: `staffSpec.defaultClef` 0 and 3 in the sample (ETF's own `IS` example says
 "clefs: 0 (treble clef)"), and the same two indices are the ones the 2011 corpus
 selects, with the same `adjust` the module derives for them (`to_ir._CLEF_ANCHORS`).
+Index 1 is the alto clef (C on line 3) and 6 a bass clef with an 8 below: in every
+3.x file read with one staff and one clef index, NotePad 2012 exports C line 3 for 1 (3 of 3
+files) and F line 4 with `<clef-octave-change>-1` for 6 (4 of 4), and G line 2 / F line 4 for 0 and
+3 (59 and 11). `_3X_BASS_8VB` is not a Maestro character -- Finale's own for that clef is not
+known here -- but a private stand-in that `clef.py` reads as an F clef an octave down.
 Other indices are left undefined rather than guessed, so a staff selecting one gets
 no clef rather than a wrong one."""
 
@@ -1678,8 +1684,15 @@ followed by a step of 2): frames 1-91 and 1-68 are used up exactly (59 holds + 3
 61 + 7 = 68), with no gap and no overlap. `Blagadarju tebja, sasdatel.MUS` has staff 2 between two
 runs of staff 1, and the frames just below the next anchor are the bass-register ones
 (17-26); word 3 itself reads 8 too low there.
-Taken only where every frame of the run exists, is claimed by no hold, and fills its measure. See
-`docs/DECISIONS.md`."""
+Taken only where every frame of the run exists, is claimed by no hold, and fills its measure (a
+pickup does too: its start time and length add up to the measure; so may the piece's last measure
+cut short by up to a quarter). Three more cases from NotePad's exports (see `docs/DECISIONS.md`):
+an anchor with no word 3 ends the run before it, tried at its staff's last number and kept only if
+that places more holds (`017_bas.MUS`: measure 18 names frame 18, measures 1-17 take 1-17); a run
+after its staff's last anchor takes the frames that follow it, past a layer 2 only when the last
+three anchors each stepped by 2 (`navek_bs.MUS`: 71 holds, anchors 13..29, then 31-80); and a run
+of one staff that does not fit below an anchor, in a run mixed with another staff's, is tried on its
+own (`45KAKPRE.MUS`). A word 0 that no frame answers to is stale, not a wall."""
 
 
 def _holds_by_creation_order(
@@ -1695,46 +1708,70 @@ def _holds_by_creation_order(
     in word-3 order; the caller passes it only for a file that would otherwise be refused.
     """
     by_num = {int(r.attrs["entnum"]): r for r in entries}
-    sequence: list[tuple[int, int, int, Record, int | None]] = []
-    for record in gfholds:
-        if record.tag != "gfhold":
-            continue
+    last_number: dict[int, int] = {}
+    plain: list[tuple[int, int, int, Record, int | None]] = []
+    padded: list[tuple[int, int, int, Record, int | None]] = []
+    for record in sorted(
+        (r for r in gfholds if r.tag == "gfhold"),
+        key=lambda r: (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])),
+    ):
         staff = int(record.attrs["cmper1"])
         measure = int(record.attrs["cmper2"])
         raw = rows.details.get(("GF", staff, measure))
         if raw is None or len(raw.payload) < 2 * (_GF_3X_SEQUENCE + 1) or staff == 32767:
             continue
         number = _u16(raw.payload, 2 * _GF_3X_SEQUENCE, rows.byte_order)
-        if not number:
-            continue
         named = _u16(raw.payload, 0, rows.byte_order)
         frame = int(str(record.fields["frame1"])) if "frame1" in record.fields else None
-        if named and frame is None:
-            frame = -1  # names a frame that is not there: a wall
-        sequence.append((number, staff, measure, record, frame))
-    sequence.sort(key=lambda item: item[:3])
-    claimed = {
+        if named and frame is None and named in frames:
+            # Names a frame that is there but not usable: a wall. A name no frame answers to is a
+            # stale word 0 (`45KAKPRE.MUS`: staff 2, measures 11-34 name frames 95-320, none
+            # of which the file has), and the hold is one more with no frame.
+            frame = -1
+        if number:
+            last_number[staff] = number
+            plain.append((number, staff, measure, record, frame))
+            padded.append((number, staff, measure, record, frame))
+        elif frame is not None and frame > 0 and staff in last_number:
+            # An anchor with no number of its own: tried at its staff's last number, where it
+            # ends the run before it (`017_bas.MUS`: measure 18 names frame 18, so measures 1-17
+            # take 1-17), and kept only if that places more holds than leaving it out.
+            padded.append((last_number[staff], staff, measure, record, frame))
+    plain.sort(key=lambda item: item[:3])
+    padded.sort(key=lambda item: item[:3])
+    anchors = {
         int(str(r.fields["frame1"])) for r in gfholds if r.tag == "gfhold" and "frame1" in r.fields
     }
+    last_measure = max((item[2] for item in plain), default=0)
 
-    def fits(frame: int, measure: int) -> bool:
-        span = frames.get(frame)
-        return (
-            span is not None
-            and frame not in claimed
-            and _frame_edu(span, by_num) == _measure_edu(rows, measure)
-        )
+    def solve(
+        sequence: list[tuple[int, int, int, Record, int | None]], unanchored: bool
+    ) -> dict[tuple[int, int], dict[str, str]]:
+        claimed = set(anchors)
 
-    given: dict[tuple[int, int], dict[str, str]] = {}
-    if unanchored and sequence and all(item[4] is None for item in sequence):
-        ordered = sorted(frames)
-        if len(ordered) >= len(sequence):
-            for (_, staff, measure, _, _), frame in zip(sequence, ordered, strict=False):
-                if not fits(frame, measure):
-                    return gfholds
-                claimed.add(frame)
-                given[(staff, measure)] = {"frame1": str(frame)}
-    else:
+        def fits(frame: int, measure: int) -> bool:
+            span = frames.get(frame)
+            if span is None or frame in claimed:
+                return False
+            edu, wanted = _frame_edu(span, by_num), _measure_edu(rows, measure)
+            # A pickup starts late (its start time plus its length fill the measure) and the
+            # last measure of a piece may be cut short, by up to a quarter (`_CREATION_ORDER`).
+            return (
+                edu == wanted
+                or (span[2] is not None and edu > 0 and span[2] + edu == wanted)
+                or (measure == last_measure and 4 * edu >= 3 * wanted and edu < wanted)
+            )
+
+        given: dict[tuple[int, int], dict[str, str]] = {}
+        if unanchored and sequence and all(item[4] is None for item in sequence):
+            ordered = sorted(frames)
+            if len(ordered) >= len(sequence):
+                for (_, staff, measure, _, _), frame in zip(sequence, ordered, strict=False):
+                    if not fits(frame, measure):
+                        return {}
+                    claimed.add(frame)
+                    given[(staff, measure)] = {"frame1": str(frame)}
+            return given
         index = 0
         while index < len(sequence):
             if sequence[index][4] is not None:
@@ -1744,19 +1781,63 @@ def _holds_by_creation_order(
             while end < len(sequence) and sequence[end][4] is None:
                 end += 1
             run = sequence[index:end]
-            if end < len(sequence) and sequence[end][4] is not None and sequence[end][4] != -1:
-                top = int(str(sequence[end][4])) - len(run)
-                chosen = list(range(top, top + len(run)))
-                floor = sequence[index - 1][4] if index and sequence[index - 1][4] else 0
-                ok = (
-                    top > int(str(floor))
-                    and all(fits(frame, item[2]) for frame, item in zip(chosen, run, strict=True))
-                    and len(set(chosen)) == len(chosen)
+            if (
+                end == len(sequence)
+                and index
+                and sequence[index - 1][4] not in (None, -1)
+                and sequence[index - 1][1] == sequence[index][1]
+            ):
+                # A run after the last anchor: the frames that follow it, past its layer 2 when
+                # the anchors before it each took two (`_CREATION_ORDER`).
+                last = int(str(sequence[index - 1][4]))
+                pair = [item for item in sequence[:index] if item[4] is not None and item[4] > 0][
+                    -2:
+                ]
+                # The last two anchors in neighbouring measures two frames apart: each took two
+                # (`navek_bs.MUS`: 13, 15, ... 29; `017_bas.MUS`: measures 38 and 39 name 38, 40).
+                skip = int(
+                    len(pair) == 2
+                    and pair[0][1] == pair[1][1]
+                    and abs(pair[1][2] - pair[0][2]) == 1
+                    and pair[1][4] - pair[0][4] == 2  # type: ignore[operator]
                 )
-                if ok:
+                top = max(claimed | {last}) + 1 + skip
+                chosen = list(range(top, top + len(run)))
+                if all(fits(frame, item[2]) for frame, item in zip(chosen, run, strict=True)):
                     for frame, item in zip(chosen, run, strict=True):
                         claimed.add(frame)
                         given[(item[1], item[2])] = {"frame1": str(frame)}
+            elif end < len(sequence) and sequence[end][4] is not None and sequence[end][4] != -1:
+                # The whole run takes the frames just below the anchor; failing that, the last
+                # staff's part of it (`45KAKPRE.MUS`: 20 holds of staff 16, then 17 of staff 2,
+                # which are the 17 frames below measure 28's).
+                tail = len(run)
+                while tail and run[tail - 1][1] == run[-1][1]:
+                    tail -= 1
+                prior = sequence[index - 1] if index else None
+                gap = (
+                    int(str(sequence[end][4])) - int(str(prior[4])) - 1
+                    if prior is not None and prior[4] is not None and prior[4] > 0
+                    else 0
+                )
+                for part in (run, run[tail:]):
+                    # Anchors of one staff on both sides more than twice the run apart leave
+                    # room for other holds' frames: the run's place is not known
+                    # (`45KAKPRE.MUS`: staff 3 measures 2-10 between frames 688 and 713).
+                    if prior is not None and prior[1] == part[0][1] and gap > 2 * len(part) + 1:
+                        continue
+                    top = int(str(sequence[end][4])) - len(part)
+                    chosen = list(range(top, top + len(part)))
+                    floor = sequence[index - 1][4] if index and sequence[index - 1][4] else 0
+                    if (
+                        top > int(str(floor))
+                        and all(fits(f, item[2]) for f, item in zip(chosen, part, strict=True))
+                        and len(set(chosen)) == len(chosen)
+                    ):
+                        for frame, item in zip(chosen, part, strict=True):
+                            claimed.add(frame)
+                            given[(item[1], item[2])] = {"frame1": str(frame)}
+                        break
             index = end
         # The layer-2 frame of an anchor is the one after it, when the next hold skips exactly it.
         for position, item in enumerate(sequence[:-1]):
@@ -1776,6 +1857,13 @@ def _holds_by_creation_order(
             ):
                 claimed.add(int(own) + 1)
                 given.setdefault((item[1], item[2]), {})["frame2"] = str(int(own) + 1)
+        return given
+
+    given = solve(plain, unanchored)
+    if padded != plain:
+        wider = solve(padded, False)
+        if len(wider) > len(given):
+            given = wider
     if not given:
         return gfholds
     out: list[Record] = []
@@ -1818,8 +1906,11 @@ from Finale NotePad 2012's export of the same file: `psalm47.mus` has 446 frames
 the hold's own layer-1 frame, for a pickup). `Blagadarju tebja, sasdatel.MUS`: 36 unnamed
 frames = staff 1 layer 2 in 17 measures (frames 19-26 and 36-44) and staff 2 layer 3 in
 measures 9-17 (45-53), as NotePad has them. Taken with a cursor over the unnamed frames: a hold
-takes the next frame if it fits, else (its measure has no second layer) is skipped. See
-`docs/DECISIONS.md`."""
+takes the next frame if it fits, else (its measure has no second layer) is skipped. A hold of a
+staff with no layer-1 frame at all takes a pickup frame too. Also taken: about one free frame per
+hold of the staves that have no frame at all (`Meine Seele ist stille zu Gott (2).MUS`), and a
+single staff of four or more framed holds with between half and all as many free frames (the layer
+starts late; `Jesus ist erstanden/Chor.MUS`). See `docs/DECISIONS.md`."""
 
 
 def _gf_creation_number(rows: MusRows, record: Record) -> int:
@@ -1858,7 +1949,25 @@ def _later_layers_in_order(
     # pitch agreement with NotePad's export) cannot be told apart from stale ones by order.
     # Every hold counts, an empty one or one whose named frame is gone too.
     counted = sum(1 for r in gfholds if r.tag == "gfhold" and r.attrs["cmper1"] != "32767")
-    if not free or not holds or not 0.85 * counted <= len(free) <= 1.15 * counted:
+    if not free or not holds:
+        return gfholds
+    # About one per hold, or about one per hold of the staves with no layer-1 frame at all
+    # (`Meine Seele ist stille zu Gott (2).MUS`: 17 free; staff 1 has 17 holds named, staff 2
+    # none, staff 4 one empty hold).
+    framed = {r.attrs["cmper1"] for r in gfholds if r.tag == "gfhold" and "frame1" in r.fields}
+    unframed = sum(
+        1 for r in gfholds if r.tag == "gfhold" and r.attrs["cmper1"] not in framed | {"32767"}
+    )
+    # A staff alone in the file whose later layer starts late: fewer frames than holds, the
+    # frames going to the holds at its end (`give_later_layers`; `Chor.MUS` of "Jesus ist
+    # erstanden": 8 holds, 4 free frames, NotePad has a second layer in the last 4 measures).
+    alone = (
+        len({r.attrs["cmper1"] for r in holds}) == 1
+        and all("frame1" in r.fields for r in holds)
+        and len(holds) >= 4
+        and len(holds) // 2 <= len(free) <= len(holds)
+    )
+    if not alone and not any(0.85 * n <= len(free) <= 1.15 * n for n in (counted, unframed)):
         return gfholds
     # Two orders to try: measure order, and the order the holds were made (word 3), staff by
     # staff. The frames are written in the second in `kc307.MUS` (measures 13-17 made first) and
@@ -1916,7 +2025,17 @@ def _give_later_layers(
                 break
             # A hold with no layer-1 frame holds its first frame in layer 2 (`_LATER_LAYERS`).
             slot = next((n for n in (2, 3, 4) if f"frame{n}" not in record.fields), None)
-            if slot is not None and _frame_edu(frames[free[at]], by_num) == lengths[position]:
+            span = frames[free[at]]
+            edu = _frame_edu(span, by_num)
+            # A hold with no layer-1 frame also takes a pickup (start time and length fill the
+            # measure).
+            fits = edu == lengths[position] or (
+                "frame1" not in record.fields
+                and span[2] is not None
+                and edu > 0
+                and span[2] + edu == lengths[position]
+            )
+            if slot is not None and fits:
                 given[(int(record.attrs["cmper1"]), int(record.attrs["cmper2"]))] = {
                     f"frame{slot}": str(free[at])
                 }

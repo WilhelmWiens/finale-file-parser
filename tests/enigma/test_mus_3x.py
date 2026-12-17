@@ -483,8 +483,22 @@ def test_creation_order_needs_a_word_3(tmp_path: Path) -> None:
 
 
 def test_creation_order_keeps_no_frame_whose_length_differs(tmp_path: Path) -> None:
-    data = _out_of_order().replace(_entry(2, 1, 3, 1536, 2), _entry(2, 1, 3, 768, 2))
+    data = _out_of_order().replace(_entry(2, 1, 3, 1536, 2), _entry(2, 1, 3, 256, 2))
     assert _notes(_write(tmp_path / "short.mus", data)) == 1
+
+
+def test_creation_order_takes_a_last_measure_cut_short_by_a_quarter(tmp_path: Path) -> None:
+    """Measure 2 is the piece's last: a frame of three quarters of it still fills it."""
+    data = _out_of_order().replace(_entry(2, 1, 3, 1536, 2), _entry(2, 1, 3, 768, 2))
+    assert _notes(_write(tmp_path / "ending.mus", data)) == 3
+
+
+def test_a_3x_file_selects_alto_and_octave_bass_clefs_by_index(mus: Path) -> None:
+    from finale_file_parser.enigma.clef import ClefSign, clef_definitions
+
+    table = clef_definitions(read_mus_document(mus))
+    assert table[1].sign is ClefSign.C
+    assert (table[6].sign, table[6].octave_change) == (ClefSign.F, -1)
 
 
 def _layered(frames: int, *, length: int = 3072) -> bytes:
