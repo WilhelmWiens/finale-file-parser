@@ -1761,31 +1761,17 @@ def _later_layers_in_order(
     counted = sum(1 for r in gfholds if r.tag == "gfhold" and r.attrs["cmper1"] != "32767")
     if not free or not holds or not 0.85 * counted <= len(free) <= 1.15 * counted:
         return gfholds
+    # Two orders to try: measure order, and the order the holds were made (word 3), staff by
+    # staff. The frames are written in the second in `kc307.MUS` (measures 13-17 made first) and
+    # `Priklonis ko me, o Bosche.MUS` (staff 2 first); in `Es kommt der Tag.MUS` not. The reading
+    # under which more holds find a frame that fits its measure is kept; when both use every unnamed
+    # frame (`Priklonis`, 23 of 23) the creation order wins, else a tie keeps measure order.
+    by_measure = sorted(holds, key=lambda r: (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])))
     given: dict[tuple[int, int], dict[str, str]] = {}
-    ordered = sorted(holds, key=lambda r: (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])))
-    # The last staff, when fewer frames are left than it has holds, has its second layer in the
-    # holds at the end: the layer starts late, it does not stop early (`_LATER_LAYERS`).
-    last = ordered[-1].attrs["cmper1"]
-    head = [r for r in ordered if r.attrs["cmper1"] != last]
-    tail = [r for r in ordered if r.attrs["cmper1"] == last]
-
-    def take(group: list[Record], at: int) -> int:
-        for record in group:
-            if at >= len(free):
-                break
-            first = frames.get(int(str(record.fields.get("frame1", 0))))
-            measure = int(record.attrs["cmper2"])
-            want = _frame_edu(first, by_num) if first is not None else _measure_edu(rows, measure)
-            # A hold with no layer-1 frame holds its first frame in layer 2 (`_LATER_LAYERS`).
-            slot = next((n for n in (2, 3, 4) if f"frame{n}" not in record.fields), None)
-            if slot is not None and _frame_edu(frames[free[at]], by_num) == want:
-                given[(int(record.attrs["cmper1"]), measure)] = {f"frame{slot}": str(free[at])}
-                at += 1
-        return at
-
-    cursor = take(head, 0)
-    left = len(free) - cursor
-    cursor = take(tail[max(0, len(tail) - left) :], cursor)
+    for ordered in (by_measure, _in_creation_order(rows, holds)):
+        trial = _give_later_layers(ordered, free, frames, by_num, rows)
+        if len(trial) > len(given) or (len(trial) == len(free) and given != trial and given):
+            given = trial
     if not given:
         return gfholds
     out: list[Record] = []
@@ -1802,6 +1788,70 @@ def _later_layers_in_order(
             )
         out.append(record)
     return out
+
+
+def _give_later_layers(
+    ordered: list[Record],
+    free: list[int],
+    frames: dict[int, tuple[int, int, int | None]],
+    by_num: dict[int, Record],
+    rows: MusRows,
+) -> dict[tuple[int, int], dict[str, str]]:
+    """The later-layer frames each hold of `ordered` takes, with a cursor over `free`."""
+    given: dict[tuple[int, int], dict[str, str]] = {}
+    # The last staff, when fewer frames are left than it has holds, has its second layer in the
+    # holds at the end: the layer starts late, it does not stop early (`_LATER_LAYERS`).
+    last = ordered[-1].attrs["cmper1"]
+    head = [r for r in ordered if r.attrs["cmper1"] != last]
+    tail = [r for r in ordered if r.attrs["cmper1"] == last]
+
+    def wanted(record: Record) -> int:
+        first = frames.get(int(str(record.fields.get("frame1", 0))))
+        measure = int(record.attrs["cmper2"])
+        return _frame_edu(first, by_num) if first is not None else _measure_edu(rows, measure)
+
+    def take(group: list[Record], at: int) -> int:
+        lengths = [wanted(record) for record in group]
+        for position, record in enumerate(group):
+            if at >= len(free):
+                break
+            # A hold with no layer-1 frame holds its first frame in layer 2 (`_LATER_LAYERS`).
+            slot = next((n for n in (2, 3, 4) if f"frame{n}" not in record.fields), None)
+            if slot is not None and _frame_edu(frames[free[at]], by_num) == lengths[position]:
+                given[(int(record.attrs["cmper1"]), int(record.attrs["cmper2"]))] = {
+                    f"frame{slot}": str(free[at])
+                }
+                at += 1
+        return at
+
+    cursor = take(head, 0)
+    left = len(free) - cursor
+    cursor = take(tail[max(0, len(tail) - left) :], cursor)
+    return given
+
+
+def _in_creation_order(rows: MusRows, holds: list[Record]) -> list[Record]:
+    """`holds` staff by staff, the staff whose frames come first first, each in word-3 order.
+
+    The order is word 3 (a hold with none, which has a frame but nothing in the later layers,
+    first); a staff with no number at all falls back to measure order and its staff number.
+    """
+
+    def key(record: Record) -> tuple[int, int]:
+        return _gf_creation_number(rows, record), int(record.attrs["cmper2"])
+
+    staves: dict[int, list[Record]] = {}
+    for record in holds:
+        staves.setdefault(int(record.attrs["cmper1"]), []).append(record)
+
+    def first(staff: int) -> tuple[int, int, int]:
+        # The staff whose layer-1 frames come first in the file comes first (`Moi brat, para usch
+        # prabuditza.MUS`: word 3 says staff 2 was made first, its frames come after staff 1's).
+        named = [int(str(r.fields["frame1"])) for r in staves[staff] if "frame1" in r.fields]
+        numbers = [n for n, _ in map(key, staves[staff]) if n]
+        return (min(named) if named else 1 << 16, min(numbers) if numbers else 1 << 16, staff)
+
+    return [r for staff in sorted(staves, key=first) for r in sorted(staves[staff], key=key)]
 
 
 def _measure_edu(rows: MusRows, measure: int) -> int:
