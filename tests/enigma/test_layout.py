@@ -201,7 +201,7 @@ def _full_document() -> EnigmaDocument:
             bottom=-96,
             firstMeasure=1,
             nextMeasure=3,
-            horzPercent=10000,
+            horzPercent=10001,
             percent=100,
             above=-227,
         ),
@@ -288,13 +288,13 @@ def test_measure_widths_are_stored_space_times_the_systems_stretch() -> None:
     assert widths == {1: 600, 2: 640, 3: 300, 4: 300}
 
 
-def test_a_system_whose_widths_overflow_the_text_area_gets_none() -> None:
+def test_a_stretched_system_whose_widths_overflow_the_text_area_gets_none() -> None:
     document = _document(
         _rec(
             "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
         ),
-        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=3, horzPercent=10000, percent=100),
-        _rec("staffSystemSpec", 2, firstMeasure=3, nextMeasure=5, horzPercent=10000, percent=100),
+        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=3, horzPercent=10001, percent=100),
+        _rec("staffSystemSpec", 2, firstMeasure=3, nextMeasure=5, horzPercent=10001, percent=100),
         _rec("measSpec", 1, width=1500),
         _rec("measSpec", 2, width=1500),
         _rec("measSpec", 3, width=500),
@@ -379,3 +379,58 @@ def test_a_3x_page_and_system_reduction_come_from_pp_and_sp() -> None:
     records = {r.tag: r for r in _rows_others(rows, {})}
     assert records["pageSpec"].fields["percent"] == "62"
     assert records["staffSystemSpec"].fields["percent"] == "75"
+
+
+def test_the_last_pages_reduction_scales_the_whole_score() -> None:
+    document = _document(
+        _page_record(top=-144, left=144, bottom=144, right=-144),
+        _rec("pageSpec", 2, height=3367, width=2381, firstSystem=3, percent=44),
+    )
+    layout = read_layout(document)
+    assert layout is not None and layout.page is not None
+    assert layout.page.percent == 44
+
+
+@pytest.mark.parametrize(
+    ("top", "bottom", "right", "shown"),
+    [
+        (-408, 91, -261, 261),  # wider than half an inch: the right margin's value
+        (-192, 144, -144, 144),  # no wider right margin: half an inch
+        (-113, 147, -144, 113),  # within half an inch: as stored
+        (-288, -288, -144, 288),  # a negative bottom keeps the stored top
+    ],
+)
+def test_the_exported_top_margin_follows_the_right_margin(
+    top: int, bottom: int, right: int, shown: int
+) -> None:
+    document = _document(_page_record(top=top, left=144, bottom=bottom, right=right))
+    layout = read_layout(document)
+    assert layout is not None and layout.page is not None
+    assert layout.page.shown_top == shown
+
+
+def test_a_system_with_no_stored_stretch_grows_each_measure_by_the_same_amount() -> None:
+    document = _document(
+        _rec(
+            "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
+        ),
+        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=4, percent=100),
+        _rec("measSpec", 1, width=300),
+        _rec("measSpec", 2, width=300),
+        _rec("measSpec", 3, width=600),
+    )
+    # line 2093 EVPU, less 180 for the clef and key, less 1200 stored: 713 / 3 each
+    assert measure_widths(document, read_layout(document)) == {1: 538, 2: 538, 3: 838}
+
+
+def test_a_system_with_no_stretch_whose_widths_overflow_shrinks_them_the_same_way() -> None:
+    document = _document(
+        _rec(
+            "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
+        ),
+        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=3, percent=100),
+        _rec("measSpec", 1, width=1500),
+        _rec("measSpec", 2, width=1500),
+    )
+    # line 2093, less 180 for the clef and key, less 3000 stored: -1087 / 2 each
+    assert measure_widths(document, read_layout(document)) == {1: 956, 2: 956}

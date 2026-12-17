@@ -16,6 +16,7 @@ _PERCENT = 100
 _UNSTRETCHED = 10_000
 _NOMINAL_STAFF_HEIGHT = 96
 _DEFAULT_MARGIN = 144
+_PO_SHOWN_RIGHT = 68
 """Half an inch in EVPU."""
 
 
@@ -62,8 +63,11 @@ def _text_area(page: PageGeometry | None, system: SystemGeometry) -> float:
     """EVPU of paper between the margins and the system's own margins, at the later pages'."""
     if page is None or not page.width:
         return 0.0
-    left = page.later_margins[1] if page.later_margins else page.left
-    return page.width - left - page.right - system.left - system.right
+    left, right = page.line or (
+        page.later_margins[1] if page.later_margins else page.left,
+        page.right,
+    )
+    return page.width - left - right - system.left - system.right
 
 
 def _inferred_end(
@@ -116,41 +120,69 @@ def system_ranges(
     return out
 
 
+def _margins(record: Record) -> tuple[int, int, int, int]:
+    """Top, left, bottom and right margin of a page spec, as stored."""
+    return (
+        abs(_int(record, "top")),
+        abs(_int(record, "left")),
+        abs(_int(record, "bottom")),
+        abs(_int(record, "right")),
+    )
+
+
+def _shown_top(record: Record) -> int:
+    """The top margin NotePad exports for a page spec.
+
+    A stored top above half an inch is shown as half an inch, or as the right margin when that
+    is wider (444 of 473 files; the stored top alone fits 342); a top within half an inch, and
+    the top of a file whose bottom is stored with the sign a margin never has (negative), are
+    shown as stored.
+    """
+    top, right = abs(_int(record, "top")), abs(_int(record, "right"))
+    if _int(record, "bottom") < 0 or top <= _DEFAULT_MARGIN:
+        return top
+    return max(_DEFAULT_MARGIN, right)
+
+
 def _page(document: EnigmaDocument) -> PageGeometry | None:
     pages = sorted(document.others.of_tag("pageSpec"), key=_cmper)
     if not pages:
         return None
     first = pages[0]
+    # NotePad scales the whole score by the last page's reduction (Drausen scheint die Sonne:
+    # 75, 75, 44 -> 44; 7 of the 7 files whose pages differ).
+    percent = _int(pages[-1], "percent") or _int(first, "percent") or _PERCENT
     if "top" not in first.fields:
-        # A 3.x page spec stores no margins: NotePad shows its default of half an inch each.
+        # A 3.x page spec stores no margins: its `PO` record (merged in as `po*`) holds them.
+        # The staves are laid out between those, but NotePad exports half an inch each side
+        # unless the right margin is 68 (all 5 such files; none of the 7 others: kc011.MUS has
+        # `PO` left 216 and exports 144).
+        po = tuple(abs(_int(first, k)) for k in ("poTop", "poLeft", "poBottom", "poRight"))
+        shown = po if "poTop" in first.fields and po[3] == _PO_SHOWN_RIGHT else None
+        top, left, bottom, right = shown or (_DEFAULT_MARGIN,) * 4
         return PageGeometry(
             height=_int(first, "height"),
             width=_int(first, "width"),
-            top=_DEFAULT_MARGIN,
-            left=_DEFAULT_MARGIN,
-            bottom=_DEFAULT_MARGIN,
-            right=_DEFAULT_MARGIN,
-            percent=_int(first, "percent") or _PERCENT,
+            top=top,
+            left=left,
+            bottom=bottom,
+            right=right,
+            percent=percent,
+            line=(po[1], po[3]) if "poTop" in first.fields else None,
         )
-    later = (
-        (
-            abs(_int(pages[1], "top")),
-            abs(_int(pages[1], "left")),
-            abs(_int(pages[1], "bottom")),
-            abs(_int(pages[1], "right")),
-        )
-        if len(pages) > 1
-        else None
-    )
+    later = _margins(pages[1]) if len(pages) > 1 else None
+    top, left, bottom, right = _margins(first)
+    shown_top = _shown_top(pages[1] if len(pages) > 1 else first)
     return PageGeometry(
         height=_int(first, "height"),
         width=_int(first, "width"),
-        top=abs(_int(first, "top")),
-        left=abs(_int(first, "left")),
-        bottom=abs(_int(first, "bottom")),
-        right=abs(_int(first, "right")),
-        percent=_int(first, "percent") or _PERCENT,
+        top=top,
+        left=left,
+        bottom=bottom,
+        right=right,
+        percent=percent,
         later_margins=later,
+        shown_top=shown_top,
     )
 
 
@@ -253,6 +285,28 @@ def _measure_spaces(document: EnigmaDocument) -> dict[int, int]:
     }
 
 
+_LINE_START = 180
+"""EVPU a system's first measure spends on its clef, key and time signature (the median export:
+75 tenths)."""
+
+
+def _justified(
+    widths: dict[int, int], system: SystemGeometry, page: PageGeometry
+) -> dict[int, int] | None:
+    """A system that stores no stretch (a 3.x file, or one left unjustified) with its measures'
+    stored widths each grown by the same amount until they fill the line, as NotePad lays it out
+    (DERRUFAK.MUS: stored 75, 75, 75, 106 give 247, 247, 247, 326 on a 1066-tenth line).
+    A system whose stored widths overflow the line shrinks the same way; None when a measure
+    would have no width left."""
+    area = _text_area(page, system)
+    if area <= 0:
+        return None
+    scale = page.percent * system.percent * system.staff_height / (_PERCENT * _PERCENT * 96)
+    extra = (area / scale - _LINE_START - sum(widths.values())) / len(widths)
+    grown = {number: round(width + extra) for number, width in widths.items()}
+    return grown if min(grown.values()) > 0 else None
+
+
 def measure_widths(document: EnigmaDocument, layout: Layout | None) -> dict[int, int]:
     """EVPU width per measure number: stored measure space times its system's stretch.
 
@@ -274,6 +328,10 @@ def measure_widths(document: EnigmaDocument, layout: Layout | None) -> dict[int,
             for number in range(start, end)
             if spaces.get(number)
         }
+        if system.stretch == _UNSTRETCHED and page is not None and widths:
+            if (grown := _justified(widths, system, page)) is not None:
+                out.update(grown)
+                continue
         if page is not None and page.width:
             # The widths of a system are laid out to fill the line, so a total that overflows
             # the text area means the staff's scale is not the page's times the system's
