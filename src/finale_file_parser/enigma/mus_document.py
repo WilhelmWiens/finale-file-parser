@@ -207,23 +207,11 @@ UNTRANSLATED = (
     "be a guess. A mirror is therefore read as the same music in both places, "
     "which is right for this corpus and may be incomplete in general. "
     "Pinned as MIRRORED_ENTRIES.",
-    "Text repeats (Fine, D.C. al Coda): the .musx reading is implemented and the "
-    ".mus one is not, so a .mus still exports no markings. What is missing is "
-    "narrower than this entry twice claimed. **The DCL tag is ^RT**, and its "
-    "payload spells itself out: 1,253 records across 137 DCL documents carry "
-    "'D.C. al Fine', 'D.C. al Coda', 'D.S. al Fine' and 'D.S. al Coda' as text. "
-    "This entry previously said the corpus offers NO evidence to identify the "
-    "tag from, 'not a little, none'. That was wrong, and wrong in a specific "
-    "way worth naming: it reasoned only about PAIRED documents, found the three "
-    "candidate pairs were mispairings (entry counts 172 vs 189, 192 vs 89, 76 "
-    "vs 719/294/165 -- different arrangements sharing a filename), and "
-    "concluded the corpus was silent. The DCL cohort was never searched, and it "
-    "was not silent. A record naming itself needs no pair to be recognised. "
-    "What genuinely remains: ^RT is the DEFINITION, giving the text of a jump; "
-    "the assignment that attaches one to a measure, and the action telling a "
-    "player where to go, are still unidentified, and the 2001-2005 cohort has "
-    "no paired .musx anywhere to verify a payload layout against. See "
-    "enigma.jumps and formats.tags.",
+    "Text repeats (Fine, D.C. al Coda): the words are read -- `RT` is the palette and `RU` "
+    "(cmper = measure, the uint16 at +6 of each 12-byte incidence = the `RT` number) the "
+    "assignment, checked against Finale NotePad 2012 on `G_Gnade.mus` (Fine at 24, D.S. al "
+    "Fine at 56, segno at 9) -- but the jump's action and target, and which staves show the "
+    "mark (NotePad shows it on 2 of 3 parts there, on 1 of 5 in `Das große Wunder`), are not.",
     "Repeat jumps: repeatBack's target/trigger/action, and textRepeatAssign's "
     "action/target, describe where a repeat sends the player rather than what is "
     "printed. Neither container reads them, so both are equally silent -- a "
@@ -542,6 +530,7 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     )
 
     others = _lift_silent_top_staff_marks(rows, tuple(_rows_others(rows, frames)), gfholds)
+    others += _text_repeats(rows, fallback)
 
     def build(records: list[Record], credits: tuple[Record, ...] = ()) -> EnigmaDocument:
         return EnigmaDocument(
@@ -579,6 +568,44 @@ copies of their score; two folders hold parts Finale really extracted (22 part f
 still present). In those, each top-staff mark of kind 0x08 or 0x10 moved to staff 0 (201 of 201
 incidences) and no mark of kind 0 or 0x20 did (0 of 2,600). The `DY` flag's high byte (0x08, 0x14
 on the moved marks) echoes this but is confounded with the staff, so the kind byte is used."""
+
+
+def _text_repeats(rows: MusRows, fallback: str) -> tuple[Record, ...]:
+    """Text repeats ("Fine", "D.S. al Fine") as `enigma.jumps` reads them.
+
+    `RT` is the palette of definitions (the words up to a NUL, in 12-byte rows) and `RU` the
+    assignment: its cmper is the measure and each 12-byte incidence names its definition in the
+    `uint16` at +6. In `G_Gnade.mus` the three `RU` rows (measures 9, 24, 56) name `RT` 7 (`%`,
+    the segno glyph), 5 (`Fine`) and 2 (`D.S. al Fine`), and Finale NotePad 2012 exports the
+    segno at measure 9, `Fine` at 24 and `D.S. al Fine` at 56. The jump's action and target are
+    not read (see `jumps`).
+    """
+    out: list[Record] = []
+    for (tag, cmper), record in rows.others.items():
+        if tag == "RT":
+            raw = record.payload.split(b"\x00")[0]
+            if raw:
+                out.append(
+                    Record(
+                        tag="textRepeatText",
+                        attrs={"cmper": str(cmper)},
+                        text="",
+                        fields={"rptText": _decode(raw, fallback)},
+                    )
+                )
+        elif tag == "RU":
+            for inci in range(len(record.payload) // _ROWS_EXPR_SLOT):
+                repnum = _u16(record.payload, inci * _ROWS_EXPR_SLOT + 6, rows.byte_order)
+                if repnum:
+                    out.append(
+                        Record(
+                            tag="textRepeatAssign",
+                            attrs={"cmper": str(cmper), "inci": str(inci)},
+                            text="",
+                            fields={"repnum": str(repnum)},
+                        )
+                    )
+    return tuple(out)
 
 
 def _lift_silent_top_staff_marks(
@@ -1276,6 +1303,8 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
             value = _u16(record.payload, 4, rows.byte_order)
             if value:
                 expr_fields["value"] = str(value)
+            if len(record.payload) >= 12:
+                expr_fields["kind"] = str(_u16(record.payload, 10, rows.byte_order) >> 8)
             out.append(Record(tag="textExprDef", attrs=attrs, text="", fields=expr_fields))
         elif tag == "DY":
             # ETF: one incidence per score expression in a measure: `[expression id, horizontal,
@@ -1298,7 +1327,11 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                         tag="measExprAssign",
                         attrs={**attrs, "inci": str(inci)},
                         text="",
-                        fields={"textExprID": str(expr_id), "staffAssign": str(flags & 0xFF)},
+                        fields={
+                            "textExprID": str(expr_id),
+                            "staffAssign": str(flags & 0xFF),
+                            "flagHigh": str(flags >> 8),
+                        },
                     )
                 )
         elif tag == "AC" and len(record.payload) >= _ROWS_EXPR_SLOT:
