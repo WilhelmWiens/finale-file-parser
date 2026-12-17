@@ -85,7 +85,7 @@ def to_musicxml(score: Score, *, layout: bool = True) -> bytes:
     _append_identification(root, score)
     if layout and score.layout is not None:
         _append_defaults(root, score.layout)
-        _append_credits(root, score.layout)
+        _append_credits(root, score.layout, score)
 
     _append_part_list(root, score)
 
@@ -183,27 +183,39 @@ def _append_defaults(root: ET.Element, layout: Layout) -> None:
 _JUSTIFY = {"left": "left", "center": "center", "right": "right"}
 
 
-def _append_credits(root: ET.Element, layout: Layout) -> None:
-    """Page 1's text blocks as `<credit>`s, placed from the paper's bottom-left corner."""
+def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
+    """Page text blocks as `<credit>`s, placed from the paper's bottom-left corner.
+
+    A block set on the pages after the first (running head, page number) is written once per
+    page, with `{page}` replaced by that page's number.
+    """
     page = layout.page
     if page is None or not page.height:
         return
     reduction = page.percent / 100
     per_paper = _TENTHS_PER_STAFF / (_STAFF_HEIGHT * _staff_scale(layout))
-    area = page.width - page.left - page.right
-    anchors = {"left": page.left, "center": page.left + area / 2, "right": page.width - page.right}
-    for text in layout.page_text:
-        credit = ET.SubElement(root, "credit", page="1")
-        words = ET.SubElement(credit, "credit-words")
-        words.set("default-x", _number((anchors[text.align] + text.x * reduction) * per_paper))
-        words.set(
-            "default-y",
-            _number((page.height - page.top + text.y * reduction) * per_paper),
+    pages = 1 + sum(m.new_page for m in score.parts[0].measures) if score.parts else 1
+    for number in range(1, pages + 1):
+        # NotePad shows the later pages' margins for the whole score; a block sits on its own.
+        top, left, bottom, right = (
+            (page.top, page.left, page.bottom, page.right)
+            if number == 1 or not page.later_margins
+            else page.later_margins
         )
-        words.set("font-size", _number(text.size * reduction))
-        words.set("justify", _JUSTIFY[text.align])
-        words.set("valign", "top")
-        words.text = text.text
+        area = page.width - left - right
+        anchors = {"left": left, "center": left + area / 2, "right": page.width - right}
+        for text in layout.page_text:
+            if (number != 1) if text.first_page == 1 else (number < text.first_page):
+                continue
+            credit = ET.SubElement(root, "credit", page=str(number))
+            words = ET.SubElement(credit, "credit-words")
+            words.set("default-x", _number((anchors[text.align] + text.x * reduction) * per_paper))
+            edge = bottom if text.bottom else page.height - top
+            words.set("default-y", _number((edge + text.y * reduction) * per_paper))
+            words.set("font-size", _number(text.size * reduction))
+            words.set("justify", _JUSTIFY[text.align])
+            words.set("valign", "bottom" if text.bottom else "top")
+            words.text = text.text.replace("{page}", str(number))
 
 
 def _append_part_list(root: ET.Element, score: Score) -> None:

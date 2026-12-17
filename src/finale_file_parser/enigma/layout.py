@@ -30,8 +30,10 @@ def _cmper(record: Record) -> int:
 
 def _systems(document: EnigmaDocument) -> tuple[SystemGeometry, ...]:
     records = sorted(document.others.of_tag("staffSystemSpec"), key=_cmper)
+    stacks = {_cmper(r): _int(r, "stack") for r in document.others.of_tag("systemStaves")}
     return tuple(
         SystemGeometry(
+            stack=stacks.get(_cmper(r)) or None,
             first_measure=_int(r, "firstMeasure"),
             next_measure=_int(r, "nextMeasure"),
             stretch=_int(r, "horzPercent") or _UNSTRETCHED,
@@ -152,7 +154,7 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
     )
 
 
-_PAGE_SLACK = 1.01
+_PAGE_SLACK = 0.96
 """A page takes one more system while the sum stays within this much of its height: the
 fit gives the right count on 78 of 105 pages whose first systems the file fixes."""
 
@@ -201,7 +203,7 @@ def _systems_per_page(
     used = 0.0
     count = 0
     for system in systems[first:]:
-        size = stack + system.top + system.above
+        size = (system.stack or stack) + system.top + system.above
         if used + size > room:
             break
         used += size
@@ -220,6 +222,8 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
             y=_int(r, "y"),
             size=_int(r, "size"),
             align=str(r.fields.get("align", "left")),
+            first_page=_int(r, "first", 1),
+            bottom=bool(_int(r, "bottom")),
         )
         for r in document.others.of_tag("pageCredit")
     )

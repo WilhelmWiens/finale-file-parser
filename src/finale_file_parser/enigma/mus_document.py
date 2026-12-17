@@ -555,7 +555,10 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     title = next(
         (r.text for r in full if r.tag == "fileInfo" and r.attrs.get("type") == "title"), ""
     )
-    return build(full, tuple(_credit_records(_page_blocks(rows, texts, fallback), title)))
+    credits = _credit_records(_page_blocks(rows, texts, fallback), title) + _credit_records(
+        _page_blocks(rows, texts, fallback, later=True), title, later=True
+    )
+    return build(full, tuple(credits))
 
 
 _SCORE_WIDE_KINDS = 0x10 | 0x08
@@ -708,6 +711,10 @@ class _PageBlock:
     y: int = 0
     raw: str = ""
     """The block's markup, before it is reduced to text."""
+    first: int = 1
+    """The first page the block is set on (`later` blocks only)."""
+    bottom: bool = False
+    """Set from the bottom margin up (page numbers) rather than from the top margin down."""
 
 
 _PAGE_ALIGN = 0x3C
@@ -761,7 +768,14 @@ def _font_count(raw: str, fallback: str) -> int:
     return len(fonts)
 
 
-def _page_blocks(rows: MusRows, texts: list[Record], fallback: str) -> list[_PageBlock]:
+_PAGE_INSERT = re.compile(r"\^page\((-?\d+)\)|\^\u2022[\x01-\x11]{8}")
+_PAGE_AT_BOTTOM = 0x100
+"""Flag bit of a page text block set from the bottom margin (every page number seen has it)."""
+
+
+def _page_blocks(
+    rows: MusRows, texts: list[Record], fallback: str, *, later: bool = False
+) -> list[_PageBlock]:
     """The text blocks shown on page 1, in row order, without running heads.
 
     A page-text block names a `TX` row, whose first word is the `^block(N)` it shows. Page 1 is
@@ -774,16 +788,25 @@ def _page_blocks(rows: MusRows, texts: list[Record], fallback: str) -> list[_Pag
         if tag == "TX"
     }
     out: list[_PageBlock] = []
-    for (tag, _cmper), record in rows.others.items():
+    for (tag, cmper), record in rows.others.items():
         if tag != "pT":
             continue
         for at in range(0, len(record.payload) - _PAGE_TEXT_BLOCK + 1, _PAGE_TEXT_BLOCK):
             first = _u16(record.payload, at + 6, rows.byte_order)
             last = _u16(record.payload, at + 8, rows.byte_order)
-            if not first <= 1 <= last:
+            if later:
+                # `pT(0)` holds the blocks set on every page from `first` on (last page 0 = the
+                # end): running heads and page numbers. NotePad's export shows exactly these.
+                if cmper != 0 or first < 2 or last not in (0, 0xFFFF):
+                    continue
+            elif not first <= 1 <= last:
                 continue
             raw = text_of.get(block_of.get(_u16(record.payload, at, rows.byte_order), ""), "")
-            if "^page(" in raw:
+            if later:
+                if not raw:
+                    continue
+                raw = _PAGE_INSERT.sub("{page}", raw)
+            elif "^page(" in raw:
                 continue
             body = " ".join(plain_text(raw).split())
             x = _u16(record.payload, at + 2, rows.byte_order)
@@ -798,6 +821,8 @@ def _page_blocks(rows: MusRows, texts: list[Record], fallback: str) -> list[_Pag
                     fonts=_font_count(raw, fallback),
                     y=y - 0x10000 if y >= 0x8000 else y,
                     raw=raw,
+                    first=first,
+                    bottom=bool(_u16(record.payload, at + 10, rows.byte_order) & _PAGE_AT_BOTTOM),
                 )
             )
     return out
@@ -805,9 +830,11 @@ def _page_blocks(rows: MusRows, texts: list[Record], fallback: str) -> list[_Pag
 
 _CREDIT_ALIGN = {_ALIGN_LEFT: "left", _ALIGN_RIGHT: "right", 0x28: "center"}
 _DEFAULT_CREDIT_SIZE = 12
+_LATER_CREDITS = 1000
+"""Credit numbers from here on are blocks set on pages after the first."""
 
 
-def _credit_records(blocks: list[_PageBlock], title: str) -> list[Record]:
+def _credit_records(blocks: list[_PageBlock], title: str, *, later: bool = False) -> list[Record]:
     """A `pageCredit` per text block of page 1 that has words to show.
 
     `x` is from the left margin, the text area's centre or the right margin by `align`; `y` is
@@ -817,6 +844,9 @@ def _credit_records(blocks: list[_PageBlock], title: str) -> list[Record]:
     out = []
     for index, block in enumerate(blocks):
         text = block.body
+        if not text and later and "^\u2122" in block.raw and title:
+            # The numeric dialect's insert for File Info's title (`^<0x99>`), as `^title()`.
+            text = " ".join(plain_text(block.raw.replace("^\u2122", title)).split())
         if not text and "^title(" in block.raw and title:
             text = " ".join(plain_text(block.raw.replace("^title()", title)).split())
         if not text or "^" in text:
@@ -824,14 +854,15 @@ def _credit_records(blocks: list[_PageBlock], title: str) -> list[Record]:
         out.append(
             Record(
                 tag="pageCredit",
-                attrs={"cmper": str(index)},
+                attrs={"cmper": str(index + (_LATER_CREDITS if later else 0))},
                 text=text,
                 fields={
                     "x": str(block.x),
                     "y": str(block.y),
                     "size": str(block.size or _DEFAULT_CREDIT_SIZE),
                     "align": _CREDIT_ALIGN.get(block.align, "left"),
-                },
+                }
+                | ({"first": str(block.first), "bottom": str(int(block.bottom))} if later else {}),
             )
         )
     return out
@@ -1276,6 +1307,22 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                             fields={"inst": str(staff)},
                         )
                     )
+        elif tag == "Iu" and 0 < cmper < _IU_SYSTEM_LIMIT:
+            # ETF `^Iu(n)`: the staves system n shows (Finale's "optimize staves" hides empty
+            # ones) and their tops; the system's own stack is what its page has room for.
+            stack = _staff_stack(record.payload, rows.byte_order)
+            if stack is not None:
+                out.append(
+                    Record(
+                        tag="systemStaves",
+                        attrs=attrs,
+                        text="",
+                        fields={
+                            "stack": str(stack),
+                            "count": str(len(record.payload) // _IU_SLOT),
+                        },
+                    )
+                )
         elif tag == "IS":
             staff_fields = _row_staff_transposition(record.payload, rows.byte_order)
             staff_fields.update(_staff_names(record.payload, rows.byte_order))
@@ -3033,6 +3080,8 @@ def _page_or_system_spec(tag: str, payload: bytes, order: ByteOrder) -> tuple[st
 
 
 _IU_SLOT = 24
+_IU_SYSTEM_LIMIT = 0x8000
+"""`Iu` lists 1 to here belong to the systems of that number; the ones above are not systems'."""
 """An `Iu` slot is two incidences: `[staff, 0, 0, 0, distance, -1]`, then a fixed tail."""
 
 

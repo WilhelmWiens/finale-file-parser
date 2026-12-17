@@ -482,6 +482,10 @@ class SystemGeometry:
     percent: int = 100
     """This system's own reduction, applied on top of the page's."""
 
+    stack: int | None = None
+    """EVPU from this system's first shown staff's top line to the last one's bottom line, when
+    the file lists the staves the system shows (Finale hides the empty ones per system)."""
+
     staff_height: int = 96
     """EVPU from the top line of a staff to its bottom line before any reduction (96 is the
     nominal staff; a file can set a smaller one, which shrinks everything drawn on it)."""
@@ -504,6 +508,13 @@ class PageText:
 
     align: str
     """`left`, `center` or `right`."""
+
+    first_page: int = 1
+    """The first page it is set on. A block set on the pages after the first runs to the last
+    page and writes `{page}` where the page number goes."""
+
+    bottom: bool = False
+    """`y` counts up from the bottom margin instead of down from the top margin."""
 
 
 @dataclass(frozen=True)
