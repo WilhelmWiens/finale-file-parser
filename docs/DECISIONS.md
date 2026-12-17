@@ -1126,6 +1126,44 @@ off (31 measures, 1029 -> 1093 notes still agree in count) -- no signal in the f
 (3) files with a few unnamed frames (16 files, e.g. `o_mol.MUS` 91, `So sehr hat Gott...` 86
 unreached) stay as before; (4) the guard's bounds are fitted on these two files.
 
+## 2026-12-17 — DECIDED: later layers follow word 3 within a staff, staves by their first frame (`_LATER_LAYERS`, second round)
+
+**Context.** The first rule took unnamed frames in (staff, measure) order. On the second NotePad
+set (`Example2/notepad_r2`, 68 files) it matched note counts but put notes in the wrong measures
+or staves: `kc307.MUS` pitch 0.64 -> 0.31, `O ti, prastranstwom.MUS` 0.60 -> 0.43,
+`Priklonis ko me, o Bosche.MUS` 0.61 -> 0.55 (135 of 135 notes), `Es kommt der Tag.MUS` 0.67 -> 0.60.
+
+**Evidence.** Per-(part, measure, voice) note counts against NotePad's export, and the holds' word 3
+(creation number) against the frame table. `kc307.MUS`: layer-1 frames 1-17 are in measure order,
+the 17 unnamed frames are in word-3 order (word 3 = 1-5 on measures 13-17, 6-17 on measures 1-12);
+frame 22 (3072 EDU) belongs to measure 17 (word 3 = 5), frame 23 (1024) to the pickup (word 3 =
+6): every length fits only in word-3 order. `Priklonis`: staff 2 has layer-1 frames 1-12 and word
+3 = 1-12, staff 1 frames 25-36 and word 3 = 13-23; the unnamed frames 13-24 are staff 2's layer 2
+and 37-47 staff 1's -- the staff whose frames come first comes first, not staff 1.
+`Moi brat, para usch prabuditza.MUS` is the counter-case: word 3 says staff 2 was made first, but
+staff 1 owns frames 1-17 and its layer 2 comes first (pitch 1.0 with frame order, 0.5 with word
+3 across staves). Length alone cannot tell the orders apart (every 4096-EDU frame fits every
+4096-EDU measure).
+
+**Decision.** `_later_layers_in_order` tries two orders and keeps the one under which more holds
+find a frame of their length; on a tie where both use every unnamed frame it takes the new one:
+staves sorted by their lowest layer-1 frame, holds within a staff by word 3 (a hold with none
+first); else measure order. Otherwise unchanged (0.85-1.15 guard, last-staff tail).
+
+**Consequence.** Second set (68 files): notes 0.905 -> 0.917, pitch 0.875 -> 0.914, exact 0.827 ->
+0.867; 140-file set unchanged (no file changes). `kc307`, `Priklonis`, `kc004`, `kc014`: pitch
+1.000; `Dein Name Herr_Gesang` notes 0.75 -> 1.0; `In diese schwere, ernste Zeit` notes 0.78 ->
+0.98; `DERRUFC2` pitch 0.64 -> 0.89. Slightly lower: `017_bas.MUS` pitch 0.920 -> 0.902 (exact up
+0.232 -> 0.259), `Im Sturm der Zeit.MUS` pitch 0.991 -> 0.977 (notes up). **Not solved:** `O ti,
+prastranstwom.MUS` (4 staves; 40 of 153 unnamed frames placed, pitch 0.434), `Es kommt der Tag.MUS`
+(36 of 62; layer-1 frames out of order, frame2 anchors from the creation-order rule), `AUFMERCR.MUS`:
+the cursor stalls on a frame no later hold takes. A coverage guard (skip when under a quarter of
+the frames are placed) helps these three but costs `kc011.mus` and others; a stale-frame skip
+raised `O ti` notes 633 -> 815 but pitch fell to 0.335. `wawdhech.mus` (4 parts vs 2) and
+`Klavier (fuer Kinder).MUS` (10 vs 1) are not over-counts: our matched parts have NotePad's note
+counts (172/173 vs 170/171); NotePad exports fewer staves. `psalm47` staff 2 measure 68 offset
+is untouched.
+
 ## 2026-12-15 — DECIDED: layout scale, margins, system ends, page fit and first widths follow NotePad 2012's export
 
 **Context.** NotePad 2012's MusicXML of 140 sample files (`Example2/notepad/out/`, scored per feature
