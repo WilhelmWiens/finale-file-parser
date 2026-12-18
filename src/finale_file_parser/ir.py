@@ -463,8 +463,16 @@ class PageGeometry:
     shown_top: int | None = None
     """The top margin NotePad exports, where it is not the stored one."""
 
+    below_bottom: int = 0
+    """The distance the bottom margin lies *below* the paper's edge: the stored bottom margin when
+    it is negative (0 otherwise). Page text set from the bottom counts from there."""
+
     line: tuple[int, int] | None = None
     """Left and right margin the staves are laid out between, where that is not the margins
+    the page exports (a 3.x file's `PO`)."""
+
+    text_margins: tuple[int, int, int, int] | None = None
+    """Top, left, bottom, right margins page text is set from, where they are not the margins
     the page exports (a 3.x file's `PO`)."""
 
 
@@ -522,11 +530,20 @@ class PageText:
     """`left`, `center` or `right`."""
 
     first_page: int = 1
-    """The first page it is set on. A block set on the pages after the first runs to the last
-    page and writes `{page}` where the page number goes."""
+    """The first page it is set on; 0 is every page. A block set on the pages after the first
+    runs to the last page and writes `{page}` where the page number goes."""
+
+    last_page: int = 0
+    """The last page it is set on; 0 is the last page of the score."""
+
+    parity: int = 0
+    """1: odd pages only, 2: even pages only, 0: every page."""
 
     bottom: bool = False
     """`y` counts up from the bottom margin instead of down from the top margin."""
+
+    baseline: bool = False
+    """`y` places the text's baseline, not its top (a 3.x block)."""
 
 
 @dataclass(frozen=True)
@@ -564,6 +581,9 @@ class Score:
     """Braces and brackets down the left edge, outermost first."""
 
     title: str = ""
+    title_derived: bool = False
+    """The title was read off page 1's text, not from File Info: NotePad exports no title then,
+    and the words are on the page already."""
     work_number: str = ""
     """The piece's number in its book (`Nr. 8`), shown as a subtitle."""
     composer: str = ""

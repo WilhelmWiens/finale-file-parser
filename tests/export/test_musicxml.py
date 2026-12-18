@@ -5,6 +5,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 from fractions import Fraction
+from typing import Any
 
 import pytest
 from defusedxml import ElementTree as DET
@@ -1221,3 +1222,80 @@ def test_grand_staff_can_be_turned_off() -> None:
     tree = DET.fromstring(to_musicxml(_grand(), grand_staff=False).decode())
     assert len(tree.findall("part")) == 3
     assert tree.find("part-list/part-group") is not None
+
+
+def _with_text(*texts: PageText, **page: Any) -> Score:
+    score = _laid_out_score()
+    assert score.layout is not None and score.layout.page is not None
+    layout = replace(score.layout, page_text=texts, page=replace(score.layout.page, **page))
+    return replace(score, layout=layout)
+
+
+def _credits(score: Score) -> list[tuple[str | None, str | None]]:
+    return [(c.get("page"), c.findtext("credit-words")) for c in _tree(score).findall("./credit")]
+
+
+def test_a_3x_block_places_the_baseline_from_the_pos_margins_and_adds_the_ascent() -> None:
+    block = PageText(text="T", x=72, y=-75, size=20, align="left", baseline=True)
+    score = _with_text(block, percent=100, text_margins=(144, 144, 144, 144))
+    words = _tree(score).find("./credit/credit-words")
+    assert words is not None
+    per_paper = 40 / 96
+    assert float(words.get("default-x", "")) == round((144 + 72) * per_paper, 2)
+    expected = (3367 - 144 - 75) * per_paper + 0.91 * 20 * 4 * per_paper
+    assert abs(float(words.get("default-y", "")) - expected) < 0.01
+
+
+def test_blocks_for_every_page_odd_pages_and_a_page_range() -> None:
+    every = PageText(text="E", x=0, y=0, size=10, align="left", first_page=0)
+    odd = PageText(text="O", x=0, y=0, size=10, align="left", first_page=0, parity=1)
+    ranged = PageText(text="R", x=0, y=0, size=10, align="left", first_page=2, last_page=2)
+    assert _credits(_with_text(every, odd, ranged)) == [
+        ("1", "E"),
+        ("1", "O"),
+        ("2", "E"),
+        ("2", "R"),
+    ]
+
+
+def test_words_over_the_music_are_not_credits_but_a_line_at_the_foot_is() -> None:
+    over = PageText(text="Solo", x=0, y=-500, size=10, align="left")
+    foot = PageText(text="(c)", x=0, y=-2900, size=10, align="left")
+    title = PageText(text="Title", x=0, y=-100, size=10, align="left")
+    score = _with_text(title, over, foot, percent=100)
+    assert _credits(score) == [("1", "Title"), ("1", "(c)")]
+
+
+def test_long_deep_blocks_and_note_labels_are_credits_over_the_music() -> None:
+    long_line = PageText(text="Deutsch: P. Sawatzky", x=0, y=-1288, size=10, align="left")
+    label = PageText(text="Dis1 1/8", x=0, y=-1678, size=10, align="left")
+    short = PageText(text="tutti", x=0, y=-1288, size=10, align="left")
+    score = _with_text(long_line, label, short, percent=100)
+    assert _credits(score) == [("1", "Deutsch: P. Sawatzky"), ("1", "Dis1 1/8")]
+
+
+def test_a_title_read_off_the_page_is_not_repeated_as_the_work_title() -> None:
+    score = _with_text(PageText(text="Title", x=0, y=0, size=10, align="left"))
+    derived = replace(score, title="Title", title_derived=True)
+    assert _tree(derived).find("work/work-title") is None
+    stored = replace(score, title="Title")
+    work_title = _tree(stored).find("work/work-title")
+    assert work_title is not None and work_title.text == "Title"
+    off = to_musicxml(derived, layout=False)
+    assert b"<work-title>Title</work-title>" in off
+
+
+def test_the_staff_scale_takes_the_last_placed_systems_reduction() -> None:
+    score = _laid_out_score()
+    assert score.layout is not None
+    systems = (
+        replace(score.layout.systems[0], percent=90),
+        replace(score.layout.systems[1], percent=100),
+    )
+    scaled = replace(score, layout=replace(score.layout, systems=systems))
+    full = replace(score, layout=replace(score.layout, systems=systems[::-1]))
+
+    def mm(s: Score) -> float:
+        return float(_tree(s).findtext("defaults/scaling/millimeters", ""))
+
+    assert mm(scaled) > mm(full)

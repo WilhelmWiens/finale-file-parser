@@ -157,7 +157,12 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
         # The staves are laid out between those, but NotePad exports half an inch each side
         # unless the right margin is 68 (all 5 such files; none of the 7 others: kc011.MUS has
         # `PO` left 216 and exports 144).
-        po = tuple(abs(_int(first, k)) for k in ("poTop", "poLeft", "poBottom", "poRight"))
+        po = (
+            abs(_int(first, "poTop")),
+            abs(_int(first, "poLeft")),
+            abs(_int(first, "poBottom")),
+            abs(_int(first, "poRight")),
+        )
         shown = po if "poTop" in first.fields and po[3] == _PO_SHOWN_RIGHT else None
         top, left, bottom, right = shown or (_DEFAULT_MARGIN,) * 4
         return PageGeometry(
@@ -169,6 +174,7 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
             right=right,
             percent=percent,
             line=(po[1], po[3]) if "poTop" in first.fields else None,
+            text_margins=po if "poTop" in first.fields else None,
         )
     later = _margins(pages[1]) if len(pages) > 1 else None
     top, left, bottom, right = _margins(first)
@@ -183,6 +189,7 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
         percent=percent,
         later_margins=later,
         shown_top=shown_top,
+        below_bottom=max(0, -_int(pages[1] if len(pages) > 1 else first, "bottom")),
     )
 
 
@@ -255,7 +262,10 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
             size=_int(r, "size"),
             align=str(r.fields.get("align", "left")),
             first_page=_int(r, "first", 1),
+            last_page=_int(r, "last"),
+            parity=_int(r, "parity"),
             bottom=bool(_int(r, "bottom")),
+            baseline=bool(_int(r, "baseline")),
         )
         for r in document.others.of_tag("pageCredit")
     )

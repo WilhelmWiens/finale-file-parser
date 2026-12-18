@@ -556,12 +556,10 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         for each in staff_names(build(texts)).values()
         for name in (each.full, each.abbreviated)
     } - {""}
-    full = _texts_with_credits(rows, texts, names, fallback)
-    title = next(
-        (r.text for r in full if r.tag == "fileInfo" and r.attrs.get("type") == "title"), ""
-    )
-    credits = _credit_records(_page_blocks(rows, texts, fallback), title) + _credit_records(
-        _page_blocks(rows, texts, fallback, later=True), title, later=True
+    full = _texts_with_credits(rows, texts, names, fallback, _header_file_info(path, fallback))
+    info = {r.attrs.get("type", ""): r.text for r in full if r.tag == "fileInfo"}
+    credits = _credit_records(_page_blocks(rows, texts, fallback), info) + _credit_records(
+        _page_blocks(rows, texts, fallback, later=True), info, later=True
     )
     return build(full, tuple(credits))
 
@@ -820,9 +818,19 @@ class _PageBlock:
     """The first page the block is set on (`later` blocks only)."""
     bottom: bool = False
     """Set from the bottom margin up (page numbers) rather than from the top margin down."""
+    baseline: bool = False
+    """`y` places the baseline (a 3.x block) rather than the top of the text."""
+    last: int = 0
+    """The last page the block is set on; 0 is the last page of the score."""
+    parity: int = 0
+    """1: odd pages only, 2: even pages only, 0: every page."""
 
 
 _PAGE_ALIGN = 0x3C
+_PAGE_PARITY = 0x03
+"""Bits 0-1 of a page text block's flags: 1 odd pages only, 2 even pages only. A page number
+set left and right (`Chor.MUS`: flags 2 then 0x15, first page 1 then 2) shows each on its own
+side: NotePad writes page 2's number once, at the left. A value of 3 is read as every page."""
 _ALIGN_LEFT = 0x00
 _ALIGN_RIGHT = 0x14
 """Bits 2-5 of a page text block's flags: left 0x00, right 0x14, centre 0x28. Counted over 107
@@ -873,6 +881,11 @@ def _font_count(raw: str, fallback: str) -> int:
     return len(fonts)
 
 
+def _parity(flags: int) -> int:
+    value = flags & _PAGE_PARITY
+    return value if value in (1, 2) else 0
+
+
 _PAGE_INSERT = re.compile(r"\^page\((-?\d+)\)|\^\u2022[\x01-\x11]{8}")
 _PAGE_AT_BOTTOM = 0x100
 """Flag bit of a page text block set from the bottom margin (every page number seen has it)."""
@@ -886,6 +899,8 @@ def _page_blocks(
     A page-text block names a `TX` row, whose first word is the `^block(N)` it shows. Page 1 is
     where `first page <= 1 <= last page`. A block with `^page(` is a running head.
     """
+    if any(tag == "HS" for tag, _ in rows.others):
+        return _page_blocks_3x(rows, fallback, later=later)
     text_of = {r.attrs.get("number"): r.text for r in texts if r.tag == "blockText"}
     block_of = {
         cmper: str(_u16(record.payload, 0, rows.byte_order))
@@ -901,13 +916,17 @@ def _page_blocks(
             last = _u16(record.payload, at + 8, rows.byte_order)
             if later:
                 # `pT(0)` holds the blocks set on every page from `first` on (last page 0 = the
-                # end): running heads and page numbers. NotePad's export shows exactly these.
-                if cmper != 0 or first < 2 or last not in (0, 0xFFFF):
+                # end): running heads and page numbers. NotePad's export shows exactly these;
+                # a block of any other `pT` runs from `first` to `last` (`Vers 3` on page 2).
+                if first < 2 or (cmper != 0 and last in (0, 0xFFFF)):
                     continue
-            elif not first <= 1 <= last:
+            elif first > 1 or not (last in (0, 0xFFFF) or last >= 1):
                 continue
+            # A block that runs from page 1 to the last page, or to a later one, is on every
+            # page of that run, the first too (`Seite 1`; a title shown again on page 2).
+            every = not later and (last in (0, 0xFFFF) or last >= 2)
             raw = text_of.get(block_of.get(_u16(record.payload, at, rows.byte_order), ""), "")
-            if later:
+            if later or every:
                 if not raw:
                     continue
                 raw = _PAGE_INSERT.sub("{page}", raw)
@@ -926,8 +945,67 @@ def _page_blocks(
                     fonts=_font_count(raw, fallback),
                     y=y - 0x10000 if y >= 0x8000 else y,
                     raw=raw,
-                    first=first,
+                    first=0 if every else first,
                     bottom=bool(_u16(record.payload, at + 10, rows.byte_order) & _PAGE_AT_BOTTOM),
+                    last=0 if last in (0, 0xFFFF) else last,
+                    parity=_parity(_u16(record.payload, at + 10, rows.byte_order)),
+                )
+            )
+    return out
+
+
+_HS_SLOT = 12
+_HT_SLOT = 48
+_HS_FROM_TOP = 0x80
+_HS_ALIGN = {0: _ALIGN_LEFT, 1: _ALIGN_RIGHT, 2: 0x28}
+_HS_LATER_ONLY = 0x40
+_HS_PAGE_MARK = "#"
+
+
+def _page_blocks_3x(rows: MusRows, fallback: str, *, later: bool) -> list[_PageBlock]:
+    """A 3.x file's page text: `HS` rows place it, the `HT` rows of the same number hold the words.
+
+    `HS` 1 is page 1's blocks and `HS` 0 the blocks of other pages. A slot is 12 bytes: x and y
+    (words), the font number and its point size (bytes), four zero bytes, then a flag byte (bit
+    0x80 set from the top margin down, else from the bottom margin; the low bits 0 left, 1 right,
+    2 centre) and a second one (0x40: pages after the first only, else every page). Its words sit
+    in `HT` of the same number, 48 bytes each, NUL-padded, `#` standing for the page number.
+    Checked against 217 blocks of 105 NotePad exports: a block's x, y and size give
+    `default-x`/`default-y`/`font-size` to a tenth of a unit (see `export.musicxml`).
+    """
+    fonts = _font_names(rows)
+    out: list[_PageBlock] = []
+    for (tag, cmper), record in rows.others.items():
+        words = rows.others.get(("HT", cmper))
+        if tag != "HS" or words is None or cmper not in (0, 1):
+            continue
+        for index in range(len(record.payload) // _HS_SLOT):
+            slot = record.payload[index * _HS_SLOT : (index + 1) * _HS_SLOT]
+            flags, extra = slot[10], slot[11]
+            only_later = cmper == 0 and bool(extra & _HS_LATER_ONLY)
+            if only_later != later:
+                continue
+            raw = words.payload[index * _HT_SLOT : (index + 1) * _HT_SLOT].split(b"\0")[0]
+            if not raw:
+                continue
+            marked = f"^font({fonts.get(slot[4], '')})" + _decode(raw, fallback)
+            body = " ".join(plain_text(remap_cyrillic_fonts(marked, fonts, fallback)).split())
+            if cmper == 0:
+                body = body.replace(_HS_PAGE_MARK, "{page}")
+            from_top = bool(flags & _HS_FROM_TOP)
+            out.append(
+                _PageBlock(
+                    body=body,
+                    literal=bool(body) and "{page}" not in body,
+                    size=slot[5],
+                    align=_HS_ALIGN.get(flags & 3, _ALIGN_LEFT),
+                    x=_i16(slot, 0, rows.byte_order),
+                    fonts=1,
+                    y=-_i16(slot, 2, rows.byte_order),
+                    raw=body,
+                    first=(2 if only_later else 0) if cmper == 0 else 1,
+                    bottom=not from_top,
+                    baseline=True,
                 )
             )
     return out
@@ -939,21 +1017,43 @@ _LATER_CREDITS = 1000
 """Credit numbers from here on are blocks set on pages after the first."""
 
 
-def _credit_records(blocks: list[_PageBlock], title: str, *, later: bool = False) -> list[Record]:
+_INSERTS = {
+    "^title()": "title",
+    "^\u2122": "title",
+    "^composer()": "composer",
+    "^\u0160": "composer",
+}
+"""File Info inserts a page block can hold, by the kind of File Info that fills them: `^title()`
+and `^composer()` in the named dialect, `^\u2122` and `^\u0160` (cp1252 0x99 and 0x8A) in the
+numeric one. The numeric pair is read off the layout: 0x99 is the largest centred block and
+0x8A a right-aligned 12-point one, as the named pair is."""
+
+
+def _filled(block: _PageBlock, info: dict[str, str]) -> str:
+    """The block's words, with the File Info inserts it holds replaced; "" if one is unknown."""
+    marked = [insert for insert in _INSERTS if insert in block.raw]
+    if not marked:
+        return block.body
+    raw = block.raw
+    for insert in marked:
+        if not info.get(_INSERTS[insert]):
+            return ""
+        raw = raw.replace(insert, info[_INSERTS[insert]])
+    return " ".join(plain_text(raw).split())
+
+
+def _credit_records(
+    blocks: list[_PageBlock], info: dict[str, str], *, later: bool = False
+) -> list[Record]:
     """A `pageCredit` per text block of page 1 that has words to show.
 
     `x` is from the left margin, the text area's centre or the right margin by `align`; `y` is
     above the top margin (negative below), as `pT` stores them (`^pT(1) 3 592 -904`). A block
-    that is only an insert shows File Info's title when that is known and is skipped otherwise.
+    that holds an insert shows File Info's words when those are known and is skipped otherwise.
     """
     out = []
     for index, block in enumerate(blocks):
-        text = block.body
-        if not text and later and "^\u2122" in block.raw and title:
-            # The numeric dialect's insert for File Info's title (`^<0x99>`), as `^title()`.
-            text = " ".join(plain_text(block.raw.replace("^\u2122", title)).split())
-        if not text and "^title(" in block.raw and title:
-            text = " ".join(plain_text(block.raw.replace("^title()", title)).split())
+        text = _filled(block, info)
         if not text or "^" in text:
             continue
         out.append(
@@ -967,7 +1067,17 @@ def _credit_records(blocks: list[_PageBlock], title: str, *, later: bool = False
                     "size": str(block.size or _DEFAULT_CREDIT_SIZE),
                     "align": _CREDIT_ALIGN.get(block.align, "left"),
                 }
-                | ({"first": str(block.first), "bottom": str(int(block.bottom))} if later else {}),
+                | (
+                    {
+                        "first": str(block.first),
+                        "bottom": str(int(block.bottom)),
+                        "last": str(block.last),
+                        "parity": str(block.parity),
+                    }
+                    if later or block.baseline or block.first != 1
+                    else {}
+                )
+                | ({"baseline": "1"} if block.baseline else {}),
             )
         )
     return out
@@ -986,7 +1096,7 @@ def _page_title(blocks: list[_PageBlock], part_names: set[str]) -> str:
     """
     best: tuple[int, int, str] | None = None
     for block in blocks:
-        if block.align == _ALIGN_RIGHT:
+        if block.align == _ALIGN_RIGHT or "{page}" in block.body:
             continue
         if block.align == _ALIGN_LEFT and (
             block.x > _FAR_RIGHT_X or _fold(block.body) in part_names
@@ -1100,19 +1210,60 @@ def _page_credits(blocks: list[_PageBlock]) -> dict[str, str]:
     return found
 
 
+_HEADER_FILE_INFO = {"title": (0xD8, 0x118), "composer": (0x118, 0x138)}
+"""Where a rows-era file's header keeps File Info's title and composer: NUL-padded, 64 and 32 bytes
+from 0xD8 (3.5 and 2006 files alike). Of the 143 files with a title there, 0 contradict the
+NotePad export: `movement-title` and `creator type="composer"` carry these words as written
+(`Arr.: J.Wiebe`, `Lb. 1112`)."""
+
+
+def _header_file_info(path: str | os.PathLike[str], fallback: str) -> dict[str, str]:
+    """The title and composer a rows-era file's header stores, as File Info shows them."""
+    try:
+        with open(path, "rb") as stream:
+            head = stream.read(0x200)
+    except OSError:
+        return {}
+    out: dict[str, str] = {}
+    for kind, (start, end) in _HEADER_FILE_INFO.items():
+        raw = head[start:end].split(b"\0")[0].strip()
+        if raw:
+            out[kind] = " ".join(_decode(raw, fallback).split())
+    return out
+
+
 def _texts_with_credits(
-    rows: MusRows, texts: list[Record], part_names: set[str], fallback: str
+    rows: MusRows,
+    texts: list[Record],
+    part_names: set[str],
+    fallback: str,
+    header: dict[str, str] | None = None,
 ) -> list[Record]:
-    """`texts`, plus `fileInfo` records for what page 1 holds and the file does not store."""
+    """`texts`, plus `fileInfo` records for what the header or page 1 holds and the file does not
+    store as text.
+
+    The header's File Info comes first. A file whose header names a composer keeps no creator
+    read off a labelled page line (NotePad writes the one `composer`, with its label, and no more).
+    """
+    header = header or {}
     present = {r.attrs.get("type") for r in texts if r.tag == "fileInfo"}
     blocks = _page_blocks(rows, texts, fallback)
+    credits = _page_credits(blocks)
+    if "composer" in header or "composer" in present:
+        credits = {}
     found = {
-        "title": _page_title(blocks, part_names),
+        **header,
+        "title": header.get("title") or _page_title(blocks, part_names),
         "workNumber": _page_work_number(blocks),
-        **_page_credits(blocks),
+        **credits,
     }
     extra = [
-        Record(tag="fileInfo", attrs={"type": kind}, text=text, fields={})
+        Record(
+            tag="fileInfo",
+            attrs={"type": kind},
+            text=text,
+            fields={} if kind in header else {"derived": "1"},
+        )
         for kind, text in found.items()
         if text and kind not in present
     ]
