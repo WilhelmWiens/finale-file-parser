@@ -189,6 +189,7 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
         percent=percent,
         later_margins=later,
         shown_top=shown_top,
+        below_bottom=max(0, -_int(pages[1] if len(pages) > 1 else first, "bottom")),
     )
 
 

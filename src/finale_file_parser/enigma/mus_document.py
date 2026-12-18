@@ -821,9 +821,9 @@ def _page_blocks(
                     continue
             elif first > 1 or not (last in (0, 0xFFFF) or last >= 1):
                 continue
-            # A block that runs from page 1 to the last page is on every page, the first too
-            # (`Seite 1`).
-            every = not later and last in (0, 0xFFFF)
+            # A block that runs from page 1 to the last page, or to a later one, is on every
+            # page of that run, the first too (`Seite 1`; a title shown again on page 2).
+            every = not later and (last in (0, 0xFFFF) or last >= 2)
             raw = text_of.get(block_of.get(_u16(record.payload, at, rows.byte_order), ""), "")
             if later or every:
                 if not raw:

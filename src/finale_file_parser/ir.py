@@ -463,6 +463,10 @@ class PageGeometry:
     shown_top: int | None = None
     """The top margin NotePad exports, where it is not the stored one."""
 
+    below_bottom: int = 0
+    """The distance the bottom margin lies *below* the paper's edge: the stored bottom margin when
+    it is negative (0 otherwise). Page text set from the bottom counts from there."""
+
     line: tuple[int, int] | None = None
     """Left and right margin the staves are laid out between, where that is not the margins
     the page exports (a 3.x file's `PO`)."""

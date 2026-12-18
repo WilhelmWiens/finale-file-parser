@@ -68,6 +68,56 @@ Evidence: NotePad 2012 exports (140 + 68 + 400 files); words and dynamics are sc
   separates them (checked `IS`, `PL`, `RS`). `Fröhlich ... Komprimiert` `D.C.` has no `RU` here.
   Single non-letter glyphs in text fonts (`u`, `þ`, `9`, `ã`: 54 + 25 + ... extra words in the
   big set) are still written as words.
+## 2026-12-18 — DECIDED: layout round 5 (credits: 3.x page text, header File Info, page runs; last system's reduction)
+
+Evidence: NotePad 2012 exports, 140 + 68 + 400 files; credits 0.49 / 0.09 / 0.49 before.
+
+- **3.x page text** was not read at all (19 of 133 files had no `<credit>`). `HS` n holds 12-byte
+  slots (x, y words; font byte; point size; four zero bytes; flag byte; second flag byte) and `HT` n
+  the words, 48 bytes a block, NUL-padded, `#` for the page number. `HS` 1 is page 1; `HS` 0
+  is the other pages, its second flag 0x40 meaning "not on the first page" (0x00: every page,
+  `Seite 1`). Flag bit 0x80 is set from the top margin, else from the bottom; the low bits 0/1/2 are
+  left/right/centre. Placement (217 blocks of 105 exports, all within a tenth): x counts from the
+  `PO` left, centre or right margin (the *`PO`* ones, not the exported half inch), y *down* from `PO`
+  top and gives the **baseline**; NotePad's `default-y` is that plus 0.91 em of the (reduced) font size
+  (0.86 from the bottom: 0.89-0.93 over 198 blocks). Cyrillic fonts go through `remap_cyrillic_fonts`.
+- **File Info from the header** (rows-era files, 3.5 and 2006): title is 64 bytes at 0xD8, composer 32
+  bytes at 0x118. A header title is present exactly when NotePad writes `<movement-title>` (143 of 143
+  files, none otherwise) and a composer exactly when it writes `<creator type="composer">` (60 of 60),
+  with the words as stored (`Arr.: J.Wiebe`). A header composer replaces the creators read off labelled
+  page lines (NotePad writes one composer, label included). Inserts in page blocks (`^title()`, `^composer()`
+  and the numeric `^™` (0x99) and `^Š` (0x8A)) are filled from it; `^Š` is read off the layout (a right-aligned 12-point
+  block), `^‹` (0x8B, a centred 10-point block) is not understood and left empty.
+- **Titles NotePad would not write.** A title read off page 1 (no File Info) used to be written as
+  `<work-title>` as well as shown; NotePad writes none then, and the words are on the page. It is now
+  left out when a credit shows the same words (`Score.title_derived`). It had hidden missing running
+  heads (a duplicated title matched them); big set credits 0.49 -> 0.79 with 16 files down, mostly
+  from other causes below.
+- **Page runs.** A `pT` block has first and last page (0 or 0xFFFF: the last) and any `pT` number can hold one:
+  page 2 only (`Vers 3`), pages 1 to 2 (a title shown again), pages 1 to the end (a page number, `Seite 1`).
+  Flag bits 0/1 say odd/even pages only (`Chor.MUS`: a page number set left (flags 2, from page 1) and right
+  (0x15, from page 2): NotePad writes page 2's number once, at the left). Not seen with both bits.
+- **Words over the music are not exported** (`Solo`, `tutti`, `Fine`, `cresc.`, `Chor`: 13 of 13 blocks set
+  from the top deeper than 497 EVPU of paper, none of the 100 above 277), except in the last fifth of the
+  text area (copyrights, footnotes: 2866 and 2946 EVPU, kept). The 400 and 0.8 are read off 113 blocks and are
+  thin; the rule that would explain them (the first staff's top) was not found.
+- **Bottom text of a file whose bottom margin is stored negative** (ENTF006: bottom -288; page numbers
+  y 364 exported 32 tenths = 76 EVPU above the paper) counts from -288 on, not +288.
+- **Staff scale takes the last system's reduction** as well as the last page's (`Heimatland.MUS`: systems
+  at 90, a last record at 100, exported at the page's 85 alone; `O wie schoen den Herrn zu lieben.MUS`
+  85 ... 100 exported at 100): 573 of 575 files fit either; the two it fixes are these.
+- **Not explained, not done.** `isusdus.mus` (pages 65, 82 percent, exported 100). The top margin of 30
+  files (stored 340, 227, 204 exported as stored; 113 stored exported 171 = the right margin; 408 -> 145): not a function of
+  the stored margins alone, the five named last round are among them. Off-by-one system ends: the fill
+  rule picks the true end for 274 of 278 systems whose end the file leaves open (a greedy "fill to 1.0" 271,
+  nearest to 0.95 268); `Wir grüßen dich ... 005 Posaune` and `Eines kann ich ... 002` store ends that NotePad does not
+  keep (stored 11, exported 12), `Schau hin nach Golgatha - 006` and `Zion, wach auf - 003` are the rule's own misses. `Partitur.MUS`
+  (r2, new-page only) not looked at. First measures per system in `Weiß sind die Felder` 32 tenths too wide:
+  the other measures are not simply stored widths plus one amount there (m6, m7 are 30 and 49 tenths wider in
+  NotePad), so the clef/key lead is not the whole story. `DIRHE003`, `locruma3` not done.
+- **Layout off**: `to_musicxml(layout=False)` is byte-identical for 40 files except `<work>` and
+  `<identification>`, which now carry the header's title and composer (the same reader change, not layout).
+
 ## 2026-12-18 — DECIDED: layout round 4 (last page's reduction, exported top margin, 3.x `PO`, justified unstretched systems)
 
 Evidence: NotePad 2012 exports, 140 + 68 + 400 files (the 400 were not used to tune anything).

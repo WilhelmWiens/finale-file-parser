@@ -289,7 +289,11 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
             credit = ET.SubElement(root, "credit", page=str(number))
             words = ET.SubElement(credit, "credit-words")
             words.set("default-x", _number((anchors[text.align] + text.x * reduction) * per_paper))
-            edge = bottom if text.bottom else page.height - top
+            edge = (
+                (-page.below_bottom if page.below_bottom else bottom)
+                if text.bottom
+                else page.height - top
+            )
             size = text.size * reduction
             y = (edge + text.y * reduction) * per_paper
             if text.baseline:
