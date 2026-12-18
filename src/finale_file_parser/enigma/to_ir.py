@@ -262,6 +262,10 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         parts=tuple(parts),
         groups=_groups(document, [part.id for part in parts]),
         title=info.get("title", ""),
+        title_derived=any(
+            r.attrs.get("type") == "title" and "derived" in r.fields
+            for r in document.texts.of_tag("fileInfo")
+        ),
         work_number=info.get("workNumber", ""),
         composer=info.get("composer", ""),
         lyricist=info.get("lyricist", ""),

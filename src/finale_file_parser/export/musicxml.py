@@ -135,7 +135,7 @@ def to_musicxml(score: Score, *, layout: bool = True, grand_staff: bool = True) 
             needed to express the score's durations exceed the guard.
     """
     root = ET.Element("score-partwise", version=MUSICXML_VERSION)
-    _append_identification(root, score)
+    _append_identification(root, score, layout=layout)
     if layout and score.layout is not None:
         _append_defaults(root, score.layout)
         _append_credits(root, score.layout, score)
@@ -236,6 +236,20 @@ def _append_defaults(root: ET.Element, layout: Layout) -> None:
         ET.SubElement(staff_layout, "staff-distance").text = _number(layout.staff_gap * unit)
 
 
+_TEXT_DEPTH = 400
+"""EVPU of paper below the top margin past which NotePad drops a block set from the top: words laid
+over the music (`Solo`, `tutti`, `Fine`, `cresc.`: 13 of 13 blocks seen, from 497 EVPU down) are not
+exported, the 100 blocks above (title, credits, staff name; deepest 277) are. Nor are blocks in
+the last fifth of the text area (a copyright line, a footnote: 2866 and 2946 of a 3082 area, kept;
+the words at 2459 and 2603 dropped)."""
+
+_TEXT_BELOW = 0.8
+
+_ASCENT = 0.91
+_ASCENT_BOTTOM = 0.86
+"""How far above a 3.x block's baseline NotePad puts `default-y`, in em (217 blocks: 0.89-0.93)."""
+
+_EVPU_PER_POINT = 4
 _JUSTIFY = {"left": "left", "center": "center", "right": "right"}
 
 
@@ -253,7 +267,7 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
     pages = 1 + sum(m.new_page for m in score.parts[0].measures) if score.parts else 1
     for number in range(1, pages + 1):
         # NotePad shows the later pages' margins for the whole score; a block sits on its own.
-        top, left, bottom, right = (
+        top, left, bottom, right = page.text_margins or (
             (page.top, page.left, page.bottom, page.right)
             if number == 1 or not page.later_margins
             else page.later_margins
@@ -261,14 +275,32 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
         area = page.width - left - right
         anchors = {"left": left, "center": left + area / 2, "right": page.width - right}
         for text in layout.page_text:
-            if (number != 1) if text.first_page == 1 else (number < text.first_page):
+            if text.first_page == 1 and number != 1 or number < text.first_page:
+                continue
+            if text.last_page and number > text.last_page:
+                continue
+            if text.parity and number % 2 != text.parity % 2:
+                continue
+            depth = -text.y * reduction
+            if not text.bottom and _TEXT_DEPTH < depth < _TEXT_BELOW * (page.height - top - bottom):
                 continue
             credit = ET.SubElement(root, "credit", page=str(number))
             words = ET.SubElement(credit, "credit-words")
             words.set("default-x", _number((anchors[text.align] + text.x * reduction) * per_paper))
             edge = bottom if text.bottom else page.height - top
-            words.set("default-y", _number((edge + text.y * reduction) * per_paper))
-            words.set("font-size", _number(text.size * reduction))
+            size = text.size * reduction
+            y = (edge + text.y * reduction) * per_paper
+            if text.baseline:
+                # y places the baseline; NotePad's `default-y` is the top (or, from the bottom,
+                # the same distance above it): about 0.91 em (0.86 from the bottom) of the glyphs.
+                y += (
+                    (_ASCENT_BOTTOM if text.bottom else _ASCENT)
+                    * size
+                    * _EVPU_PER_POINT
+                    * per_paper
+                )
+            words.set("default-y", _number(y))
+            words.set("font-size", _number(size))
             words.set("justify", _JUSTIFY[text.align])
             words.set("valign", "bottom" if text.bottom else "top")
             words.text = text.text.replace("{page}", str(number))
@@ -353,14 +385,24 @@ def _append_group(part_list: ET.Element, group: PartGroup, number: str, kind: st
         ET.SubElement(element, "group-barline").text = "yes"
 
 
-def _append_identification(root: ET.Element, score: Score) -> None:
-    if score.title or score.work_number:
+def _shown_words(score: Score) -> set[str]:
+    """The page text this score writes as credits, words only, for what it need not repeat."""
+    if score.layout is None or score.layout.page is None or not score.layout.page.height:
+        return set()
+    return {" ".join(text.text.split()).casefold() for text in score.layout.page_text}
+
+
+def _append_identification(root: ET.Element, score: Score, *, layout: bool = True) -> None:
+    title = score.title
+    if score.title_derived and layout and " ".join(title.split()).casefold() in _shown_words(score):
+        title = ""
+    if title or score.work_number:
         # Schema order: work-number before work-title. MuseScore shows the number as the subtitle.
         work = ET.SubElement(root, "work")
         if score.work_number:
             ET.SubElement(work, "work-number").text = score.work_number
-        if score.title:
-            ET.SubElement(work, "work-title").text = score.title
+        if title:
+            ET.SubElement(work, "work-title").text = title
     creators = [
         ("composer", score.composer),
         ("lyricist", score.lyricist),
