@@ -235,6 +235,12 @@ def expressions_by_measure(
                 description=str(definition.fields.get("descStr") or ""),
             )
         )
+        if marking is None and label is None and found is not None and found.symbol:
+            # One glyph in a music font that names no dynamic: the fermata `u`, the tempo-change
+            # signs, the accent glyphs this project does not name (`S`, `§`). NotePad exports none
+            # of them as words (`Meister, es toben die Winde.MUS`: 7 `S`, no words). A lone `S`
+            # in a text font is a word and stays (`kc011.mus`).
+            continue
         # Keep it if there is something to print *or* something to call it. An
         # expression with neither is not a marking -- 461 corpus assignments
         # resolve to a definition with no text record and no naming description,
@@ -311,7 +317,7 @@ def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expr
             in_music_font=found.in_music_font,
             description=str(definition.fields.get("descStr") or ""),
         )
-        if not found.printed and marking is None:
+        if (not found.printed or found.symbol) and marking is None:
             continue
         out.setdefault(entry, []).append(
             Expression(
@@ -389,6 +395,7 @@ def _staffed(document: EnigmaDocument) -> set[tuple[int, int]]:
     expression to a staff in that measure, the score-wide copy is redundant.
     """
     out: set[tuple[int, int]] = set()
+    known = {field_int(r.attrs.get("cmper")) for r in document.others.of_tag("staffSpec")}
     for record in document.others.of_tag(_ASSIGN):
         if "part" in record.attrs:
             continue
@@ -396,6 +403,10 @@ def _staffed(document: EnigmaDocument) -> set[tuple[int, int]]:
         measure = field_int(record.attrs.get("cmper"))
         expr_id = field_int(record.fields.get("textExprID"))
         if staff is None or staff < 0 or measure is None or expr_id is None:
+            continue
+        if staff and known and staff not in known:
+            # A staff-list number no `DC` defines (`O molitwa.MUS`: 41), not a staff: it does not
+            # stand for the score-wide copy beside it, which NotePad prints (`Vers I`).
             continue
         out.add((measure, expr_id))
     return out
@@ -469,6 +480,11 @@ class _Text:
     is_rehearsal: bool
     """The text is the `^rehearsal()` insert, so the label has to be worked out."""
 
+    symbol: bool = False
+    """A `.mus` text of one glyph set in a music-symbol font. One that names no dynamic (the
+    fermata `u`, the tempo-change signs, the accent `S`) is a sign, not a word
+    (`mus_document._in_symbol_font`)."""
+
 
 def _texts(document: EnigmaDocument) -> dict[int, _Text]:
     """Expression number -> what its text record says.
@@ -488,5 +504,6 @@ def _texts(document: EnigmaDocument) -> dict[int, _Text]:
             printed=plain_text(markup),
             in_music_font=bool(_MUSIC_FONT.search(markup)),
             is_rehearsal=bool(_REHEARSAL.search(markup)),
+            symbol=record.fields.get("symbol") == "1",
         )
     return out

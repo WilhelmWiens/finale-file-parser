@@ -104,7 +104,7 @@ from finale_file_parser.enigma.text_fonts import (
     read_run,
     remap_cyrillic_fonts,
 )
-from finale_file_parser.formats.dynamics import dynamic_for
+from finale_file_parser.formats.dynamics import DYNAMICS, dynamic_for
 from finale_file_parser.version import mus as mus_header
 
 __all__ = ["UNTRANSLATED", "read_mus_document"]
@@ -665,6 +665,66 @@ _PAGE_TEXT_BLOCK = 24
 second incidence of placement detail (`^pT(1) 3 592 -904 1 1 0` in etfspec.pdf)."""
 
 
+_STAFF_MARKS_AT = 23
+_STAFF_NO_MARKS = 0x0A
+"""Bits 0x02 and 0x08 of `IS` byte 23, both set: the staff does not show the marks that are
+placed on every staff (section words, `rit.`). In the 14 staves of two files where NotePad's
+parts lack marks that ours has on all (`Stille Nacht DA.MUS` staves 3, 6, 11: 0x0e; `So sehr hat
+Gott die Welt geliebet.MUS`: 8 of 9 staves, 0x0e/0x0a) and in none of the 343 staves of 41 files
+where the marks are on every part (byte 23 there: 0x00, 0x01, 0x04, 0x05, 0x06, 0x08). What the
+two bits mean in Finale is not known."""
+
+_SHIFT_RANGE = range(1, 9)
+"""The offsets between a definition's number and its text's that `_shift_expression_texts` tries."""
+
+
+def _shift_expression_texts(rows: MusRows, texts: list[Record]) -> list[Record]:
+    """`texts` with the expression texts renumbered when the file's pool starts a few texts early.
+
+    A definition (`DT` cmper n) is printed by the pool text of the same number -- in 385 of 389
+    files whose dynamics can be told apart. In six files of the band-template family (the numeric
+    `^<0x85>` markup; `000 Wenn dein Lebenslauf - mit Flöte.MUS`, `Kornett (Bb) 1`) the pool has
+    three leading texts (`Solo`, `4`, `5`) before the library starts: the dynamics definitions
+    1-7, whose playback levels are the ten graded levels, print the texts 4-10 (`f`, `F`, `P`,
+    `p`, `pp`, ...) and `Moderato` (definition 14, level 100, kind tempo) is text 17. NotePad shows
+    `Moderato` where the unshifted join gave the sforzando glyph. The offset is found from the
+    dynamics (a definition of kind 0 whose level is one of the graded levels and whose text at
+    the shifted number is that glyph), and taken only when at least three definitions agree and
+    at least four times as many as at offset 0.
+    """
+    by_number = {
+        int(r.attrs["number"]): plain_text(r.text)
+        for r in texts
+        if r.tag == "expression" and (r.attrs.get("number") or "").isdigit()
+    }
+    glyph_at = {
+        velocity: dynamic.glyph
+        for dynamic in DYNAMICS
+        if (velocity := dynamic.velocity) is not None and len(dynamic.glyph) == 1
+    }
+    hits = dict.fromkeys((0, *_SHIFT_RANGE), 0)
+    for (tag, cmper), record in rows.others.items():
+        if tag != "DT" or len(record.payload) < _ROWS_EXPR_SLOT:
+            continue
+        level = _u16(record.payload, 4, rows.byte_order)
+        if _u16(record.payload, 10, rows.byte_order) >> 8 or level not in glyph_at:
+            continue
+        for shift in hits:
+            if by_number.get(cmper + shift) == glyph_at[level]:
+                hits[shift] += 1
+    best = max(_SHIFT_RANGE, key=lambda shift: hits[shift])
+    if hits[best] < 3 or hits[best] < 4 * hits[0]:
+        return texts
+    out: list[Record] = []
+    for text in texts:
+        number = field_int(text.attrs.get("number")) if text.tag == "expression" else None
+        if number is None:
+            out.append(text)
+        elif number > best:
+            out.append(replace(text, attrs={**text.attrs, "number": str(number - best)}))
+    return out
+
+
 def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) -> list[Record]:
     """`texts` with every expression's text, and a music-font marker on a lone dynamics glyph.
 
@@ -677,6 +737,7 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
     marked `^fontMus(` so `enigma.expressions` reads it as a glyph. These eras do not say which
     font the text is in, and an expression that is exactly one such character is a dynamic.
     """
+    texts = _shift_expression_texts(rows, texts)
     present = {r.attrs.get("number") for r in texts if r.tag == "expression"}
     out = list(texts)
     for (tag, cmper), record in rows.others.items():
@@ -688,14 +749,49 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
         text = _decode(raw, fallback).strip()
         if text:
             out.append(Record(tag="expression", attrs={"number": str(cmper)}, text=text, fields={}))
+    fonts = _font_names(rows)
+    inline_font = {
+        cmper: _u16(record.payload, 0, rows.byte_order) & 0xFF
+        for (tag, cmper), record in rows.others.items()
+        if tag == "DT" and len(record.payload) >= _ROWS_EXPR_SLOT
+    }
     marked = []
     for item in out:
         if item.tag == "expression" and "fontMus" not in item.text:
             glyph = plain_text(item.text)
+            symbol = len(glyph) == 1 and _in_symbol_font(item, fonts, inline_font)
             if len(glyph) == 1 and dynamic_for(glyph) is not None:
                 item = replace(item, text="^fontMus(0)" + glyph)
+            if symbol:
+                item = replace(item, fields={**item.fields, "symbol": "1"})
         marked.append(item)
     return marked
+
+
+_NUMERIC_FONT_COMMAND = re.compile(r"^\^[^\x00-\x7f]([\x01-\x11]{4})")
+_NAMED_FONT_COMMAND = re.compile(r"^\^font\(([^,)]*)")
+
+
+def _in_symbol_font(item: Record, fonts: dict[int, str], inline_font: dict[int, int]) -> bool:
+    """Is this expression text set in a music-symbol font (`Maestro`, `Petrucci`...)?
+
+    A text that opens with a font command names its font there (`^<0x85>` and four digits, the
+    number 1-based on the wire, or `^font(Name,...)`); an inline text (no command) takes the low
+    byte of its definition's first word, 0 in a definition whose text is a Maestro glyph (`u`/`U`
+    the fermata, `ò`, `Ã`, `×` the tempo-change signs: `Sieh, das ist Gottes Lamm - 004
+    Klarinette in B.MUS` definitions 16-18 and 27-28, `FN` 0 = `Petrucci`). NotePad exports none
+    of them as words."""
+    named = _NAMED_FONT_COMMAND.match(item.text)
+    if named:
+        return is_symbol_font_name(named.group(1))
+    numeric = _NUMERIC_FONT_COMMAND.match(item.text)
+    if numeric:
+        number = sum((ord(c) - 1) << (4 * (3 - i)) for i, c in enumerate(numeric.group(1)))
+        return is_symbol_font_name(fonts.get(number, ""))
+    # Only font 0 is trusted for an inline text: in some eras the low byte differs per definition
+    # of one file (`Der Meister bracht viel treue Schnitter 2`), so it is not a font number there.
+    number = int(item.attrs.get("number") or 0)
+    return inline_font.get(number) == 0 and is_symbol_font_name(fonts.get(0, ""))
 
 
 @dataclass(frozen=True)
@@ -1337,6 +1433,10 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                         fields={
                             "stack": str(stack),
                             "count": str(len(record.payload) // _IU_SLOT),
+                            "staves": ",".join(
+                                str(_u16(record.payload, at, rows.byte_order))
+                                for at in range(0, len(record.payload) - 1, _IU_SLOT)
+                            ),
                         },
                     )
                 )
@@ -1349,6 +1449,10 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                 # down (`E644~1.MUS`: 5 beside 5), clear on a mandola staff with the same clef
                 # that it writes as stored (`Wieder geht ein Tag zu Ende_Mandolinen.MUS`).
                 staff_fields["clefAlt"] = str(record.payload[_STAFF_CLEF_ALT])
+            if len(record.payload) > _STAFF_MARKS_AT and (
+                record.payload[_STAFF_MARKS_AT] & _STAFF_NO_MARKS == _STAFF_NO_MARKS
+            ):
+                staff_fields["noScoreMarks"] = "1"
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
         elif tag in _ROWS_REPEAT_TAGS and rows.byte_order == "little":
             # ETF `BR`, `ES`, `EE`: the same records as the 2011 layout, keyed by measure -- a

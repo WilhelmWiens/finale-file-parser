@@ -203,7 +203,12 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     keys = effective_keys(document)
     numbers = _measure_numbers(keys, cells)
     clef_at = _carried_clefs(document, staves, numbers, clef_at)
-    expressions = _place_score_wide(expressions, staves)
+    quiet = {
+        int(r.attrs["cmper"])
+        for r in document.others.of_tag("staffSpec")
+        if "part" not in r.attrs and r.fields.get("noScoreMarks") == "1"
+    }
+    expressions = _place_score_wide(expressions, staves, quiet, _shown_staves(document))
     for key, texts in measure_texts_by_staff(document).items():
         expressions[key] = texts + expressions.get(key, ())
     # Staves whose written pitch is left as stored under an 8-below clef: transposing ones, and
@@ -673,8 +678,36 @@ def _event(
     )
 
 
+_OPEN_SYSTEM = 10_000
+"""Measures an unended last system is taken to run for."""
+
+
+def _shown_staves(document: EnigmaDocument) -> dict[int, frozenset[int]]:
+    """Measure -> the staves its system shows, where the file lists them (`Iu(n)` of a `.mus`).
+
+    Systems that have no list are absent, so every staff counts as shown there."""
+    lists = {
+        int(r.attrs["cmper"]): frozenset(
+            int(n) for n in str(r.fields.get("staves", "")).split(",") if n.isdigit() and int(n)
+        )
+        for r in document.others.of_tag("systemStaves")
+        if "part" not in r.attrs and r.fields.get("staves")
+    }
+    out: dict[int, frozenset[int]] = {}
+    for r in document.others.of_tag("staffSystemSpec"):
+        number = int(r.attrs["cmper"])
+        first = int(str(r.fields.get("firstMeasure") or 0))
+        last = int(str(r.fields.get("nextMeasure") or 0)) or first + _OPEN_SYSTEM
+        if number in lists and first and last > first:
+            out.update(dict.fromkeys(range(first, last), lists[number]))
+    return out
+
+
 def _place_score_wide(
-    expressions: dict[tuple[int, int], tuple[Expression, ...]], staves: list[int]
+    expressions: dict[tuple[int, int], tuple[Expression, ...]],
+    staves: list[int],
+    quiet: frozenset[int] | set[int] = frozenset(),
+    shown: dict[int, frozenset[int]] | None = None,
 ) -> dict[tuple[int, int], tuple[Expression, ...]]:
     """Move a score expression onto the topmost staff.
 
@@ -712,11 +745,16 @@ def _place_score_wide(
         if key[0] not in (SCORE_WIDE_STAFF, EVERY_STAFF)
     }
     for (_staff, measure), items in score_wide.items():
-        out[(top, measure)] = out.get((top, measure), ()) + items
+        # The top staff the measure's system shows: `O molitwa.MUS` hides the melody staff on
+        # every system, and NotePad prints `Vorspiel`, `Fine`, `D.C. al Fine` on the next part.
+        visible = (shown or {}).get(measure)
+        where = next((s for s in staves if visible is None or s in visible), top)
+        out[(where, measure)] = out.get((where, measure), ()) + items
     # A row-era score expression goes on every staff: what the Finale export does with it.
     for (_staff, measure), items in every.items():
         for staff in staves:
-            out[(staff, measure)] = out.get((staff, measure), ()) + items
+            if staff not in quiet:
+                out[(staff, measure)] = out.get((staff, measure), ()) + items
     return out
 
 
