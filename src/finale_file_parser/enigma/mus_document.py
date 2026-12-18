@@ -46,6 +46,7 @@ Every field above is confirmed against paired `.musx` files; see
 
 from __future__ import annotations
 
+import bisect
 import math
 import os
 import re
@@ -511,6 +512,10 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         filled = _holds_by_creation_order(rows, gfholds, frames, entries, unanchored=not kept)
         if filled != gfholds:
             gfholds, kept = filled, _live_entries(entries, frames, filled)
+        # See `_LAYOUT_ORDER`.
+        filled = _holds_by_layout_order(rows, gfholds, frames, entries)
+        if filled != gfholds:
+            gfholds, kept = filled, _live_entries(entries, frames, filled)
         # See `_LATER_LAYERS`.
         filled = _later_layers_in_order(rows, gfholds, frames, entries)
         if filled != gfholds:
@@ -529,7 +534,7 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         rows, _texts_records(path, legacy_3x=legacy, fonts=_font_names(rows)), fallback
     )
 
-    others = _lift_silent_top_staff_marks(rows, tuple(_rows_others(rows, frames)), gfholds)
+    others = _lift_silent_top_staff_marks(rows, tuple(_rows_others(rows, frames, legacy)), gfholds)
     others += _text_repeats(rows, fallback)
 
     def build(records: list[Record], credits: tuple[Record, ...] = ()) -> EnigmaDocument:
@@ -1367,7 +1372,9 @@ def _attached_shapes(rows: MusRows) -> set[int]:
     }
 
 
-def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) -> list[Record]:
+def _rows_others(
+    rows: MusRows, frames: dict[int, tuple[int, int, int | None]], legacy_3x: bool = False
+) -> list[Record]:
     out: list[Record] = []
     attached = _attached_shapes(rows)
     for (tag, cmper), record in rows.others.items():
@@ -1453,6 +1460,12 @@ def _rows_others(rows: MusRows, frames: dict[int, tuple[int, int, int | None]]) 
                 record.payload[_STAFF_MARKS_AT] & _STAFF_NO_MARKS == _STAFF_NO_MARKS
             ):
                 staff_fields["noScoreMarks"] = "1"
+            if (
+                legacy_3x
+                and len(record.payload) > _STAFF_INSTFLAG + 1
+                and _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order) & _INSTFLAG_NO_KEY
+            ):
+                staff_fields["noKey"] = "1"  # see `_INSTFLAG_NO_KEY`
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
         elif tag in _ROWS_REPEAT_TAGS and rows.byte_order == "little":
             # ETF `BR`, `ES`, `EE`: the same records as the 2011 layout, keyed by measure -- a
@@ -2014,6 +2027,192 @@ def _frame_edu(span: tuple[int, int, int | None], by_num: dict[int, Record]) -> 
     return -1
 
 
+_LAYOUT_ORDER = """A 3.x hold with no frame sits between its neighbours' frames, in layout order.
+
+`45KAKPRE.MUS` (16 staves, 50 measures, 710 frames; NotePad exports 13 parts): the first 483 frames
+were made measure by measure, the staves of a measure one after another (measure 3 is frames
+15-24 for staves 2-11, measure 4 25-34). Most holds name their frame (word 0), but 76 of those
+frames are named by no hold (staff 6 "Viol II" has no name for any of its 50 holds, staff 3
+"Man II" for 9 of them). Matched against NotePad's export by rhythm and melodic intervals, each of
+them is the frame that sits between its neighbours' (staff 6 measure 17 is frame 156, between
+staff 5's 155 and staff 7's 157; measures 6-10 are 46, 56, 66, 76, 86; 15 of 15 sampled measures
+agree, the count of free frames between two named neighbours equals the count of holds without a
+frame in 45 of 45 gaps). Word 0 of a hold whose frame is gone (95, 104 ... in staff 2) still
+marks its place. The holds whose number does not rise with (measure, staff) -- copies made later
+(staff 3 names 713-736, staff 12 491-539) -- are not on the line: its longest rising run is.
+Taken between two neighbours on that line only when the free frames between them and the holds
+without a frame are as many, and each frame fills its measure. The order is measure-major (this
+file) or staff-major, whichever has the longer rising run (a file entered staff by staff has
+frames rising with the staff). A hold off the line that names a frame, followed by holds of its
+staff with none (or a stale word), takes the free frames right after it when they are as many
+(`45KAKPRE.MUS` staff 2: measure 28 names 754, measures 29-34 are 755-760)."""
+
+
+def _increasing_run(values: list[int]) -> list[int]:
+    """Indices of a longest strictly rising run of `values`."""
+    tails: list[int] = []
+    at: list[int] = []
+    previous = [-1] * len(values)
+    for index, value in enumerate(values):
+        place = bisect.bisect_left(tails, value)
+        if place == len(tails):
+            tails.append(value)
+            at.append(index)
+        else:
+            tails[place] = value
+            at[place] = index
+        previous[index] = at[place - 1] if place else -1
+    out: list[int] = []
+    cursor = at[-1] if at else -1
+    while cursor >= 0:
+        out.append(cursor)
+        cursor = previous[cursor]
+    return out[::-1]
+
+
+def _layout_given(
+    rows: MusRows,
+    gfholds: list[Record],
+    frames: dict[int, tuple[int, int, int | None]],
+    by_num: dict[int, Record],
+    staff_major: bool,
+) -> tuple[int, dict[tuple[int, int], dict[str, str]]]:
+    """The frames holds take in one of the two orders, and how long the line they sit on is."""
+    holds = sorted(
+        (
+            r
+            for r in gfholds
+            if r.tag == "gfhold"
+            and r.attrs["cmper1"] != "32767"
+            and ("GF", int(r.attrs["cmper1"]), int(r.attrs["cmper2"])) in rows.details
+        ),
+        key=lambda r: (
+            (int(r.attrs["cmper1"]), int(r.attrs["cmper2"]))
+            if staff_major
+            else (int(r.attrs["cmper2"]), int(r.attrs["cmper1"]))
+        ),
+    )
+    words = [
+        _u16(
+            rows.details[("GF", int(r.attrs["cmper1"]), int(r.attrs["cmper2"]))].payload,
+            0,
+            rows.byte_order,
+        )
+        for r in holds
+    ]
+    marked = [index for index, word in enumerate(words) if word]
+    line = [marked[i] for i in _increasing_run([words[index] for index in marked])]
+    if len(line) < 20 or 2 * len(line) < len(marked):
+        return 0, {}
+    used = {
+        int(str(v))
+        for r in gfholds
+        if r.tag == "gfhold"
+        for k, v in r.fields.items()
+        if k.startswith("frame")
+    }
+    free = sorted(set(frames) - used)
+    given: dict[tuple[int, int], dict[str, str]] = {}
+    for left, right in zip(line, line[1:], strict=False):
+        low, high = words[left], words[right]
+        wanted = [
+            r
+            for index, r in enumerate(holds[left + 1 : right], left + 1)
+            if not words[index] and "frame1" not in r.fields
+        ]
+        between = [f for f in free if low < f < high]
+        if not wanted or len(between) != len(wanted):
+            continue
+        chosen = []
+        for frame, record in zip(between, wanted, strict=True):
+            span = frames[frame]
+            edu, length = _frame_edu(span, by_num), _measure_edu(rows, int(record.attrs["cmper2"]))
+            if edu != length and not (span[2] is not None and edu > 0 and span[2] + edu == length):
+                break
+            chosen.append((record, frame))
+        else:
+            for record, frame in chosen:
+                given[(int(record.attrs["cmper1"]), int(record.attrs["cmper2"]))] = {
+                    "frame1": str(frame)
+                }
+    # A hold off the line that names a frame, followed by holds of its staff with none: the frames
+    # right after it, when they are free and as many as those holds.
+    taken = {int(v["frame1"]) for v in given.values()}
+    by_staff: dict[int, list[Record]] = {}
+    for record in sorted(holds, key=lambda r: int(r.attrs["cmper2"])):
+        by_staff.setdefault(int(record.attrs["cmper1"]), []).append(record)
+    off_line = {id(holds[index]) for index in line}
+    for staff_holds in by_staff.values():
+        for position, record in enumerate(staff_holds):
+            if id(record) in off_line or "frame1" not in record.fields:
+                continue
+            follow = int(str(record.fields["frame1"]))
+            run: list[Record] = []
+            for other in staff_holds[position + 1 :]:
+                gap = int(other.attrs["cmper2"]) - int((run[-1] if run else record).attrs["cmper2"])
+                word = _u16(
+                    rows.details[
+                        ("GF", int(other.attrs["cmper1"]), int(other.attrs["cmper2"]))
+                    ].payload,
+                    0,
+                    rows.byte_order,
+                )
+                # A word that no frame answers to is stale (`_CREATION_ORDER`).
+                if gap != 1 or "frame1" in other.fields or word in frames:
+                    break
+                run.append(other)
+            ahead = 0
+            while follow + 1 + ahead in free and follow + 1 + ahead not in taken:
+                ahead += 1
+            if not run or ahead != len(run):
+                continue
+            measures = [int(other.attrs["cmper2"]) for other in run]
+            frames_run = [follow + 1 + n for n in range(ahead)]
+            if all(
+                _frame_edu(frames[f], by_num) == _measure_edu(rows, m)
+                for f, m in zip(frames_run, measures, strict=True)
+            ):
+                for other, frame in zip(run, frames_run, strict=True):
+                    given[(int(other.attrs["cmper1"]), int(other.attrs["cmper2"]))] = {
+                        "frame1": str(frame)
+                    }
+                    taken.add(frame)
+    return len(line), given
+
+
+def _holds_by_layout_order(
+    rows: MusRows,
+    gfholds: list[Record],
+    frames: dict[int, tuple[int, int, int | None]],
+    entries: tuple[Record, ...],
+) -> list[Record]:
+    """`gfholds`, with holds that have no frame given the free frames between neighbours.
+
+    See `_LAYOUT_ORDER`. The order is measure-major or staff-major, whichever has the longer rising
+    run of named frames.
+    """
+    by_num = {int(r.attrs["entnum"]): r for r in entries}
+    by_measure = _layout_given(rows, gfholds, frames, by_num, False)
+    by_staff = _layout_given(rows, gfholds, frames, by_num, True)
+    given = (by_staff if by_staff[0] > by_measure[0] else by_measure)[1]
+    if not given:
+        return gfholds
+    out: list[Record] = []
+    for record in gfholds:
+        extra = given.get(
+            (int(record.attrs.get("cmper1", "0")), int(record.attrs.get("cmper2", "0")))
+        )
+        if record.tag == "gfhold" and extra:
+            record = Record(
+                tag=record.tag,
+                attrs=record.attrs,
+                text=record.text,
+                fields={**record.fields, **extra},
+            )
+        out.append(record)
+    return out
+
+
 _LATER_LAYERS = """Frames no hold names are the later layers, staff by staff, measure by measure.
 
 In a 3.x file the second (and third) layer of a measure has no word in its `GF` hold: the hold
@@ -2028,7 +2227,24 @@ takes the next frame if it fits, else (its measure has no second layer) is skipp
 staff with no layer-1 frame at all takes a pickup frame too. Also taken: about one free frame per
 hold of the staves that have no frame at all (`Meine Seele ist stille zu Gott (2).MUS`), and a
 single staff of four or more framed holds with between half and all as many free frames (the layer
-starts late; `Jesus ist erstanden/Chor.MUS`). See `docs/DECISIONS.md`."""
+starts late; `Jesus ist erstanden/Chor.MUS`). See `docs/DECISIONS.md`.
+
+Round 5 (`Hoch tut euch auf/Chor.MUS`, `O ti, prastranstwom.MUS`): only the staves the score lists
+(`IU` 0) count and take frames, a hold's layer 2 may be shorter than its measure when the next free
+frame fits the next hold, a third order is tried (all holds in word-3 order, one cursor), staves
+are left out when the others' holds are exactly as many as the free frames, and where the free
+frames sit a fixed distance from the first-layer frames of runs of neighbouring holds (a copied
+block) that reading is taken whole (`_layers_by_shift`)."""
+
+
+def _shown_staves(rows: MusRows) -> set[int]:
+    """The staves of the score's own instrument list (`IU` 0); empty where the file has none."""
+    record = rows.others.get(("IU", 0))
+    if record is None:
+        return set()
+    slots = len(record.payload) // _ROWS_INST_SLOT
+    words = (_u16(record.payload, n * _ROWS_INST_SLOT, rows.byte_order) for n in range(slots))
+    return {word for word in words if word}
 
 
 def _gf_creation_number(rows: MusRows, record: Record) -> int:
@@ -2047,13 +2263,11 @@ def _later_layers_in_order(
 ) -> list[Record]:
     """`gfholds`, with the frames no hold names given to holds as later layers (`_LATER_LAYERS`)."""
     by_num = {int(r.attrs["entnum"]): r for r in entries}
-    holds = [
-        r
-        for r in gfholds
-        if r.tag == "gfhold"
-        and ("frame1" in r.fields or _gf_creation_number(rows, r))
-        and int(r.attrs["cmper1"]) != 32767
-    ]
+    shown = _shown_staves(rows)
+    # The staves the score does not list are not exported, and a frame no hold names is not theirs
+    # either (`_LATER_LAYERS`); unless the free frames only add up counting them too.
+    everyone = [r for r in gfholds if r.tag == "gfhold"]
+    visible = [r for r in everyone if not shown or int(r.attrs["cmper1"]) in shown]
     named = {
         int(str(v))
         for r in gfholds
@@ -2066,38 +2280,96 @@ def _later_layers_in_order(
     # layer). A few unnamed frames among hundreds of holds (16 of 18 files so changed lost
     # pitch agreement with NotePad's export) cannot be told apart from stale ones by order.
     # Every hold counts, an empty one or one whose named frame is gone too.
-    counted = sum(1 for r in gfholds if r.tag == "gfhold" and r.attrs["cmper1"] != "32767")
-    if not free or not holds:
+    if not free:
         return gfholds
-    # About one per hold, or about one per hold of the staves with no layer-1 frame at all
-    # (`Meine Seele ist stille zu Gott (2).MUS`: 17 free; staff 1 has 17 holds named, staff 2
-    # none, staff 4 one empty hold).
-    framed = {r.attrs["cmper1"] for r in gfholds if r.tag == "gfhold" and "frame1" in r.fields}
-    unframed = sum(
-        1 for r in gfholds if r.tag == "gfhold" and r.attrs["cmper1"] not in framed | {"32767"}
-    )
-    # A staff alone in the file whose later layer starts late: fewer frames than holds, the
-    # frames going to the holds at its end (`give_later_layers`; `Chor.MUS` of "Jesus ist
-    # erstanden": 8 holds, 4 free frames, NotePad has a second layer in the last 4 measures).
-    alone = (
-        len({r.attrs["cmper1"] for r in holds}) == 1
-        and all("frame1" in r.fields for r in holds)
-        and len(holds) >= 4
-        and len(holds) // 2 <= len(free) <= len(holds)
-    )
-    if not alone and not any(0.85 * n <= len(free) <= 1.15 * n for n in (counted, unframed)):
+
+    def usable(pool: list[Record]) -> list[Record] | None:
+        holds = [
+            r
+            for r in pool
+            if ("frame1" in r.fields or _gf_creation_number(rows, r))
+            and int(r.attrs["cmper1"]) != 32767
+        ]
+        if not holds:
+            return None
+        counted = sum(1 for r in pool if r.attrs["cmper1"] != "32767")
+        # About one per hold, or about one per hold of the staves with no layer-1 frame at all
+        # (`Meine Seele ist stille zu Gott (2).MUS`: 17 free; staff 1 has 17 holds named, staff 2
+        # none, staff 4 one empty hold).
+        framed = {r.attrs["cmper1"] for r in pool if "frame1" in r.fields}
+        unframed = sum(1 for r in pool if r.attrs["cmper1"] not in framed | {"32767"})
+        # A staff alone in the file whose later layer starts late: fewer frames than holds, the
+        # frames going to the holds at its end (`give_later_layers`; `Chor.MUS` of "Jesus ist
+        # erstanden": 8 holds, 4 free frames, NotePad has a second layer in the last 4 measures).
+        alone = (
+            len({r.attrs["cmper1"] for r in holds}) == 1
+            and all("frame1" in r.fields for r in holds)
+            and len(holds) >= 4
+            and len(holds) // 2 <= len(free) <= len(holds)
+        )
+        if alone or any(0.85 * n <= len(free) <= 1.15 * n for n in (counted, unframed)):
+            return holds
+        return None
+
+    holds = usable(visible)
+    if holds is None and len(visible) != len(everyone):
+        holds = usable(everyone)
+    if holds is None:
         return gfholds
     # Two orders to try: measure order, and the order the holds were made (word 3), staff by
     # staff. The frames are written in the second in `kc307.MUS` (measures 13-17 made first) and
     # `Priklonis ko me, o Bosche.MUS` (staff 2 first); in `Es kommt der Tag.MUS` not. The reading
     # under which more holds find a frame that fits its measure is kept; when both use every unnamed
     # frame (`Priklonis`, 23 of 23) the creation order wins, else a tie keeps measure order.
+    holds = _staves_filling(holds, len(free))
     by_measure = sorted(holds, key=lambda r: (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])))
     given: dict[tuple[int, int], dict[str, str]] = {}
-    for ordered in (by_measure, _in_creation_order(rows, holds)):
-        trial = _give_later_layers(ordered, free, frames, by_num, rows)
-        if len(trial) > len(given) or (len(trial) == len(free) and given != trial and given):
+    runs = (
+        (by_measure, True),
+        (_in_creation_order(rows, holds), True),
+        (_made_order(rows, holds), False),
+    )
+    # The made order (one cursor over all holds) belongs to the second reading only.
+    plain = runs[:2]
+    for ordered, split in plain:
+        trial = _give_later_layers(ordered, free, frames, by_num, rows, split)
+        # The order of the staves' own runs wins a tie.
+        ties = len(trial) == len(free) and given != trial and bool(given)
+        if len(trial) > len(given) or ties:
             given = trial
+    # A short layer frame that fits no hold is taken by the current hold when the next frame fits
+    # the next (`_LATER_LAYERS`; `Hoch tut euch auf/Chor.MUS`: 11 -> 216 of 216 frames, 297 -> 597
+    # notes; `Es kommt der Tag.MUS` 33 -> 62). Only for a stalled cursor, every hold having a
+    # frame to take: where the plain reading placed 0.7 of the frames or more, or the frames are
+    # fewer than 0.9 of the holds, or it adds less than a fifth, the extra frames are stale ones
+    # (`Der Herr ist mein Hirte.MUS` 79 frames, 90 holds: pitch 0.79 -> 0.57; `In diese schwere,
+    # ernste Zeit.mus` 59 -> 63 of 66: 0.81 -> 0.62; `W nebe Pakoi.MUS` 18 -> 19: 0.83 -> 0.72;
+    # `In dem Herzen ist Ruh (2).MUS` 60 -> 81: notes 0.98 -> 0.88).
+    stalled = 10 * len(given) < 7 * len(free)
+    if stalled and 10 * len(free) >= 9 * len(holds):
+        best = given
+        for ordered, split in runs:
+            trial = _give_later_layers(ordered, free, frames, by_num, rows, split, True)
+            if len(trial) > len(best):
+                best = trial
+        if 5 * len(best) >= 6 * len(given):
+            given = best
+    # Copies of the first layer at a fixed distance, mirrored (`_layers_by_shift`), when they
+    # account for every free frame.
+    shifted = _layers_by_shift(holds, free, frames, by_num, rows)
+    if (
+        (stalled or len(given) < len(free))
+        and len(shifted) == len(free)
+        and _mirrored(shifted, holds)
+    ):
+        given = shifted
+    return _with_frames(gfholds, given)
+
+
+def _with_frames(
+    gfholds: list[Record], given: dict[tuple[int, int], dict[str, str]]
+) -> list[Record]:
+    """`gfholds` with the frames of `given` (by staff and measure) added to their holds."""
     if not given:
         return gfholds
     out: list[Record] = []
@@ -2122,14 +2394,19 @@ def _give_later_layers(
     frames: dict[int, tuple[int, int, int | None]],
     by_num: dict[int, Record],
     rows: MusRows,
+    split: bool = True,
+    look: bool = False,
 ) -> dict[tuple[int, int], dict[str, str]]:
-    """The later-layer frames each hold of `ordered` takes, with a cursor over `free`."""
+    """The later-layer frames each hold of `ordered` takes, with a cursor over `free`.
+
+    With `split` the last staff's holds come after the others'; without, `ordered` is one run.
+    """
     given: dict[tuple[int, int], dict[str, str]] = {}
     # The last staff, when fewer frames are left than it has holds, has its second layer in the
     # holds at the end: the layer starts late, it does not stop early (`_LATER_LAYERS`).
     last = ordered[-1].attrs["cmper1"]
-    head = [r for r in ordered if r.attrs["cmper1"] != last]
-    tail = [r for r in ordered if r.attrs["cmper1"] == last]
+    head = [r for r in ordered if not split or r.attrs["cmper1"] != last]
+    tail = [r for r in ordered if split and r.attrs["cmper1"] == last]
 
     def wanted(record: Record) -> int:
         first = frames.get(int(str(record.fields.get("frame1", 0))))
@@ -2138,24 +2415,38 @@ def _give_later_layers(
 
     def take(group: list[Record], at: int) -> int:
         lengths = [wanted(record) for record in group]
+
+        def fits(record: Record, index: int, frame: int) -> bool:
+            # A hold with no layer-1 frame also takes a pickup (start time and length fill the
+            # measure).
+            span = frames[frame]
+            edu = _frame_edu(span, by_num)
+            return edu == lengths[index] or (
+                "frame1" not in record.fields
+                and span[2] is not None
+                and edu > 0
+                and span[2] + edu == lengths[index]
+            )
+
         for position, record in enumerate(group):
             if at >= len(free):
                 break
             # A hold with no layer-1 frame holds its first frame in layer 2 (`_LATER_LAYERS`).
             slot = next((n for n in (2, 3, 4) if f"frame{n}" not in record.fields), None)
-            span = frames[free[at]]
-            edu = _frame_edu(span, by_num)
-            # A hold with no layer-1 frame also takes a pickup (start time and length fill the
-            # measure).
-            fits = edu == lengths[position] or (
-                "frame1" not in record.fields
-                and span[2] is not None
-                and edu > 0
-                and span[2] + edu == lengths[position]
-            )
-            if slot is not None and fits:
+            frame = free[at]
+            short = 0 < _frame_edu(frames[frame], by_num) < lengths[position]
+            following = position + 1 < len(group) and at + 1 < len(free)
+            if slot is not None and (
+                fits(record, position, frame)
+                or (
+                    look
+                    and short
+                    and following
+                    and fits(group[position + 1], position + 1, free[at + 1])
+                )
+            ):
                 given[(int(record.attrs["cmper1"]), int(record.attrs["cmper2"]))] = {
-                    f"frame{slot}": str(free[at])
+                    f"frame{slot}": str(frame)
                 }
                 at += 1
         return at
@@ -2164,6 +2455,185 @@ def _give_later_layers(
     left = len(free) - cursor
     cursor = take(tail[max(0, len(tail) - left) :], cursor)
     return given
+
+
+def _staves_filling(holds: list[Record], free: int) -> list[Record]:
+    """`holds` of the staves that account for every free frame, when some staves can be left out.
+
+    One later-layer frame per hold, and more frames than holds is the usual excess; but when the
+    holds of some of the staves are exactly as many as the free frames, the others have no later
+    layer (`O ti, prastranstwom.MUS`: 153 free frames, staves 1 and 2 have 76 + 77 holds and staff 3
+    has 16 holds that NotePad shows with one layer; leaving it out the 40 of 153 frames that fitted
+    became 153 of 153). The fewest holds left out wins; a tie leaves every staff in.
+    """
+    counts: dict[str, int] = {}
+    for record in holds:
+        counts[record.attrs["cmper1"]] = counts.get(record.attrs["cmper1"], 0) + 1
+    staves = sorted(counts)
+    if len(holds) == free or len(staves) < 2 or len(staves) > _MAX_SUBSET_STAVES:
+        return holds
+    best: list[tuple[str, ...]] = []
+    for mask in range(1, (1 << len(staves)) - 1):
+        chosen = tuple(staff for n, staff in enumerate(staves) if mask >> n & 1)
+        if sum(counts[staff] for staff in chosen) == free:
+            best.append(chosen)
+    if not best:
+        return holds
+    most = max(len(chosen) for chosen in best)
+    top = [chosen for chosen in best if len(chosen) == most]
+    if len(top) != 1:
+        return holds
+    return [r for r in holds if r.attrs["cmper1"] in top[0]]
+
+
+_MAX_SUBSET_STAVES = 14
+
+
+_MAX_SHIFT_WORK = 4_000_000
+_MIN_SHIFT_RUN = 3
+_SHIFT_SHARE = 0.7
+
+
+def _layers_by_shift(
+    holds: list[Record],
+    free: list[int],
+    frames: dict[int, tuple[int, int, int | None]],
+    by_num: dict[int, Record],
+    rows: MusRows,
+) -> dict[tuple[int, int], dict[str, str]]:
+    """Later-layer frames found as copies of a block of layer-1 frames at a fixed distance.
+
+    See `_LATER_LAYERS`: the free frames come in runs, each the second layer of a run of
+    neighbouring holds, and the frame is its hold's first frame plus one distance for the whole run
+    (`O ti, prastranstwom.MUS` staff 1: measures 1-21 hold frames 1-18 and their second layer is
+    43-60, measures 22-25 hold 61-64 and have 19-22, measures 26-27 hold 23-24 and have 65-66; the
+    distance is 42 each time, with the sign changing).
+    """
+    by_staff: dict[int, list[Record]] = {}
+    for record in sorted(holds, key=lambda r: (int(r.attrs["cmper1"]), int(r.attrs["cmper2"]))):
+        if "frame1" in record.fields:
+            by_staff.setdefault(int(record.attrs["cmper1"]), []).append(record)
+    owner: dict[int, tuple[int, int] | None] = {}
+    for staff, listed in by_staff.items():
+        for index, record in enumerate(listed):
+            frame = int(str(record.fields["frame1"]))
+            owner[frame] = None if frame in owner else (staff, index)
+    if len(free) * len(owner) > _MAX_SHIFT_WORK:
+        return {}
+
+    def fits(record: Record, frame: int) -> bool:
+        wanted = _frame_edu(frames[int(str(record.fields["frame1"]))], by_num)
+        edu = _frame_edu(frames[frame], by_num)
+        return 0 < edu <= wanted or edu == _measure_edu(rows, int(record.attrs["cmper2"]))
+
+    used: set[int] = set()
+    taken: set[tuple[int, int]] = set()
+    given: dict[tuple[int, int], dict[str, str]] = {}
+
+    def runs_from(order: list[int], start: int, place: tuple[int, int]) -> list[tuple[int, Record]]:
+        shift = int(str(by_staff[place[0]][place[1]].fields["frame1"])) - order[start]
+        run: list[tuple[int, Record]] = []
+        at = start
+        here: tuple[int, int] | None = place
+        while at < len(order) and here is not None and here not in taken:
+            record = by_staff[here[0]][here[1]]
+            if order[at] + shift != int(str(record.fields["frame1"])) or not fits(
+                record, order[at]
+            ):
+                break
+            run.append((order[at], record))
+            at += 1
+            following = here[1] + 1
+            here = (here[0], following) if following < len(by_staff[here[0]]) else None
+        return run
+
+    def candidates() -> list[tuple[int, int, list[tuple[int, Record]]]]:
+        """Every maximal run, as (distance, start, run); a run begins where none extends back."""
+        order = [f for f in free if f not in used]
+        found = []
+        for start, first in enumerate(order):
+            for frame, place in owner.items():
+                if (
+                    place is None
+                    or place in taken
+                    or "frame2" in by_staff[place[0]][place[1]].fields
+                ):
+                    continue
+                run = runs_from(order, start, place)
+                if run:
+                    found.append((frame - first, first, run))
+        return found
+
+    # How much of the free frames each distance explains, over every run of three or more: the
+    # copies of one score part share one distance (42 for both staves of `O ti, prastranstwom.MUS`),
+    # so among equally long runs the distance the others also use wins, and a run of one or two
+    # frames is taken at such a distance (the 2 frames of staff 2's last two measures).
+    support: dict[int, int] = {}
+    for shift, first, run in candidates():
+        before = [f for f in free if f < first]
+        place = owner.get(first + shift)
+        if before and place is not None and place[1] and run[0][1] is by_staff[place[0]][place[1]]:
+            previous = by_staff[place[0]][place[1] - 1]
+            if int(str(previous.fields["frame1"])) == before[-1] + shift:
+                continue  # not where the run begins
+        if len(run) >= _MIN_SHIFT_RUN:
+            support[abs(shift)] = support.get(abs(shift), 0) + len(run)
+    usual = {shift for shift, total in support.items() if total >= _USUAL_SHIFT}
+    while True:
+        pool = [
+            (
+                len(run) >= _MIN_SHIFT_RUN or abs(shift) in usual,
+                len(run),
+                support.get(abs(shift), 0),
+                run,
+            )
+            for shift, _, run in candidates()
+        ]
+        pool = [item for item in pool if item[0]]
+        if not pool:
+            break
+        best = max(pool, key=lambda item: item[1:3])[3]
+        for frame, record in best:
+            key = (int(record.attrs["cmper1"]), int(record.attrs["cmper2"]))
+            given[key] = {"frame2": str(frame)}
+            used.add(frame)
+            taken.add((key[0], by_staff[key[0]].index(record)))
+    return given
+
+
+_USUAL_SHIFT = 10
+
+
+def _mirrored(given: dict[tuple[int, int], dict[str, str]], holds: list[Record]) -> bool:
+    """Whether second layers lie both above and below their holds' first frames, a tenth each.
+
+    One block of frames after another (the first layers, then the second) has a fixed distance
+    trivially, however the two are lined up, and the cursor over the free frames already reads it;
+    blocks copied in both directions (`O ti, prastranstwom.MUS`, `Es kommt der Tag.MUS`) do not.
+    """
+    first = {
+        (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])): int(str(r.fields["frame1"]))
+        for r in holds
+        if "frame1" in r.fields
+    }
+    signs = [int(v["frame2"]) > first[key] for key, v in given.items() if key in first]
+    below = signs.count(False)
+    return min(below, len(signs) - below) * _MIRROR_SHARE >= len(signs)
+
+
+_MIRROR_SHARE = 10
+
+
+def _made_order(rows: MusRows, holds: list[Record]) -> list[Record]:
+    """`holds` in the order they were made, over all staves (word 3; a hold with none first)."""
+    return sorted(
+        holds,
+        key=lambda r: (
+            _gf_creation_number(rows, r),
+            int(r.attrs["cmper1"]),
+            int(r.attrs["cmper2"]),
+        ),
+    )
 
 
 def _in_creation_order(rows: MusRows, holds: list[Record]) -> list[Record]:
@@ -3359,6 +3829,19 @@ def _row_staff_transposition(
 
 
 _STAFF_CLEF_ALT = 13
+
+_STAFF_INSTFLAG = 22
+_INSTFLAG_NO_KEY = 1
+"""`IS+22` (`instflag`) bit 0: a 3.x staff that ignores the key signature.
+
+Set on 3 staves in 3 files, all "Oft zagt das Herz" parts (`082_vla.mus`, `082_vln3.mus`,
+`082_.mus`); no other of the 1,426 3.x files sets it. Every measure of `082_vla.mus` stores the key
+word 255 (one flat), and Finale NotePad 2012 exports that staff with a hidden key of 0 and every
+note a fourth below ours (Bb3 -> F3, A3 -> E3, D4 -> A3): the note's harmonic level counts from C,
+not from the key's tonic. The other 25 staves of the files that store a key read it as it is
+(`082_chr.mus`: -1 -1). Nothing says what the bit is called in Finale's dialog; "no key signature"
+is the reading the pitches agree with. **Unverified:** a second sample, and non-3.x files (not
+scanned)."""
 
 _STAFF_FULL_NAME = 30
 _STAFF_ABBRV_NAME = 32

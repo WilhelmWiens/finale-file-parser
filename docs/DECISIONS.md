@@ -1536,3 +1536,53 @@ marks on 9 of 10 parts, all but `Trompete` (staff 11); of 40 such marks in 39 ot
 this is the one that is not, and no `IS`, `DC`, `Dc` or `Iu` byte differs for staff 11. `Bn` (Arial, centred;
 44 missing) and `f`/`p` NotePad writes as words in `15 Heute freuet sich die Christenheit` are not
 identified.
+## 2026-12-18 — DECIDED: 3.x frames by layout order, hidden staves, short layer frames, mirrored copies; `instflag` bit 0 = no key (round 5)
+
+**Context.** Four losses against NotePad 2012: `45KAKPRE.MUS` (Viol II 0 of 286, Man II 106 of 186,
+Man I m. 29-34), `Hoch tut euch auf/Chor.MUS` (606 of 1194), `Es kommt der Tag` / `O ti, prastranstwom` /
+`psalm47`, and `082_vla` (pitches a fourth off).
+
+**Decided, with the evidence.**
+1. *Layout order* (`_holds_by_layout_order`). In `45KAKPRE.MUS` frames 1-483 are written measure by
+   measure, staff by staff, with holes. Named frames form a long rising run (longest rising run of word 0
+   over holds, measure-major or staff-major, the longer wins; at least 20 holds); frameless holds between
+   two run anchors take the free frames between them when they are exactly as many and each fits its
+   measure by EDU (a pickup fits by start + length). A hold off the run followed by frameless holds of its
+   staff takes the free frames after it on the same terms (Man I m. 29-34 = 755-760). 45KAKPRE notes
+   2570 -> 2953 of 2954, pitch 0.883 -> 1.000, exact 0.870 -> 1.000. Left: Man II m. 1 layer 2 (frame 2,
+   1536 EDU, fits no measure).
+2. *Hidden staves*. Holds of staves the score's `IU` 0 list does not show are left out of the later
+   layers (`Chor.MUS` has staves 1-5, 14 unlisted that took frames); if the free frames then do not add
+   up but do with every staff counted, every staff is counted again (`wawdhech.mus`, `DERRUFC2.MUS`
+   lost 0.99 -> 0.50 without this fallback).
+3. *Short layer frames* (`look`). A layer frame shorter than the measure (2048 of 4096) stalled the
+   cursor. Tried only when the plain reading (the two per-staff orders) placed under 0.7 of the free
+   frames, the free frames are at least 0.9 of the holds, and the result adds a fifth or more; then a
+   short frame is taken by the current hold when the next free frame fits the next hold, and the made
+   order (4) is tried. Gating found by switching rules off per file: always on, `Der Herr ist mein Hirte`
+   (79 frames, 90 holds) 0.79 -> 0.57, `In diese schwere` (59 -> 63 of 66) 0.81 -> 0.62, `W nebe Pakoi`
+   (+1 frame) 0.83 -> 0.72, `In dem Herzen ist Ruh (2)` notes 0.98 -> 0.88, `Klavier (fuer Kinder)`
+   0.97 -> 0.63. `Chor.MUS` 11 -> 216, `Jesus` 14 -> 31, `kc011` 1 -> 16, `Es kommt` 33 -> 62 pass.
+   `kc011.mus` pitch 0.70 -> 0.63 is the similarity ratio, not a loss: baseline had 0.55 of the notes,
+   all right (2*0.55/1.55 = 0.71); now every note is placed and 0.63 of the reference's notes agree
+   against 0.54. `Es kommt` pitch 0.603 -> 0.59 (exact 0.62 -> 0.68, notes 0.81 -> 1.00).
+4. *Global made order* (`_made_order`). Frames are created in word-3 order over all staves at once; one
+   cursor over all holds is tried after the per-staff orders and kept only if it places strictly more
+   (a tie broke `kc014`, `Jesus, wir danken dir`). `Chor.MUS` 297 -> 597 of 599 notes.
+5. *Staves filling* (`_staves_filling`). When the holds of exactly one subset of staves equal the free
+   frames, only they get later layers (`O ti`: staves 1+2 = 76+77 = 153 free; staff 3 has none).
+6. *Mirrored copies* (`_layers_by_shift`). Later layers are blocks copied at a fixed distance from the
+   layer-1 frames, the sign flipping (`O ti` d=42, `Es kommt der Tag` d=34). Used only when the plain
+   or short-frame reading does not place every free frame, the copies account for every free frame, and at least 10%
+   lie on each side of their first frame (otherwise plain sequential blocks fit any alignment:
+   `kc307`, `kc004`, `psalm47`, `Priklonis`, `Blagadarju`, `Sredi` all fell 0.1-0.5 pitch).
+7. *`instflag` bit 0 (IS +22) = the staff ignores the key* (legacy 3.x only). NotePad prints a hidden
+   key of 0 for such staves; we read harmony levels from C. Only `082_vla`, `082_vln3`, `082_` ("Oft
+   zagt das Herz") of 1426 3.x files carry it. `082_vla` pitch 0.203 -> 1.000, exact 0.000 -> 0.941;
+   `082_` pitch 0.799 -> 0.894. Non-3.x files not scanned.
+
+**Not fixed.** `psalm47` staff 2 m. 68: two layer-3 frames (4096 EDU) look like layer-2 frames. `O ti` staff 2
+m. 1 is ambiguous (115 / 117), pitch 0.43 -> 0.67 only. `Es kommt der Tag`: a mirrored reading (61 of 62
+frames) gave pitch 0.71 but is indistinguishable from `Chor.MUS`'s (215 of 216), where it costs 0.4, so it
+is not used. Big set words `Chor.MUS` 1.00 -> 0.94 (the 597 notes now carry lyrics NotePad exports
+differently) and widths `082_vla` 0.45 -> 0.43 are not read causes of the placement.

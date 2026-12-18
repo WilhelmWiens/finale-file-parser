@@ -36,7 +36,7 @@ from finale_file_parser.enigma.hairpins import wedges_by_measure
 from finale_file_parser.enigma.jumps import jumps_by_measure
 from finale_file_parser.enigma.key import Mode, decode_key
 from finale_file_parser.enigma.layout import measure_widths, read_layout
-from finale_file_parser.enigma.location import effective_keys, locate_entries
+from finale_file_parser.enigma.location import effective_keys, locate_entries, unkeyed_staves
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
 from finale_file_parser.enigma.lyrics import lyrics_by_entry
 from finale_file_parser.enigma.measure_text import measure_texts_by_staff
@@ -201,6 +201,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     staves = _ordered_staves(document, {staff for staff, _ in cells}, hidden_staves=hidden_staves)
     shown = set(_ordered_staves(document, {staff for staff, _ in cells}))
     keys = effective_keys(document)
+    unkeyed = unkeyed_staves(document)
     numbers = _measure_numbers(keys, cells)
     clef_at = _carried_clefs(document, staves, numbers, clef_at)
     quiet = {
@@ -243,7 +244,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     number=number,
                     previous=numbers[index - 1] if index else None,
                     cells=cells,
-                    keys=keys,
+                    keys=dict.fromkeys(keys, 0) if staff in unkeyed else keys,
                     signatures=signatures,
                     clef_table=clef_table,
                     clef_at=clef_at,
