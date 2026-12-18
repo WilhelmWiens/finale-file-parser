@@ -1473,3 +1473,48 @@ Every rule below is read from Finale NotePad 2012's export of the same file; non
 placed, 205 -> 207 of 247); `Partitur - 003 Viola.MUS` dynamics 1.00 -> 0.50 (its notes 0.84 -> 1.00, pitch
 0.91 -> 1.00: measure 17 is now read and carries an `mp` NotePad does not export), which takes the big
 set's dynamics mean from 0.651 to 0.648.
+
+## 2026-12-18 — DECIDED: 3.x frames by layout order, hidden staves, short layer frames, mirrored copies; `instflag` bit 0 = no key (round 5)
+
+**Context.** Four losses against NotePad 2012: `45KAKPRE.MUS` (Viol II 0 of 286, Man II 106 of 186,
+Man I m. 29-34), `Hoch tut euch auf/Chor.MUS` (606 of 1194), `Es kommt der Tag` / `O ti, prastranstwom` /
+`psalm47`, and `082_vla` (pitches a fourth off).
+
+**Decided, with the evidence.**
+1. *Layout order* (`_holds_by_layout_order`). In `45KAKPRE.MUS` frames 1-483 are written measure by
+   measure, staff by staff, with holes. Named frames form a long rising run (longest rising run of word 0
+   over holds, measure-major or staff-major, the longer wins; at least 20 holds); frameless holds between
+   two run anchors take the free frames between them when they are exactly as many and each fits its
+   measure by EDU (a pickup fits by start + length). A hold off the run followed by frameless holds of its
+   staff takes the free frames after it on the same terms (Man I m. 29-34 = 755-760). 45KAKPRE notes
+   2570 -> 2953 of 2954, pitch 0.883 -> 1.000, exact 0.870 -> 1.000. Left: Man II m. 1 layer 2 (frame 2,
+   1536 EDU, fits no measure).
+2. *Hidden staves*. Holds of staves the score's `IU` 0 list does not show are left out of the later
+   layers (`Chor.MUS` has staves 1-5, 14 unlisted that took frames); if the free frames then do not add
+   up but do with every staff counted, every staff is counted again (`wawdhech.mus`, `DERRUFC2.MUS`
+   lost 0.99 -> 0.50 without this fallback).
+3. *Short layer frames* (`look`). A layer frame shorter than the measure (2048 of 4096) stalled the
+   cursor. Tried only when the plain reading leaves frames unplaced: such a frame is taken by the current
+   hold when the next free frame fits the next hold. Always on, `Klavier (fuer Kinder).MUS` fell 0.97 ->
+   0.63 pitch and `Deti wischnewo Otza.MUS` 0.82 -> 0.74.
+4. *Global made order* (`_made_order`). Frames are created in word-3 order over all staves at once; one
+   cursor over all holds is tried after the per-staff orders and kept only if it places strictly more
+   (a tie broke `kc014`, `Jesus, wir danken dir`). `Chor.MUS` 297 -> 597 of 599 notes.
+5. *Staves filling* (`_staves_filling`). When the holds of exactly one subset of staves equal the free
+   frames, only they get later layers (`O ti`: staves 1+2 = 76+77 = 153 free; staff 3 has none).
+6. *Mirrored copies* (`_layers_by_shift`). Later layers are blocks copied at a fixed distance from the
+   layer-1 frames, the sign flipping (`O ti` d=42, `Es kommt der Tag` d=34). Used only when the plain
+   reading does not place every free frame, the copies account for every free frame, and at least 10%
+   lie on each side of their first frame (otherwise plain sequential blocks fit any alignment:
+   `kc307`, `kc004`, `psalm47`, `Priklonis`, `Blagadarju`, `Sredi` all fell 0.1-0.5 pitch).
+7. *`instflag` bit 0 (IS +22) = the staff ignores the key* (legacy 3.x only). NotePad prints a hidden
+   key of 0 for such staves; we read harmony levels from C. Only `082_vla`, `082_vln3`, `082_` ("Oft
+   zagt das Herz") of 1426 3.x files carry it. `082_vla` pitch 0.203 -> 1.000, exact 0.000 -> 0.941;
+   `082_` pitch 0.799 -> 0.894. Non-3.x files not scanned.
+
+**Not fixed / worse.** `psalm47` staff 2 m. 68: two layer-3 frames (4096 EDU) look like layer-2 frames.
+`O ti` staff 2 m. 1 is ambiguous (115 / 117), pitch 0.43 -> 0.67 only. `Es kommt der Tag` pitch 0.60 ->
+0.68. Notes up but pitch down in r2 (more notes placed, some on the wrong frame; no feature separates
+them from `Chor.MUS`, whose short frames look the same): `kc011.mus` 0.70 -> 0.63, `W nebe Pakoi.MUS`
+0.83 -> 0.72, `Der Herr ist mein Hirte.MUS` 0.79 -> 0.57, `In diese schwere, ernste Zeit.mus` 0.81 ->
+0.62; `In dem Herzen ist Ruh (2).MUS` notes 0.98 -> 0.88.
