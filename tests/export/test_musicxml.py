@@ -1277,7 +1277,7 @@ def test_a_title_read_off_the_page_is_not_repeated_as_the_work_title() -> None:
     assert b"<work-title>Title</work-title>" in off
 
 
-def test_the_staff_scale_takes_the_last_systems_reduction() -> None:
+def test_the_staff_scale_takes_the_last_placed_systems_reduction() -> None:
     score = _laid_out_score()
     assert score.layout is not None
     systems = (

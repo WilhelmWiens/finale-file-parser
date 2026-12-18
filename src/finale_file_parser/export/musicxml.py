@@ -181,9 +181,12 @@ def _staff_scale(layout: Layout) -> float:
     """How large the staff is drawn compared with the nominal 96 EVPU: its own height, the page
     reduction and the first system's own reduction (1.0 when the file records none of them)."""
     page = layout.page.percent if layout.page else 100
-    # NotePad takes the *last* system's reduction, as it takes the last page's (`Heimatland.MUS`:
-    # systems at 90, a final one at 100, exported at the page's 85 alone; 573 of 574 files).
-    system = layout.systems[-1].percent if layout.systems else 100
+    # NotePad takes the reduction of the last system the file fixes the start of, as it takes the
+    # last page's: `O wie schoen den Herrn zu lieben.MUS` 85 ... 100 exports at 100, `Das ist der
+    # Tag_Gesang.mus` 85 ... 85 and a trailing unplaced record at 100 at 85. The first system's
+    # percent fits 572 of 575 files, this one 573 (`Heimatland.MUS` fits neither).
+    placed = [s for s in layout.systems if s.first_measure]
+    system = (placed or list(layout.systems))[-1].percent if layout.systems else 100
     return _staff_height(layout) / _STAFF_HEIGHT * page * system / 10_000 or 1.0
 
 

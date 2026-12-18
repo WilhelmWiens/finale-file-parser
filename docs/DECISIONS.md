@@ -103,9 +103,11 @@ Evidence: NotePad 2012 exports, 140 + 68 + 400 files; credits 0.49 / 0.09 / 0.49
   thin; the rule that would explain them (the first staff's top) was not found.
 - **Bottom text of a file whose bottom margin is stored negative** (ENTF006: bottom -288; page numbers
   y 364 exported 32 tenths = 76 EVPU above the paper) counts from -288 on, not +288.
-- **Staff scale takes the last system's reduction** as well as the last page's (`Heimatland.MUS`: systems
-  at 90, a last record at 100, exported at the page's 85 alone; `O wie schoen den Herrn zu lieben.MUS`
-  85 ... 100 exported at 100): 573 of 575 files fit either; the two it fixes are these.
+- **Staff scale takes the reduction of the last system whose start the file fixes** as well as the last page's
+  (`O wie schoen den Herrn zu lieben.MUS`: systems at 85, the last at 100, exported at 100; `Das ist der
+  Tag_Gesang.mus`: 85 ... 85, then a trailing record with no first measure at 100, exported at 85). First system 572
+  of 575 files, last placed one 573 (`Heimatland.MUS`: 90 ... 90 and a trailing 100, exported at the page's 85
+  alone, and `isusdus.mus` fit neither; the last record of any kind would break `Das ist der Tag`).
 - **Not explained, not done.** `isusdus.mus` (pages 65, 82 percent, exported 100). The top margin of 30
   files (stored 340, 227, 204 exported as stored; 113 stored exported 171 = the right margin; 408 -> 145): not a function of
   the stored margins alone, the five named last round are among them. Off-by-one system ends: the fill
