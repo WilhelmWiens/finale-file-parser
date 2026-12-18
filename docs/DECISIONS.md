@@ -1494,9 +1494,16 @@ Man I m. 29-34), `Hoch tut euch auf/Chor.MUS` (606 of 1194), `Es kommt der Tag` 
    up but do with every staff counted, every staff is counted again (`wawdhech.mus`, `DERRUFC2.MUS`
    lost 0.99 -> 0.50 without this fallback).
 3. *Short layer frames* (`look`). A layer frame shorter than the measure (2048 of 4096) stalled the
-   cursor. Tried only when the plain reading leaves frames unplaced: such a frame is taken by the current
-   hold when the next free frame fits the next hold. Always on, `Klavier (fuer Kinder).MUS` fell 0.97 ->
-   0.63 pitch and `Deti wischnewo Otza.MUS` 0.82 -> 0.74.
+   cursor. Tried only when the plain reading (the two per-staff orders) placed under 0.7 of the free
+   frames, the free frames are at least 0.9 of the holds, and the result adds a fifth or more; then a
+   short frame is taken by the current hold when the next free frame fits the next hold, and the made
+   order (4) is tried. Gating found by switching rules off per file: always on, `Der Herr ist mein Hirte`
+   (79 frames, 90 holds) 0.79 -> 0.57, `In diese schwere` (59 -> 63 of 66) 0.81 -> 0.62, `W nebe Pakoi`
+   (+1 frame) 0.83 -> 0.72, `In dem Herzen ist Ruh (2)` notes 0.98 -> 0.88, `Klavier (fuer Kinder)`
+   0.97 -> 0.63. `Chor.MUS` 11 -> 216, `Jesus` 14 -> 31, `kc011` 1 -> 16, `Es kommt` 33 -> 62 pass.
+   `kc011.mus` pitch 0.70 -> 0.63 is the similarity ratio, not a loss: baseline had 0.55 of the notes,
+   all right (2*0.55/1.55 = 0.71); now every note is placed and 0.63 of the reference's notes agree
+   against 0.54. `Es kommt` pitch 0.603 -> 0.59 (exact 0.62 -> 0.68, notes 0.81 -> 1.00).
 4. *Global made order* (`_made_order`). Frames are created in word-3 order over all staves at once; one
    cursor over all holds is tried after the per-staff orders and kept only if it places strictly more
    (a tie broke `kc014`, `Jesus, wir danken dir`). `Chor.MUS` 297 -> 597 of 599 notes.
@@ -1504,7 +1511,7 @@ Man I m. 29-34), `Hoch tut euch auf/Chor.MUS` (606 of 1194), `Es kommt der Tag` 
    frames, only they get later layers (`O ti`: staves 1+2 = 76+77 = 153 free; staff 3 has none).
 6. *Mirrored copies* (`_layers_by_shift`). Later layers are blocks copied at a fixed distance from the
    layer-1 frames, the sign flipping (`O ti` d=42, `Es kommt der Tag` d=34). Used only when the plain
-   reading does not place every free frame, the copies account for every free frame, and at least 10%
+   or short-frame reading does not place every free frame, the copies account for every free frame, and at least 10%
    lie on each side of their first frame (otherwise plain sequential blocks fit any alignment:
    `kc307`, `kc004`, `psalm47`, `Priklonis`, `Blagadarju`, `Sredi` all fell 0.1-0.5 pitch).
 7. *`instflag` bit 0 (IS +22) = the staff ignores the key* (legacy 3.x only). NotePad prints a hidden
@@ -1512,9 +1519,8 @@ Man I m. 29-34), `Hoch tut euch auf/Chor.MUS` (606 of 1194), `Es kommt der Tag` 
    zagt das Herz") of 1426 3.x files carry it. `082_vla` pitch 0.203 -> 1.000, exact 0.000 -> 0.941;
    `082_` pitch 0.799 -> 0.894. Non-3.x files not scanned.
 
-**Not fixed / worse.** `psalm47` staff 2 m. 68: two layer-3 frames (4096 EDU) look like layer-2 frames.
-`O ti` staff 2 m. 1 is ambiguous (115 / 117), pitch 0.43 -> 0.67 only. `Es kommt der Tag` pitch 0.60 ->
-0.68. Notes up but pitch down in r2 (more notes placed, some on the wrong frame; no feature separates
-them from `Chor.MUS`, whose short frames look the same): `kc011.mus` 0.70 -> 0.63, `W nebe Pakoi.MUS`
-0.83 -> 0.72, `Der Herr ist mein Hirte.MUS` 0.79 -> 0.57, `In diese schwere, ernste Zeit.mus` 0.81 ->
-0.62; `In dem Herzen ist Ruh (2).MUS` notes 0.98 -> 0.88.
+**Not fixed.** `psalm47` staff 2 m. 68: two layer-3 frames (4096 EDU) look like layer-2 frames. `O ti` staff 2
+m. 1 is ambiguous (115 / 117), pitch 0.43 -> 0.67 only. `Es kommt der Tag`: a mirrored reading (61 of 62
+frames) gave pitch 0.71 but is indistinguishable from `Chor.MUS`'s (215 of 216), where it costs 0.4, so it
+is not used. Big set words `Chor.MUS` 1.00 -> 0.94 (the 597 notes now carry lyrics NotePad exports
+differently) and widths `082_vla` 0.45 -> 0.43 are not read causes of the placement.

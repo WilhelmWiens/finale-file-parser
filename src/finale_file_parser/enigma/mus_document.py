@@ -2225,24 +2225,39 @@ def _later_layers_in_order(
         (_in_creation_order(rows, holds), True),
         (_made_order(rows, holds), False),
     )
-    for look in (False, True):
-        # A short frame that fits no hold is passed over to the next hold only when the plain
-        # reading leaves frames unplaced (`_LATER_LAYERS`; `Klavier (fuer Kinder).MUS` and
-        # `kc011.mus` lose 0.97 and 0.70 pitch when it is always on).
-        if look and len(given) == len(free):
-            break
+    # The made order (one cursor over all holds) belongs to the second reading only.
+    plain = runs[:2]
+    for ordered, split in plain:
+        trial = _give_later_layers(ordered, free, frames, by_num, rows, split)
+        # The order of the staves' own runs wins a tie.
+        ties = len(trial) == len(free) and given != trial and bool(given)
+        if len(trial) > len(given) or ties:
+            given = trial
+    # A short layer frame that fits no hold is taken by the current hold when the next frame fits
+    # the next (`_LATER_LAYERS`; `Hoch tut euch auf/Chor.MUS`: 11 -> 216 of 216 frames, 297 -> 597
+    # notes; `Es kommt der Tag.MUS` 33 -> 62). Only for a stalled cursor, every hold having a
+    # frame to take: where the plain reading placed 0.7 of the frames or more, or the frames are
+    # fewer than 0.9 of the holds, or it adds less than a fifth, the extra frames are stale ones
+    # (`Der Herr ist mein Hirte.MUS` 79 frames, 90 holds: pitch 0.79 -> 0.57; `In diese schwere,
+    # ernste Zeit.mus` 59 -> 63 of 66: 0.81 -> 0.62; `W nebe Pakoi.MUS` 18 -> 19: 0.83 -> 0.72;
+    # `In dem Herzen ist Ruh (2).MUS` 60 -> 81: notes 0.98 -> 0.88).
+    stalled = 10 * len(given) < 7 * len(free)
+    if stalled and 10 * len(free) >= 9 * len(holds):
+        best = given
         for ordered, split in runs:
-            trial = _give_later_layers(ordered, free, frames, by_num, rows, split, look)
-            # The order of the staves' own runs wins a tie; the one cursor over all holds
-            # (`_made_order`) must place more (`Hoch tut euch auf/Chor.MUS`: 597 notes of 599
-            # against 297; `kc014.MUS`, `Jesus, wir danken dir.MUS`: the same 23 and 31 frames).
-            ties = split and len(trial) == len(free) and given != trial and bool(given)
-            if len(trial) > len(given) or ties:
-                given = trial
+            trial = _give_later_layers(ordered, free, frames, by_num, rows, split, True)
+            if len(trial) > len(best):
+                best = trial
+        if 5 * len(best) >= 6 * len(given):
+            given = best
     # Copies of the first layer at a fixed distance, mirrored (`_layers_by_shift`), when they
     # account for every free frame.
     shifted = _layers_by_shift(holds, free, frames, by_num, rows)
-    if len(given) < len(free) and len(shifted) == len(free) and _mirrored(shifted, holds):
+    if (
+        (stalled or len(given) < len(free))
+        and len(shifted) == len(free)
+        and _mirrored(shifted, holds)
+    ):
         given = shifted
     return _with_frames(gfholds, given)
 
