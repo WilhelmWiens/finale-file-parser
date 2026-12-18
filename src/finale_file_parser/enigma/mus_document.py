@@ -2185,6 +2185,8 @@ def _rows_groups(rows: MusRows) -> list[Record]:
         return []
     out: list[Record] = []
     seen: set[tuple[str, str, str]] = set()
+    if not any(key[0] == "NG" for key in rows.details):
+        return _rows_slot_groups(rows)
     for (tag, cmper1, cmper2), record in rows.details.items():
         if tag != "NG" or len(record.payload) < _GROUP_BARLINE_BYTE + 1:
             continue
@@ -2197,6 +2199,8 @@ def _rows_groups(rows: MusRows) -> list[Record]:
         if identity in seen:
             continue
         seen.add(identity)
+        if _rows_staff_name(rows, int(str(fields["endInst"]))):
+            fields["lastStaffNamed"] = "true"
         out.append(
             Record(
                 tag="staffGroup",
@@ -2205,6 +2209,78 @@ def _rows_groups(rows: MusRows) -> list[Record]:
                 fields=fields,
             )
         )
+    return out
+
+
+_SLOT_GROUP = 2
+"""Byte offset, in an `IU` slot, of the word naming the slot's staff group (0 = none)."""
+
+_SLOT_GROUP_TYPES = {1: "1", 2: "2", 3: "3", 6: "6"}
+"""`GS` first word -> the bracket id `BRACKET_SYMBOLS` draws (1 line, 2 and 6 bracket, 3 brace)."""
+
+
+def _rows_staff_name(rows: MusRows, staff: int) -> bool:
+    """Whether `IN(staff)`, the staff's name in a 2001-2005 file, names an instrument of its own.
+
+    A name that only marks the left hand ("Piano LH") does not: NotePad still writes the pair as
+    one two-staff part (G_Gnade, 111pno, 3 of 3), where "Klavier Baß." under "Klavier Mel." stays
+    two parts (isusdus, 1 of 1).
+    """
+    record = rows.others.get(("IN", staff))
+    name = record.payload.rstrip(b"\0 ").decode("latin-1").casefold() if record else ""
+    return bool(name) and not name.rstrip(". ").endswith(("lh", "l.h"))
+
+
+def _rows_slot_groups(rows: MusRows) -> list[Record]:
+    """Staff groups of a file that has no `NG` records: the slots of the score's instrument list.
+
+    Some 2001-2005 files (91 of 571 little-endian ones in the corpus, every one without an `NG`)
+    keep their groups in the instrument list: the second word of an `IU` slot is a group number,
+    0 for none, and the `others` record `GS(number)` holds the bracket type (1 line, 2 bracket,
+    3 brace) and its offset. A group is a run of neighbouring slots with the same number; a number
+    with no `GS` record draws nothing and is skipped.
+    """
+    iu = rows.others.get(("IU", 0))
+    if iu is None:
+        return []
+    slots: list[tuple[int, int]] = []
+    for at in range(0, len(iu.payload) - _ROWS_INST_SLOT + 1, _ROWS_INST_SLOT):
+        staff = _u16(iu.payload, at)
+        if staff:
+            slots.append((staff, _u16(iu.payload, at + _SLOT_GROUP)))
+    out: list[Record] = []
+    index = 0
+    while index < len(slots):
+        number = slots[index][1]
+        end = index
+        while end + 1 < len(slots) and slots[end + 1][1] == number:
+            end += 1
+        spec = rows.others.get(("GS", number)) if number else None
+        kind = _SLOT_GROUP_TYPES.get(_u16(spec.payload, 0)) if spec and spec.payload else None
+        if kind is not None:
+            fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
+                "startInst": str(slots[index][0]),
+                "endInst": str(slots[end][0]),
+                "bracket": Record(tag="bracket", attrs={}, text="", fields={"id": kind}),
+            }
+            # Where the barline joins the group is not found in the record. Against NotePad it is
+            # drawn for every group except a plain bracket over exactly two staves (26 of 27 such
+            # groups have none; 61 of 61 others have one), so that is the rule.
+            if not (kind == "2" and end - index == 1):
+                fields["groupBarlineStyle"] = "group"
+            # The staves' names are `IN` records here, which `staff_names` does not reach; a
+            # grand staff is only formed over an unnamed second staff, so say if there is a name.
+            if end - index == 1 and _rows_staff_name(rows, slots[end][0]):
+                fields["lastStaffNamed"] = "true"
+            out.append(
+                Record(
+                    tag="staffGroup",
+                    attrs={"cmper1": "0", "cmper2": str(number)},
+                    text="",
+                    fields=fields,
+                )
+            )
+        index = end + 1
     return out
 
 

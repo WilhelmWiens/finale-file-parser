@@ -58,7 +58,7 @@ _SCORE_LIST = "0"
 """`staffGroup.cmper1` and `instUsed.cmper` both name an instrument list; 0 is
 the score's own. Every corpus group uses it."""
 
-BRACKET_SYMBOLS = {2: "bracket", 3: "brace", 6: "bracket"}
+BRACKET_SYMBOLS = {1: "line", 2: "bracket", 3: "brace", 6: "bracket"}
 """Finale bracket id -> MusicXML `<group-symbol>`.
 
 Deliberately partial; see the module docstring for what each rests on and why 8
@@ -83,6 +83,10 @@ class StaffGroup:
 
     name: str = ""
     abbreviation: str = ""
+
+    last_staff_named: bool = False
+    """The source says the group's last staff has a name of its own although `staff_names` does
+    not see it (a 2001-2005 file names its staves in `IN` records)."""
 
 
 def has_staff_list(document: EnigmaDocument) -> bool:
@@ -165,6 +169,7 @@ def staff_groups(document: EnigmaDocument) -> tuple[StaffGroup, ...]:
                 barline=record.fields.get("groupBarlineStyle") == _GROUP_BARLINE,
                 name=_name(document, record.fields.get("fullID")),
                 abbreviation=_name(document, record.fields.get("abbrvID")),
+                last_staff_named=record.fields.get("lastStaffNamed") == "true",
             )
         )
     # Outermost first, so an exporter opening groups in this order nests them

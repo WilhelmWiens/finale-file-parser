@@ -10,6 +10,27 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-18 — DECIDED: a 2001-2005 file without `NG` records keeps its staff groups in the instrument list
+
+Evidence: every little-endian 2001-2005 `.mus` in the corpus (571) paired with the 577 NotePad exports' `<part-group>` elements.
+
+- **Where.** 91 files have no `NG` detail at all; in each of them the second word of an `IU(0)` slot
+  (`^IU(0) staff  group  0 0  offset`, 12 bytes) is a group number (0 = none), and the `others` record
+  `GS(number)` carries the bracket type in its first word (1 thick line, 2 bracket, 3 piano brace, 6
+  section bracket) and the bracket offset (-20) in its second. No file has both a non-zero slot word and
+  an `NG`. A group is a run of neighbouring slots with the same number; a number with no `GS` draws
+  nothing (007_tag: group 10, its slot is the unbracketed accordion). Types agree with NotePad's symbols
+  (`007_tag`: 2 -> bracket, 1 -> line, 3 -> merged piano), and one-slot groups are written by NotePad too
+  (bracket around a single part: 24 of 24).
+- **Barline.** No field was found for "barlines join the group". Against NotePad `<group-barline>`: yes for
+  every group except a plain bracket over exactly two staves (26 of 27 of those say no; 61 of 61 others
+  say yes), so the rule is that, until the field turns up.
+- **Pianos.** The five files `111pno`, `010_pno`, `ade`, `G_Gnade`, `007_tag` have a piano brace (type 3) over
+  two unnamed staves, so the existing `one_part` rule merges them as NotePad does.
+- **Symbol 1.** `groups.BRACKET_SYMBOLS` maps bracket id 1 to `line`, as NotePad writes it for these groups.
+- **Not covered.** Group names (no text block is reachable from `GS`); big-endian files (not checked).
+
+---
 ## 2026-12-17 — DECIDED: a two-staff piano brace whose second staff is unnamed is one part with two staves
 
 Evidence: 577 NotePad exports (140 + 68 + 400 big) paired with the groups our reader finds.
@@ -32,8 +53,7 @@ Evidence: 577 NotePad exports (140 + 68 + 400 big) paired with the groups our re
   the upper staff; the lower staff's key or time is written numbered only if it differs.
   `to_musicxml(..., grand_staff=False)` keeps every staff a part. Single-staff output is unchanged.
 - **Not covered.** The five 2001-2005 files whose NotePad part has two staves (`111pno`, `010_pno`,
-  `ade`, `G_Gnade`, `007_tag`) have no readable groups (the details pool is not decoded), so they
-  stay split. Whether NotePad also merges a pair with the second staff named but the first not is
+  `ade`, `G_Gnade`, `007_tag`) kept no `NG` records, so they stayed split until 2026-12-18 (see the entry above). Whether NotePad also merges a pair with the second staff named but the first not is
   not in the sample.
 
 ---
