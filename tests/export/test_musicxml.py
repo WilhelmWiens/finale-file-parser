@@ -1266,6 +1266,14 @@ def test_words_over_the_music_are_not_credits_but_a_line_at_the_foot_is() -> Non
     assert _credits(score) == [("1", "Title"), ("1", "(c)")]
 
 
+def test_long_deep_blocks_and_note_labels_are_credits_over_the_music() -> None:
+    long_line = PageText(text="Deutsch: P. Sawatzky", x=0, y=-1288, size=10, align="left")
+    label = PageText(text="Dis1 1/8", x=0, y=-1678, size=10, align="left")
+    short = PageText(text="tutti", x=0, y=-1288, size=10, align="left")
+    score = _with_text(long_line, label, short, percent=100)
+    assert _credits(score) == [("1", "Deutsch: P. Sawatzky"), ("1", "Dis1 1/8")]
+
+
 def test_a_title_read_off_the_page_is_not_repeated_as_the_work_title() -> None:
     score = _with_text(PageText(text="Title", x=0, y=0, size=10, align="left"))
     derived = replace(score, title="Title", title_derived=True)

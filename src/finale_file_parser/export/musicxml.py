@@ -24,6 +24,7 @@ from finale_file_parser.ir import (
     Layout,
     Lyric,
     Measure,
+    PageText,
     Part,
     PartGroup,
     Pitch,
@@ -242,13 +243,30 @@ def _append_defaults(root: ET.Element, layout: Layout) -> None:
 
 
 _TEXT_DEPTH = 400
-"""EVPU of paper below the top margin past which NotePad drops a block set from the top: words laid
-over the music (`Solo`, `tutti`, `Fine`, `cresc.`: 13 of 13 blocks seen, from 497 EVPU down) are not
-exported, the 100 blocks above (title, credits, staff name; deepest 277) are. Nor are blocks in
-the last fifth of the text area (a copyright line, a footnote: 2866 and 2946 of a 3082 area, kept;
-the words at 2459 and 2603 dropped)."""
+"""EVPU of paper below the top margin past which NotePad drops a *short* block set from the top:
+words laid over the music (`Solo`, `tutti`, `Fine`, `cresc.`, `Peter Br.`: 21 of 27 short blocks
+seen from 461 EVPU down) are not exported. Longer blocks (titles, credits, a verse under the
+music; `Ich bin ein Fremdling`'s title sits at 1165 and its credits at 1288) are, and so is
+anything above page 1's first system. Nor are blocks in the last fifth of the text area (a
+copyright line, a footnote: 2866 and 2946 of a 3082 area, kept; the words at 2459 and 2603
+dropped). Short means 11 letters or two words (`Baßschlüssel`, 12, is kept); a note name with its
+length (`Dis1 1/8`, `C2 1/4`: the labels of a theory sheet, five of five kept) is not words over
+music."""
 
 _TEXT_BELOW = 0.8
+_TEXT_SHORT = 11
+_NOTE_LABEL = re.compile(r"^[A-Ga-g](?:is|es|s)?\d")
+
+
+def _over_the_music(text: PageText, depth: float, first_top: float, limit: float) -> bool:
+    """Whether NotePad drops this top-anchored block as words laid over the music."""
+    if text.bottom or depth <= max(_TEXT_DEPTH, first_top) or depth >= limit:
+        return False
+    words = text.text.split()
+    if len(text.text.strip()) > _TEXT_SHORT or len(words) > 2:
+        return False
+    return not _NOTE_LABEL.match(text.text.strip())
+
 
 _ASCENT = 0.91
 _ASCENT_BOTTOM = 0.86
@@ -287,7 +305,12 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
             if text.parity and number % 2 != text.parity % 2:
                 continue
             depth = -text.y * reduction
-            if not text.bottom and _TEXT_DEPTH < depth < _TEXT_BELOW * (page.height - top - bottom):
+            limit = _TEXT_BELOW * (page.height - top - bottom)
+            if number == 1 and layout.systems:
+                first_top = (layout.systems[0].top + layout.systems[0].above) * reduction
+            else:
+                first_top = 0
+            if _over_the_music(text, depth, first_top, limit):
                 continue
             credit = ET.SubElement(root, "credit", page=str(number))
             words = ET.SubElement(credit, "credit-words")

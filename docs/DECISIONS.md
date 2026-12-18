@@ -108,6 +108,17 @@ Evidence: NotePad 2012 exports, 140 + 68 + 400 files; credits 0.49 / 0.09 / 0.49
   Tag_Gesang.mus`: 85 ... 85, then a trailing record with no first measure at 100, exported at 85). First system 572
   of 575 files, last placed one 573 (`Heimatland.MUS`: 90 ... 90 and a trailing 100, exported at the page's 85
   alone, and `isusdus.mus` fit neither; the last record of any kind would break `Das ist der Tag`).
+- **Deep top-anchored blocks are dropped only when short and below the first system** (fix after the
+  first round-5 build wrote no credits for `Ich bin ein Fremdling.MUS`, `Wir leben in der.mus`,
+  `Theorietest Kinderorchester 2.MUS`). The first rule dropped every block deeper than 400 EVPU; the
+  NotePad exports of those files keep titles and credits at 1165-2100 (the system is pushed below
+  them: `top-system-distance` 661 tenths). Over the 27 short blocks (at most 11 letters and two
+  words) from 461 EVPU down, 21 are not exported (`Solo`, `tutti`, `Fine`, `cresc.`, `Peter Br.`),
+  6 are (`Baßschlüssel`, five `Dis1 1/8`-style note labels). The rule now drops short blocks that lie
+  deeper than 400 EVPU *and* below page 1's first system, except note-name labels. The six big-set
+  falls: four restored; `-006VI~1.MUS` (NotePad leaves out a Cyrillic line we decode correctly) and
+  `15 Heute freuet sich die Christenheit Kontrabass` (we add `Seite 2` set 2985 EVPU down, below
+  the text area; NotePad omits it, while `DuGrosse.mus` at 2912 of 2792 is kept: not resolved) stay.
 - **Not explained, not done.** `isusdus.mus` (pages 65, 82 percent, exported 100). The top margin of 30
   files (stored 340, 227, 204 exported as stored; 113 stored exported 171 = the right margin; 408 -> 145): not a function of
   the stored margins alone, the five named last round are among them. Off-by-one system ends: the fill
