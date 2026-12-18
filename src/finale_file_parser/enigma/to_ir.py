@@ -505,6 +505,7 @@ def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, .
                     group.symbol == "brace"
                     and len(group.staves) == 2
                     and group.staves[1] not in named
+                    and not group.last_staff_named
                 ),
             )
         )
