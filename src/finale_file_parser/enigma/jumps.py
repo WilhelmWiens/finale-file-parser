@@ -98,4 +98,10 @@ def _definitions(document: EnigmaDocument) -> dict[int, str]:
 
 
 def _is_glyph(text: str) -> bool:
+    """One or two characters with no letter or digit (`%`, the segno), or one Latin-1 high byte.
+
+    The coda is U+00DE, a single high byte of Maestro that Python calls a letter (`21886~1.MUS`:
+    `RT` 8 and 11; NotePad exports `<coda>`)."""
+    if len(text) == 1 and 0x7F < ord(text) < 0x100:
+        return True
     return len(text) <= _MAX_GLYPH and not any(character.isalnum() for character in text)

@@ -1473,3 +1473,46 @@ Every rule below is read from Finale NotePad 2012's export of the same file; non
 placed, 205 -> 207 of 247); `Partitur - 003 Viola.MUS` dynamics 1.00 -> 0.50 (its notes 0.84 -> 1.00, pitch
 0.91 -> 1.00: measure 17 is now read and carries an `mp` NotePad does not export), which takes the big
 set's dynamics mean from 0.651 to 0.648.
+
+## 2026-12-18 — DECIDED: words and dynamics of a `.mus` (round 5: shifted pools, symbol-font glyphs, marks on shown staves)
+
+Evidence: NotePad 2012 exports of 140 + 68 + 400 files (the 400 not used to tune). Stability first:
+the big set converted twice into separate directories gave byte-identical MusicXML (400 files), and
+`compare.tsv` equal to the baseline's, so nothing in the converter is order- or time-dependent; the
+0.796 against 0.793 of yesterday was not nondeterminism (not found, not reproducible).
+
+1. **A pool that starts three texts early.** A definition (`DT` cmper n) prints the pool text of the
+   same number in 385 of 389 files whose dynamics can be told apart (level 88 -> `f` ...). In the
+   band-template family (numeric `^<0x85>` markup; `000 Wenn dein Lebenslauf - mit Flöte.MUS`,
+   `Kornett (Bb) 1`, `Althorn`, `Ja wischu`, `Tenorhorn`, `Als eine frohe Schnitterschar - 001`) it is
+   number + 3: definitions 1-7 (levels 88 ... 10) print texts 4-10, definition 14 (level 100, tempo)
+   is text 17 `Moderato`, definition 20 is text 23 `a2` (NotePad: `Moderato` once, `a2` twice, where we
+   wrote `9`, `Ã`). `_shift_expression_texts` finds the offset from the dynamics (at least three
+   agree and four times as many as at offset 0) and renumbers the pool. These were the `9`, `ã`, `5`
+   extras of item 1; their `Ã`/`ò`/`×` are Maestro tempo-change signs (below).
+2. **A lone glyph in a symbol font is a sign.** `u`/`U` (fermata), `ò`, `Ã`, `×`, and the shipped accent
+   glyphs we do not name (`S`, `§`) were written as words. The font is the first font command of the
+   text (numeric: one-based, 1 = font 0; or `^font(name`) or, for a text with none, font 0 when the
+   definition's first word has low byte 0 (`Sieh, das ist Gottes Lamm - 004`: 6144 = size 24, font 0).
+   Only font 0 is trusted for inline texts (in `Der Meister bracht ... 2` the low byte differs per
+   definition). A glyph in `Maestro`/`Petrucci` that names no dynamic is dropped (score and staff
+   expressions); in a text font a lone `S` stays a word (`kc011.mus`: NotePad writes `S` 46 times in
+   `notepad_r2`). Single `u` extras 80 -> 2 in the big set.
+3. **The coda is a glyph.** `RT` text `\xde` (`Þ`, Maestro's coda) counted as letters, so `D.S. al Coda`
+   rows wrote `Þ` as words (15 in `21886~1.MUS`); a single Latin-1 high byte in a repeat text is a glyph.
+4. **Marks on every staff skip staves flagged in `IS` byte 23.** Bits 0x02 and 0x08 both set: in the 14
+   staves of two files whose NotePad parts lack the marks ours has (`Stille Nacht DA.MUS` staves 3, 6,
+   11 at 0x0e; `So sehr hat Gott die Welt geliebet`) and none of 343 staves of 41 other files with
+   the marks on every part (byte 23 there 0x00, 0x01, 0x04-0x06, 0x08). `Stille Nacht DA` words 0.722 ->
+   0.912. The bits' meaning is
+   not known.
+5. **Once-marks go to the top staff the system shows.** `Iu(n)` lists the staves system n shows;
+   `O molitwa.MUS` shows only staff 9 on every system, and NotePad writes `Vorspiel`, `Fine`,
+   `D.C. al Fine` on that part (the second), not the first. A mark on a staff number that is no staff
+   (a list no `DC` defines, 41) no longer counts as the mark's staff copy, which hid `Vers I` there.
+
+**Not explained.** A piano's pair of staves: NotePad writes an every-staff mark on both staves in `Welcher Tag.MUS` and `Jerusalem-Chor.MUS` and on one in `Stille Nacht DA.MUS` (writing it once for every pair made 8 files' words fall, so each staff still gets a copy); not by the definition's kind (0xC0: 20 pairs both, 47 one). `Naweki ne ostawlju (1).MUS` (all-staves list `DC 2`, flags 0x0002): NotePad has the
+marks on 9 of 10 parts, all but `Trompete` (staff 11); of 40 such marks in 39 other files 36 are once,
+this is the one that is not, and no `IS`, `DC`, `Dc` or `Iu` byte differs for staff 11. `Bn` (Arial, centred;
+44 missing) and `f`/`p` NotePad writes as words in `15 Heute freuet sich die Christenheit` are not
+identified.
