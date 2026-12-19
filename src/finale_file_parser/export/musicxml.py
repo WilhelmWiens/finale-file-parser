@@ -335,10 +335,23 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
                 continue
             credit = ET.SubElement(root, "credit", page=str(number))
             words = ET.SubElement(credit, "credit-words")
-            words.set("default-x", _number((anchors[text.align] + text.x * reduction) * per_paper))
+            align = text.align
+            if align == "alternate":
+                # Left on even pages, right on odd ones (a page number): the right-hand block sits
+                # at the margin whatever its x; the left-hand one is x from the paper's edge, but
+                # not inside the margin (`Ja wischu`: x 328 -> 178 tenths, x 0 -> the margin).
+                align = "right" if number % 2 else "left"
+                x = (
+                    anchors["right"]
+                    if align == "right"
+                    else max(anchors["left"], text.x * reduction)
+                ) * per_paper
+            else:
+                x = (anchors[align] + text.x * reduction) * per_paper
+            words.set("default-x", _number(x))
             words.set("default-y", _number(y))
             words.set("font-size", _number(size))
-            words.set("justify", _JUSTIFY[text.align])
+            words.set("justify", _JUSTIFY[align])
             words.set("valign", "bottom" if text.bottom else "top")
             words.text = text.text.replace("{page}", str(number))
 

@@ -345,6 +345,32 @@ def test_pages_with_no_stored_first_system_take_as_many_systems_as_fit() -> None
     assert layout.page_starts == (16,)
 
 
+def test_the_space_between_systems_is_the_larger_of_the_upper_bottom_and_the_lower_top() -> None:
+    # a system takes 96 + max(top 100, the one above's bottom 300) = 396 after the first (196):
+    # 196 + 396 * 7 = 2968 <= 3079, and 8 more would need 3364: 8 systems fit, not 15
+    systems = [
+        _rec(
+            "staffSystemSpec",
+            n,
+            firstMeasure=n,
+            nextMeasure=n + 1,
+            percent=100,
+            top=-100,
+            bottom=-300,
+        )
+        for n in range(1, 41)
+    ]
+    document = _document(
+        _page_record(top=-144, left=144, bottom=144, right=-144),
+        _rec("pageSpec", 2, height=3367, width=2381, firstSystem=0),
+        _rec("staffGap", 0, stack=96),
+        *systems,
+    )
+    layout = read_layout(document)
+    assert layout is not None
+    assert layout.page_starts == (9,)
+
+
 def test_page_margins_come_from_the_second_page_when_there_is_one() -> None:
     document = _document(
         _page_record(top=-144, left=100, bottom=144, right=-144),
