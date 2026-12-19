@@ -1246,6 +1246,25 @@ def test_a_3x_block_places_the_baseline_from_the_pos_margins_and_adds_the_ascent
     assert abs(float(words.get("default-y", "")) - expected) < 0.01
 
 
+def test_a_3x_block_set_from_the_bottom_lifts_from_the_margin_and_sits_below_its_baseline() -> None:
+    # stored y 75 is 75 EVPU *above* the bottom margin; `default-y` is the foot of the box, 0.27 em
+    # below the baseline (`wogrjast`: 57 + 150 x 0.68 - 8.8 = 150.2 EVPU, NotePad 150.1)
+    block = PageText(text="Seite", x=0, y=75, size=12, align="center", bottom=True, baseline=True)
+    score = _with_text(block, percent=100, text_margins=(144, 144, 144, 144))
+    words = _tree(score).find("./credit/credit-words")
+    assert words is not None
+    per_paper = 40 / 96
+    expected = (144 + 75 - 0.27 * 12 * 4) * per_paper
+    assert abs(float(words.get("default-y", "")) - expected) < 0.01
+
+
+def test_a_block_off_the_paper_is_not_a_credit() -> None:
+    above = PageText(text="Twice", x=0, y=7680, size=24, align="center")
+    below = PageText(text="Seite 2", x=0, y=-3300, size=12, align="center")
+    on = PageText(text="Once", x=0, y=161, size=24, align="center")
+    assert _credits(_with_text(above, below, on)) == [("1", "Once")]
+
+
 def test_blocks_for_every_page_odd_pages_and_a_page_range() -> None:
     every = PageText(text="E", x=0, y=0, size=10, align="left", first_page=0)
     odd = PageText(text="O", x=0, y=0, size=10, align="left", first_page=0, parity=1)

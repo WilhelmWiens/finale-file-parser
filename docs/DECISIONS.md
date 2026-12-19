@@ -1649,3 +1649,67 @@ m. 1 is ambiguous (115 / 117), pitch 0.43 -> 0.67 only. `Es kommt der Tag`: a mi
 frames) gave pitch 0.71 but is indistinguishable from `Chor.MUS`'s (215 of 216), where it costs 0.4, so it
 is not used. Big set words `Chor.MUS` 1.00 -> 0.94 (the 597 notes now carry lyrics NotePad exports
 differently) and widths `082_vla` 0.45 -> 0.43 are not read causes of the placement.
+
+
+## 2026-12-19 — DECIDED: layout round 6 (3.x pages by staff tops, bottom credits count up, off-paper blocks, `^‹` is the copyright)
+
+**Context.** MuseScore, with the plugin's style (hide empty staves, spreads 0, density 1.2), gave a page
+count different from Finale's on 7 of 24 files. Evidence: NotePad 2012 exports (140 + 68 + 400), the
+24-file page script (`work/spacing/pages.sh`, column `d12`), `work/layout6/tools/`.
+
+**Page counts, cause per file.**
+- `wogrjav3` (1 against 2): our MusicXML had no `new-page`. A 3.x file stores one page spec only and
+  Finale adds the pages its systems need; NotePad writes `new-page` at m. 65 (the 12th system). Fixed (rule
+  1). Now 2 pages.
+- `Nicht schweigen ... (2)` (7 against 4), `Spiele nicht 464` (4 against 2), `15 Heute freuet sich ...
+  Violine_1` (4 against 2), `Gott war sogut zu uns` (3 against 2): our breaks equal NotePad's (same
+  `new-system`/`new-page` measures, same parts). MuseScore's system is about a quarter taller than
+  Finale's with two staves and lyrics, so a Finale page of five systems holds four, and each forced
+  `new-page` then leaves a short page. Switching the styles `staffUpperBorder`/`staffLowerBorder`,
+  `staffDistance`, `akkoladeDistance`, `lyricsMinTopDistance`, `minSystemDistance`, `maxSystemSpread`
+  and `enableVerticalSpread` on the imported score changes nothing (`work/layout6/tools/variant.sh`). Not
+  fixable from the MusicXML; open.
+- `Budjtje bodri` (6 against 5): one system per page, breaks equal NotePad's. MuseScore fits 8 measures
+  on the last page's system where Finale fits 9 (stretch 0.925), so measure 41 moves to a line of its own.
+  Measure `width` is ignored (thirds of ours: same page count); `spacingDensity` 1.5, `measureSpacing`,
+  `minNoteDistance`, `minMeasureWidth` do not help. Open.
+- `45KAKPRE` (12 against 2): thirteen staves, 75 %. The file's own instrument list puts the staves 262 EVPU
+  apart (one system is 3240 EVPU of 4107), so one system per page is what the file says; NotePad shows six
+  systems on page 1 (new-page at m. 36), which its own spacing cannot hold either. No rule found; open.
+
+**Rules.**
+1. *3.x pages from staff tops* (`layout._systems_per_page`, `legacy`). The `IU` list of a 3.x file keeps each
+   staff's top in the word at +8 of its 12-byte slot (45KAKPRE: -342, -604, ... a step of 262). A
+   one-staff file's system takes `top + stack + bottom + above` of `SS`, all times page % x system %, with
+   `stack` the staff's top (not +96): over 61 pages of 1-staff 3.x files the ones that held their systems
+   sum to at most 0.99 of the text height, those that did not to 1.03 or more (one exception, `navek_bs`
+   1.15), slack 1.01. With two or more staves the same sum does not separate (0.9-1.2 on both sides of 53
+   pages), so no pages are inferred there; nor where one system is taller than the page (17 staves,
+   `isusdus`, `ich_brau`, `psalm47`: Finale hides staves per system). After the last page spec pages are added
+   until the systems run out. Sysbreaks small 0.947 -> 0.949, r2 and big unchanged; `navek_ak`,
+   `amazi_cl` gain their page 2 (`navek_ak` credits 0.33 -> 0.25: NotePad's page-2 text is the page number
+   alone, ours the title with it).
+2. *Bottom-anchored 3.x credits count up.* A block set from the bottom has its stored y *above* the bottom margin
+   (`HS` 75 = `Seite` 75 EVPU above it); `default-y` is the foot of the box, 0.27 em below the baseline. 9
+   of 9 blocks of 7 files (stored 27 to 150, 62 to 100 %) agree to a tenth after the change; before, only
+   y = 27 did (144 - 27 + 0.86 em = 144 + 27 - 0.27 em at 12 pt). `wogrjast` `Seite` -10 -> 92 (NotePad 92),
+   `wogrjav3` 59 -> 99, `oduliegi`, `Gott der Liebe`, `AUFMERCR`.
+3. *Blocks off the paper are not credits* (`default-y` above the page or below 0): a title stored 7680 EVPU above
+   the top beside the real one (`Frühe suchte ich den Heiland` and 8 more; NotePad has one), `Seite 2` 13 tenths
+   below the paper in `15 Heute ... Kontrabass`, `Ich bin gewis`. Credits 0.806 -> 0.818 (big).
+4. *`^‹` (0x8B) is the copyright insert* of File Info: 22 files carry it in a centred 10-point foot block
+   (`^…` `^†` `^„` set the font, then the insert). The header holds the copyright, 64 bytes from 0x138 (14 of
+   14 NotePad `<rights>` found there; `45KAKPRE` `© `). An empty one expands to nothing and the rest of the
+   block stays: `Partitur III` read `lag Friedensstimme` (the insert ate three letters), NotePad writes
+   ` Verlag  Friedensstimme`. 21 of 22 blocks have no other words and no `<rights>` and stay unwritten. `<rights>`
+   itself is not written (not asked, MuseScore shows no copyright from it).
+
+**Credit positions** (`work/layout6/tools/credit_pos.py`: NotePad credits matched by page and normalised text,
+`halign` or `justify` counted as alignment, 6 tenths tolerance). Before -> after, matched credits x / y / alignment:
+small 483, 489, 488 of 495 -> 500, 506, 505 of 511; r2 177, 178, 183 of 183 -> 177, 183, 183 of 183; big 1263,
+1272, 1300 of 1315 -> 1281, 1293, 1318 of 1328. Unmatched ones are text differences.
+
+**Not done.** Page counts above marked open; `isusdus` (22 credits, scale) and `Heimatland`; sysbreaks of
+`Wir grüßen dich 005`, `Eines kann ich 002`, `Schau hin nach Golgatha 006`, `Zion, wach auf 003`, `Partitur`
+(files with a pickup: NotePad's break sits one measure after the file's `first_measure`; not looked at);
+the 3.5 % of credits whose x differs.

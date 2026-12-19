@@ -7,6 +7,8 @@ Units stay EVPU, 288 to the inch; turning them into tenths is the exporter's cho
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.ir import Layout, PageGeometry, PageText, SystemGeometry
 
@@ -204,12 +206,15 @@ def _page_starts(
     systems: tuple[SystemGeometry, ...],
     page: PageGeometry | None,
     stack: int | None,
+    *,
+    legacy: bool = False,
 ) -> tuple[int, ...]:
     """The first measure of each page after the first.
 
     A page spec names its first system, or leaves it to Finale (0). Then the page begins where
     the one before it ran out of room: systems are added while their staves, their own spacing
-    above and the page's text height allow.
+    above and the page's text height allow. A 3.x file (`legacy`) stores one page spec only;
+    Finale adds the pages the systems need, and so do we.
     """
     specs = sorted(document.others.of_tag("pageSpec"), key=_cmper)
     starts: list[int] = []
@@ -218,13 +223,30 @@ def _page_starts(
         named = _int(record, "firstSystem")
         if index and named:
             system = named
-        elif index and (fit := _systems_per_page(systems, page, stack, system - 1)) is not None:
+        elif (
+            index
+            and (fit := _systems_per_page(systems, page, stack, system - 1, legacy)) is not None
+        ):
             system += fit
         elif index:
             continue
         if index and 1 < system <= len(ranges) and ranges[system - 1][0]:
             starts.append(ranges[system - 1][0])
+    while legacy and specs:
+        fit = _systems_per_page(systems, page, stack, system - 1, legacy)
+        if fit is None:
+            break
+        system += fit
+        if not 1 < system <= len(ranges) or not ranges[system - 1][0]:
+            break
+        starts.append(ranges[system - 1][0])
     return tuple(starts)
+
+
+_LEGACY_SLACK = 1.01
+"""A 3.x page takes systems while their sum stays within the page's text height. One-staff files:
+the pages that held their systems sum to at most 0.99 of it, those that did not to 1.03 or more
+(60 of 61 pages; `navek_bs` is the exception at 1.15)."""
 
 
 def _systems_per_page(
@@ -232,11 +254,31 @@ def _systems_per_page(
     page: PageGeometry | None,
     stack: int | None,
     first: int,
+    legacy: bool = False,
 ) -> int | None:
-    """How many systems, counting from index `first`, fit on a page; None when unknowable."""
+    """How many systems, counting from index `first`, fit on a page; None when unknowable.
+
+    A 3.x system (`legacy`, `stack` the top of its lowest staff) takes that, its own `top` and
+    `bottom` and `above`, all times the page's and system's reduction.
+    """
     if page is None or stack is None or not page.height or not systems:
         return None
     lead = systems[0]
+    if legacy:
+        top, _, bottom, _ = page.text_margins or (page.top, 0, page.bottom, 0)
+        room = (page.height - top - bottom) * _LEGACY_SLACK
+        used = 0.0
+        count = 0
+        for system in systems[first:]:
+            scale = page.percent * system.percent / (_PERCENT * _PERCENT)
+            size = (system.stack or stack) + system.top + system.bottom + system.above
+            if used + size * scale > room:
+                break
+            used += size * scale
+            count += 1
+        # A system taller than the page is one Finale shows with fewer staves ("optimize staves":
+        # `isusdus`, `ich_brau`, `psalm47`): its page is not knowable from the full list.
+        return count or None
     scale = page.percent * lead.percent * lead.staff_height / (_PERCENT * _PERCENT * 96)
     room = (page.height - page.top - page.bottom) / scale * _PAGE_SLACK
     used = 0.0
@@ -279,12 +321,34 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
         systems=systems,
         system_starts=tuple(system_starts),
         page_starts=_page_starts(
-            document, ranges, systems, page, _int(gaps[0], "stack") if gaps else None
+            document,
+            ranges,
+            systems,
+            page,
+            _page_stack(gaps, page),
+            legacy=bool(gaps and gaps[0].fields.get("rows")),
         ),
         staff_gap=(_int(gaps[0], "gap") or None) if gaps else None,
-        staff_stack=_int(gaps[0], "stack") or None if gaps else None,
+        staff_stack=_int(gaps[0], "stack") or None
+        if gaps and not gaps[0].fields.get("rows")
+        else None,
         page_text=texts,
     )
+
+
+def _page_stack(gaps: Sequence[Record], page: PageGeometry | None) -> int | None:
+    """The stack the page fit works with: a 4.x file's, or a 3.x file's lowest staff top when the
+    file has one staff and the 3.x page spec (`PO` margins) -- with two or more staves the sum of
+    the staves' tops does not separate the pages that held their systems from those that did not
+    (a ratio of 0.9 to 1.2 on both sides of 53 pages), with one it does (at most 0.99 against at
+    least 1.03 on 60 of 61)."""
+    if not gaps:
+        return None
+    if not gaps[0].fields.get("rows"):
+        return _int(gaps[0], "stack") or None
+    if page is None or page.line is None or _int(gaps[0], "staves") != 1:
+        return None
+    return _int(gaps[0], "stack") or None
 
 
 def _measure_spaces(document: EnigmaDocument) -> dict[int, int]:

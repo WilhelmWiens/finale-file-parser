@@ -1271,3 +1271,24 @@ def test_short_cp1251_text_whose_letters_all_look_french_is_still_cyrillic() -> 
     )
     french = "^font(Times,0) Été à côté".encode("cp1252")
     assert adapter._cyrillic_if_that_reads_better(french, french.decode("cp1252")).endswith("côté")
+
+
+def test_the_copyright_insert_is_an_empty_word_when_file_info_has_none() -> None:
+    # `^\u2039` (0x8B) is the copyright insert; its font prefix is markup, the rest is shown
+    block = adapter._PageBlock(
+        body="",
+        literal=False,
+        size=10,
+        align=0x28,
+        x=0,
+        fonts=1,
+        raw="^\u2026\x01\x01\x01\x03^\u2039 Verlag Friedensstimme",
+    )
+    assert adapter._filled(block, {}) == "Verlag Friedensstimme"
+    assert (
+        adapter._filled(block, {"copyright": "Mein Verlag"}) == "Mein Verlag Verlag Friedensstimme"
+    )
+    alone = adapter._PageBlock(
+        body="", literal=False, size=10, align=0x28, x=0, fonts=1, raw="^\u2039"
+    )
+    assert adapter._filled(alone, {}) == ""

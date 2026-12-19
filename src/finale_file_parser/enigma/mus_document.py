@@ -971,7 +971,11 @@ def _page_blocks_3x(rows: MusRows, fallback: str, *, later: bool) -> list[_PageB
     2 centre) and a second one (0x40: pages after the first only, else every page). Its words sit
     in `HT` of the same number, 48 bytes each, NUL-padded, `#` standing for the page number.
     Checked against 217 blocks of 105 NotePad exports: a block's x, y and size give
-    `default-x`/`default-y`/`font-size` to a tenth of a unit (see `export.musicxml`).
+    `default-x`/`default-y`/`font-size` to a tenth of a unit (see `export.musicxml`). A block set
+    from the top has its y *down* (stored -73 sits 73 EVPU above the margin line: the title); one
+    set from the bottom has it *up* from the bottom margin (stored 75: `Seite 1` 75 EVPU above it).
+    The bottom sign was read wrong at first: the common 27 hid it, since 144 - 27 + 0.86 em of 12
+    points equals 144 + 27 - 0.27 em.
     """
     fonts = _font_names(rows)
     out: list[_PageBlock] = []
@@ -1001,7 +1005,7 @@ def _page_blocks_3x(rows: MusRows, fallback: str, *, later: bool) -> list[_PageB
                     align=_HS_ALIGN.get(flags & 3, _ALIGN_LEFT),
                     x=_i16(slot, 0, rows.byte_order),
                     fonts=1,
-                    y=-_i16(slot, 2, rows.byte_order),
+                    y=(1 if not from_top else -1) * _i16(slot, 2, rows.byte_order),
                     raw=body,
                     first=(2 if only_later else 0) if cmper == 0 else 1,
                     bottom=not from_top,
@@ -1022,11 +1026,16 @@ _INSERTS = {
     "^\u2122": "title",
     "^composer()": "composer",
     "^\u0160": "composer",
+    "^\u2039": "copyright",
+    "^copyright()": "copyright",
 }
 """File Info inserts a page block can hold, by the kind of File Info that fills them: `^title()`
 and `^composer()` in the named dialect, `^\u2122` and `^\u0160` (cp1252 0x99 and 0x8A) in the
 numeric one. The numeric pair is read off the layout: 0x99 is the largest centred block and
-0x8A a right-aligned 12-point one, as the named pair is."""
+0x8A a right-aligned 12-point one, as the named pair is. `^\u2039` (0x8B) is the copyright: it
+sits in a centred 10-point footer block (`^\u2026 ^\u2020 ^\u201e` set its font, then the insert) of
+22 files, and 21 of those export no `<rights>` and no footer; `Partitur III` follows it with
+` Verlag Friedensstimme` and NotePad's credit is that text, the empty insert as nothing."""
 
 
 def _filled(block: _PageBlock, info: dict[str, str]) -> str:
@@ -1037,6 +1046,10 @@ def _filled(block: _PageBlock, info: dict[str, str]) -> str:
     raw = block.raw
     for insert in marked:
         if not info.get(_INSERTS[insert]):
+            if _INSERTS[insert] == "copyright":
+                # An empty copyright is an empty insert: the block's other words stay.
+                raw = raw.replace(insert, "")
+                continue
             return ""
         raw = raw.replace(insert, info[_INSERTS[insert]])
     return " ".join(plain_text(raw).split())
@@ -1210,9 +1223,14 @@ def _page_credits(blocks: list[_PageBlock]) -> dict[str, str]:
     return found
 
 
-_HEADER_FILE_INFO = {"title": (0xD8, 0x118), "composer": (0x118, 0x138)}
+_HEADER_FILE_INFO = {
+    "title": (0xD8, 0x118),
+    "composer": (0x118, 0x138),
+    "copyright": (0x138, 0x178),
+}
 """Where a rows-era file's header keeps File Info's title and composer: NUL-padded, 64 and 32 bytes
-from 0xD8 (3.5 and 2006 files alike). Of the 143 files with a title there, 0 contradict the
+from 0xD8 (3.5 and 2006 files alike), then the copyright (64 bytes from 0x138: NotePad's `<rights>`
+holds it in 14 of 14 files that have one). Of the 143 files with a title there, 0 contradict the
 NotePad export: `movement-title` and `creator type="composer"` carry these words as written
 (`Arr.: J.Wiebe`, `Lb. 1112`)."""
 
@@ -1709,6 +1727,23 @@ def _rows_others(
         elif tag == "IU" and len(record.payload) >= _ROWS_INST_SLOT:
             # ETF: one `IU` incidence per slot of an instrument list, its first word the staff
             # (`^IU(0) 1 0 0 0 -80`). `staff_order` reads the list's order from these.
+            if cmper == 0 and ("Iu", 0) not in rows.others:
+                # A 3.x file's list holds each staff's top in its 12-byte slots too (the word at
+                # +8, EVPU below the system's top). Finale 3.x spaces a system by its lowest
+                # staff's top plus the system's own `bottom`: see `layout._systems_per_page`.
+                tops = [
+                    -_i16(record.payload, at + 8, rows.byte_order)
+                    for at in range(0, len(record.payload) - _ROWS_INST_SLOT + 1, _ROWS_INST_SLOT)
+                ]
+                if max(tops) > 0:
+                    out.append(
+                        Record(
+                            tag="staffGap",
+                            attrs=attrs,
+                            text="",
+                            fields={"stack": str(max(tops)), "rows": "1", "staves": str(len(tops))},
+                        )
+                    )
             for inci in range(len(record.payload) // _ROWS_INST_SLOT):
                 staff = _u16(record.payload, inci * _ROWS_INST_SLOT, rows.byte_order)
                 if staff:
