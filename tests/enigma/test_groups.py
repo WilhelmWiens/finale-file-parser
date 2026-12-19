@@ -104,10 +104,15 @@ def test_a_known_bracket_becomes_its_musicxml_symbol() -> None:
     assert staff_groups(doc)[0].symbol == "brace"
 
 
-def test_an_unmapped_bracket_yields_no_symbol_but_keeps_the_group() -> None:
-    """Bracket 8 has no evidence behind it. The group still exists -- dropping
-    it would lose the grouping as well as the shape."""
+def test_bracket_8_is_a_square_group() -> None:
     doc = document(others=inst_used(1, 2), details=(group(1, 2, bracket=8),))
+    assert staff_groups(doc)[0].symbol == "square"
+
+
+def test_an_unmapped_bracket_yields_no_symbol_but_keeps_the_group() -> None:
+    """A bracket id with no evidence behind it. The group still exists -- dropping
+    it would lose the grouping as well as the shape."""
+    doc = document(others=inst_used(1, 2), details=(group(1, 2, bracket=9),))
     groups = staff_groups(doc)
     assert len(groups) == 1
     assert groups[0].symbol is None

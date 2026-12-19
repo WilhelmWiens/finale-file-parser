@@ -412,6 +412,17 @@ class Part:
     name: str
     measures: tuple[Measure, ...] = ()
 
+    abbreviation: str = ""
+    """The abbreviated name, where the source gives one."""
+
+    name_display: str = ""
+    abbreviation_display: str = ""
+    """`name` / `abbreviation` with their line breaks (`\\n`), where they have any; the plain
+    fields join the lines with a space."""
+
+    name_printed: bool = True
+    """False where the source switches the staff name off."""
+
     transpose: tuple[int, int, int] | None = None
     """MusicXML's `<transpose>` as (diatonic, chromatic, octave-change), where the source
     states the staff's interval, else None. Either way the measures' `key_fifths` are the
@@ -434,6 +445,10 @@ class PartGroup:
 
     name: str = ""
     abbreviation: str = ""
+
+    name_shown: bool = True
+    """False where the source switches the group's name off: `name` then only names a merged
+    piano part and is not written beside the bracket."""
 
     one_part: bool = False
     """A two-staff piano brace whose second staff carries no name of its own: one instrument

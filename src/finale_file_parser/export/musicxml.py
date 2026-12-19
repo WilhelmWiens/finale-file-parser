@@ -145,8 +145,9 @@ def to_musicxml(score: Score, *, layout: bool = True, grand_staff: bool = True) 
     _append_part_list(root, score, units)
 
     unit = _STAFF_UNIT if layout else None
+    widest_keys = _widest_keys(score)
     for item in units:
-        _append_part(root, item.part, item.lower, unit=unit)
+        _append_part(root, item.part, item.lower, unit=unit, widest_keys=widest_keys)
 
     ET.indent(root, space="  ")
     # Text from a `.mus` can carry control bytes no XML 1.0 document may hold; one would make the
@@ -361,18 +362,60 @@ def _append_part_list(root: ET.Element, score: Score, units: list[_Unit]) -> Non
             _append_group(part_list, score.groups[group_index], number, "start")
         score_part = ET.SubElement(part_list, "score-part", id=part.id)
         name = part.name or part.id
-        if item.group is not None and not part.name:
-            name = score.groups[item.group].name or name
+        merged = score.groups[item.group] if item.group is not None else None
+        # A piano brace written as one part is named after the group where the group has a name:
+        # 4 of 4 merged parts whose group and staff names differ take the group's (`Klavier` over a
+        # staff named "Violine"; the staff's abbreviation "Piano" under the group's "Klv.").
+        if merged is not None and merged.name:
+            name = merged.name
         # A positional placeholder ("Staff 3") is an identifier, not a name worth printing. An
         # empty <part-name/> is what hides the label in MuseScore (checked by rendering):
         # `print-object="no"` and <part-name-display> are both ignored there.
         placeholder = re.fullmatch(r"Staff \d+", name) is not None
-        ET.SubElement(score_part, "part-name").text = "" if placeholder else name
+        _append_part_names(
+            score_part,
+            part,
+            "" if placeholder else name,
+            placeholder,
+            merged.abbreviation if merged is not None and merged.name else "",
+        )
         # Innermost first, so groups close in the reverse of the order they
         # opened even where several end on the same part.
         for group_index in reversed(stopping.get(index, ())):
             number = open_numbers.pop(group_index)
             ET.SubElement(part_list, "part-group", number=number, type="stop")
+
+
+def _append_part_names(
+    score_part: ET.Element, part: Part, name: str, placeholder: bool, fallback: str = ""
+) -> None:
+    """`<part-name>`, `<part-abbreviation>` and their displays, as NotePad 2012 writes them.
+
+    `print-object="no"` where the source switches the staff name off, and on the empty name of an
+    unnamed staff (NotePad writes the text "MusicXML Part" there; an empty name is what hides the
+    label in MuseScore, so the text is not copied). The display elements carry the line breaks of
+    a name set over several lines.
+    """
+    shown = part.name_printed and not placeholder
+    element = ET.SubElement(score_part, "part-name")
+    element.text = name
+    if not shown:
+        element.set("print-object", "no")
+    if part.name_display and name == part.name_display.replace("\n", " "):
+        display = ET.SubElement(ET.SubElement(score_part, "part-name-display"), "display-text")
+        display.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        display.text = part.name_display
+    if fallback or part.abbreviation:
+        abbreviation = ET.SubElement(score_part, "part-abbreviation")
+        abbreviation.text = fallback or part.abbreviation
+        if not shown:
+            abbreviation.set("print-object", "no")
+        if part.abbreviation_display and not fallback:
+            display = ET.SubElement(
+                ET.SubElement(score_part, "part-abbreviation-display"), "display-text"
+            )
+            display.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            display.text = part.abbreviation_display
 
 
 def _group_edges(
@@ -411,9 +454,9 @@ def _lowest_free(open_numbers: dict[int, str]) -> str:
 def _append_group(part_list: ET.Element, group: PartGroup, number: str, kind: str) -> None:
     element = ET.SubElement(part_list, "part-group", number=number, type=kind)
     # Schema order: group-name, group-abbreviation, group-symbol, group-barline.
-    if group.name:
+    if group.name and group.name_shown:
         ET.SubElement(element, "group-name").text = group.name
-    if group.abbreviation:
+    if group.abbreviation and group.name_shown:
         ET.SubElement(element, "group-abbreviation").text = group.abbreviation
     if group.symbol:
         ET.SubElement(element, "group-symbol").text = group.symbol
@@ -729,8 +772,29 @@ def _line_start_width(key: int, first_of_piece: bool) -> float:
     )
 
 
+def _widest_keys(score: Score) -> list[int]:
+    """The widest key signature (accidentals) any part shows at each measure.
+
+    A system's first measure is as wide on every staff, and NotePad makes room for the widest key
+    signature of its staves: `A6A3~1.MUS` exports 330 tenths for a first measure whose top staff
+    has no key and whose trumpets have two sharps, where the top staff alone gives 291.
+    """
+    widest = [0] * max((len(part.measures) for part in score.parts), default=0)
+    for part in score.parts:
+        key = 0
+        for index, measure in enumerate(part.measures):
+            key = key if measure.key_fifths is None else measure.key_fifths
+            widest[index] = max(widest[index], abs(key))
+    return widest
+
+
 def _append_part(
-    root: ET.Element, part: Part, lower: Part | None = None, *, unit: float | None = None
+    root: ET.Element,
+    part: Part,
+    lower: Part | None = None,
+    *,
+    unit: float | None = None,
+    widest_keys: list[int] | None = None,
 ) -> None:
     """One `<part>`; with `lower`, a grand staff: `part` is staff 1 and `lower` staff 2."""
     element = ET.SubElement(root, "part", id=part.id)
@@ -747,7 +811,11 @@ def _append_part(
             element,
             measure,
             divisions,
-            lead=_line_start_width(key, first) if measure.new_system or first else 0.0,
+            lead=(
+                _line_start_width(max(abs(key), widest_keys[index]) if widest_keys else key, first)
+                if measure.new_system or first
+                else 0.0
+            ),
             emit_divisions=first,
             transpose=part.transpose if first else None,
             pickup=first and pickup,
