@@ -121,6 +121,30 @@ no brace pair is merged where NotePad keeps two parts or the reverse -- "Weil au
   text "MusicXML Part" is deliberately not copied.
 
 ---
+
+## 2026-12-19 — OPEN: the five NotePad group leftovers, big-endian files, "Mein Heim im Himmel" (round 7, evidence only, no code change)
+
+- **Big-endian files:** none to check. All 7,397 `.mus` files on the share read as little-endian (`read_mus_pools`),
+  so none of the 601 NotePad exports is big-endian; `_rows_groups` returning `[]` for big-endian files loses nothing here.
+- **`Ein Jubellied`:** the same records in `Ein Jubellied - 003G [Gruppe 3]` (flags 0x8440 on the two groups over staves
+  1-2 and 1-4) are all written by NotePad; in the full score they carry 0x0440 (name not hidden) and NotePad writes neither.
+  The staves' name text blocks (34, 35) are missing from the full score (staff 1's exists in 003G). Of the 4 files with a
+  missing staff name block, `002G Piano` (hidden-name bit set) writes its group. No rule that spares the other 600 files
+  was found: 57 groups over two unnamed staves are written as we write them.
+- **`Weiss steht schon das Erntefeld`:** staff list 2, 13, 1, ...; the records over staves 1-2 and 2-1 (numbers) sit
+  at list positions 2 and 0, with staff 13 between. NotePad writes one-staff groups at the start staff of each (bracket at
+  part 0, barline-only at part 2); we write one bracket over parts 0-2. Seen once, so not coded.
+- **`78AA~1`:** a bracket over staves 1-2 (flags 0x9440) is written over staff 1 only, and the one-staff record of staff 2
+  ("T. B.") is written as a barline-only group with its abbreviation; seen once.
+- **`Generalpartitur`:** NotePad writes the bracket over staves 5-6 twice; only the list-1 copy of that record has the
+  word at +18 set (list 0's does not). `Partitur_2`: NotePad writes a barline-only group over the merged piano part and
+  takes "Klv." from the piano group copies of lists 1-7 (list 0's group says "Klavier" in both names); identical
+  piano records elsewhere (`Zünde an dein Feuer`, `Partitur - 008 Klavier`) get neither.
+- **`Mein Heim im Himmel`:** measured on the three sets, NotePad's system-start width implies 0 accidentals in this file
+  and in `isusdus` (129 measures) although the staves show two flats / one sharp; in 450 of 493 files with a key the
+  widest-key rule fits. Cause not found (not IS flags, not the transposition of staff 1).
+
+---
 ## 2026-12-18 — DECIDED: a 2001-2005 file without `NG` records keeps its staff groups in the instrument list
 
 Evidence: every little-endian 2001-2005 `.mus` in the corpus (571) paired with the 577 NotePad exports' `<part-group>` elements.
