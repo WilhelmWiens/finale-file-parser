@@ -194,12 +194,12 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     directions = jumps_by_measure(document)
     directions_below = jumps_by_measure(document, top_staff=False)
     barlines = barline_styles(document)
-    expressions = expressions_by_measure(document)
     wedges = wedges_by_measure(document)
     tempos = tempos_by_measure(document)
 
     staves = _ordered_staves(document, {staff for staff, _ in cells}, hidden_staves=hidden_staves)
     shown = set(_ordered_staves(document, {staff for staff, _ in cells}))
+    expressions = expressions_by_measure(document, set(staves))
     keys = effective_keys(document)
     unkeyed = unkeyed_staves(document)
     numbers = _measure_numbers(keys, cells)
@@ -759,6 +759,7 @@ def _place_score_wide(
         # every system, and NotePad prints `Vorspiel`, `Fine`, `D.C. al Fine` on the next part.
         visible = (shown or {}).get(measure)
         where = next((s for s in staves if visible is None or s in visible), top)
+        items = tuple(replace(item, top_only=True) for item in items)
         out[(where, measure)] = out.get((where, measure), ()) + items
     # A row-era score expression goes on every staff: what the Finale export does with it.
     for (_staff, measure), items in every.items():

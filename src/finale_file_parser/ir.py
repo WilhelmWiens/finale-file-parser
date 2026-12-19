@@ -309,6 +309,10 @@ class Expression:
     `to_ir._place_score_wide`.
     """
 
+    top_only: bool = False
+    """This is the single copy of a score-wide marking, put on the topmost part. An exporter
+    that merges a piano pair into one part repeats it on the pair's second staff."""
+
 
 @dataclass(frozen=True)
 class Wedge:

@@ -89,11 +89,13 @@ than setting a level:
 | --- | --- | --- | --- |
 | `ê` | 0xEA | forte piano | `fp` |
 | `Z` | 0x5A | forzando | `fz` |
-| `S` | 0x53 | sforzando | *not claimed* |
-| `§` | 0xA7 | sforzato | *not claimed* |
+| `S` | 0x53 | sforzando | `sf` (from NotePad's `.mus` exports, 2026-12-19) |
+| `§` | 0xA7 | sforzato | `sfz` (same) |
 | `\x8d` | 0x8D | sforzato | *not claimed* |
 
-**Three are deliberately unnamed.** `§` and `\x8d` have the *same* `descStr`, so
+**One is deliberately unnamed.** (`S` and `§` are named from NotePad's exports of `.mus` files, see `docs/DECISIONS.md`, 2026-12-19; the file itself cannot say it.)
+
+The original reasoning, kept for the unnamed one: `§` and `\x8d` have the *same* `descStr`, so
 the file does not say which is which, and *sforzando* is written `sf` and `sfz`
 both. Naming them needs evidence this project does not have.
 

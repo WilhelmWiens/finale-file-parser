@@ -197,11 +197,11 @@ def test_an_unidentified_glyph_is_still_carried() -> None:
     doc = document(
         *library(),
         definition(60, category_id=DYNAMICS_CATEGORY, desc="sforzato"),
-        text(60, "^fontMus(Font0,0)§"),
+        text(60, "^fontMus(Font0,0)\x8d"),
         assignment(6, 60),
     )
     (found,) = expressions_by_measure(doc)[(1, 6)]
-    assert found.text == "§"
+    assert found.text == "\x8d"
     assert found.marking is None
     assert found.category == "dynamics"
 

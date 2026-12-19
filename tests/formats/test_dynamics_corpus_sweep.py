@@ -244,19 +244,14 @@ def test_the_ladder_is_even_and_the_anchors_land(reading: _Reading) -> None:
     assert dynamic_for("ff") is None
 
 
-def test_the_two_sforzato_glyphs_are_left_unnamed() -> None:
-    """The file gives `§` and `\\x8d` the same description, so which is which is
-    not established. A future edit that names one must bring evidence; this test
-    exists so that doing it silently fails.
+def test_only_the_sforzato_glyph_with_nothing_to_tell_it_apart_is_left_unnamed() -> None:
+    """The file gives `§` and `\\x8d` the same description. `§` is `sfz` on the evidence of
+    NotePad's exports of `.mus` files (docs/DECISIONS.md, 2026-12-19); `\\x8d` has none and
+    stays unnamed until it does.
     """
-    sforzato = [d for d in DYNAMICS if d.name == "sforzato"]
-    assert len(sforzato) == 2, f"expected two glyphs described 'sforzato', got {sforzato}"
-    assert {d.glyph for d in sforzato} == {"§", "\x8d"}
-    named = [d for d in sforzato if d.marking is not None]
-    assert not named, (
-        f"a marking was claimed for {named} -- descStr does not distinguish the two "
-        "sforzato glyphs, so naming one needs evidence from outside the file"
-    )
+    sforzato = {d.glyph: d.marking for d in DYNAMICS if d.name == "sforzato"}
+    assert sforzato == {"§": "sfz", "\x8d": None}
+    assert marking_of("S") == "sf"
 
 
 def test_maestro_dynamics_holds_only_the_levelled_ones() -> None:

@@ -1065,6 +1065,11 @@ def _append_measure(
     if lower is not None:
         spent = _voice_length(measure.voices[-1], divisions) if measure.voices else 0
         _append_backup(element, spent)
+        # A once-only mark of the top part is NotePad's to repeat on a piano pair's second staff
+        # (`111pno.MUS`: every `rit.`, `accel.` and tempo word twice in the one part).
+        repeated = tuple(e for e in measure.expressions if e.top_only)
+        if repeated:
+            lower = replace(lower, expressions=repeated + lower.expressions)
         _append_staff_body(element, lower, divisions, 2)
 
     _append_barline(element, measure, "right")
@@ -1234,6 +1239,14 @@ def _append_event(
 
 def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = None) -> None:
     """A `<harmony>` before the note it sits over: root, kind, optional bass."""
+    if harmony.kind == "words":
+        # A chord with no playback to name its quality: root letter and printed suffix, as words.
+        accidental = {1: "#", -1: "b", 2: "##", -2: "bb"}.get(harmony.root_alter, "")
+        direction = ET.SubElement(element, "direction", placement="above")
+        words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
+        words.text = harmony.root_step + accidental + (harmony.text or "")
+        _put_staff(direction, staff)
+        return
     node = ET.SubElement(element, "harmony")
     root = ET.SubElement(node, "root")
     ET.SubElement(root, "root-step").text = harmony.root_step

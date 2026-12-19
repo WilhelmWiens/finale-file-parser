@@ -34,7 +34,16 @@ from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.key import KeySignature
 from finale_file_parser.ir import Harmony
 
-__all__ = ["ChordSymbol", "chord_symbols_by_entry", "harmony_in_key", "kind_for_intervals"]
+__all__ = [
+    "WORDS_KIND",
+    "ChordSymbol",
+    "chord_symbols_by_entry",
+    "harmony_in_key",
+    "kind_for_intervals",
+]
+
+WORDS_KIND = "words"
+"""A chord whose suffix has no playback: shown as words, not as a harmony."""
 
 _ASSIGN = "chordAssign"
 _SUFFIX = "chordSuffix"
@@ -124,6 +133,19 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
             continue
         intervals = _intervals(suffix) if suffix is not None else (4, 7)
         if intervals is None:
+            # A suffix with a printed text and no playback (`n`, `M7` in `005mel.MUS`) names no
+            # quality: NotePad prints the root letter and the text as words, in the chord's font.
+            printed = _text(suffix) if suffix is not None else None
+            if not printed:
+                continue
+            out.setdefault(entnum, []).append(
+                ChordSymbol(
+                    root_degree=root & _DEGREE,
+                    root_alter=_signed_nibble(root),
+                    kind=WORDS_KIND,
+                    text=printed,
+                )
+            )
             continue
         kind = kind_for_intervals(intervals)
         # A plain major triad prints nothing; a lone letter there (kc400 draws `n`) is a glyph

@@ -98,8 +98,8 @@ seventh rungs, which is where forte and piano belong in a ten-step ladder.
 ACCENT_DYNAMICS: tuple[Dynamic, ...] = (
     Dynamic("ê", "forte piano", "fp", None),
     Dynamic("Z", "forzando", "fz", None),
-    Dynamic("S", "sforzando", None, None),
-    Dynamic("§", "sforzato", None, None),
+    Dynamic("S", "sforzando", "sf", None),
+    Dynamic("§", "sforzato", "sfz", None),
     Dynamic("\x8d", "sforzato", None, None),
 )
 """The five that shape an attack instead of setting a level, so the shipped
@@ -107,11 +107,12 @@ library gives them no `value`. A user can still set one -- one corpus document
 gives its *sforzando* 88 with `playType='amplitude'` -- so `None` here means
 "no default", not "never has one".
 
-Three are left unabbreviated on purpose. Two glyphs -- `§` and `\\x8d` -- both
-read `sforzato` in `descStr`, so the file does not say which is which, and
-*sforzando* is written `sf` and `sfz` both. Naming them needs evidence this
-project does not have; the glyphs and the file's own words are recorded so the
-gap is visible rather than guessed.
+Two of the three are named from NotePad 2012's own exports of `.mus` files, not from the file:
+`S` is `sf` (`Meister, es toben die Winde.MUS` 7 of 7, `Siegend schreitet Jesus - 002 Flöte 2.MUS`
+1 of 1) and `§` is `sfz` (`Wie herrlich ist die himmlische Pracht.MUS` 7 of 7, `MEIS005.MUS` and
+`MEIS007.MUS` 4 of 4 each, `Sieh' ich stehe vor der Tür Nr. 116.MUS` 1 of 1). The file cannot say
+it (`§` and `\\x8d` both read `sforzato` in `descStr`); `\\x8d` has no such evidence and stays
+unnamed.
 """
 
 OTHER_DYNAMICS: tuple[Dynamic, ...] = (Dynamic("subito p", "subito piano", "subito p", 49),)

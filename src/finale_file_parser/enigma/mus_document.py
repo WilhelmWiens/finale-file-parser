@@ -758,12 +758,21 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
         for (tag, cmper), record in rows.others.items()
         if tag == "DT" and len(record.payload) >= _ROWS_EXPR_SLOT
     }
+    inline_numbers = {
+        str(cmper)
+        for (tag, cmper), record in rows.others.items()
+        if tag == "DT" and str(cmper) not in present and len(record.payload) > _ROWS_EXPR_SLOT
+    }
     marked = []
     for item in out:
         if item.tag == "expression" and "fontMus" not in item.text:
             glyph = plain_text(item.text)
             symbol = len(glyph) == 1 and _in_symbol_font(item, fonts, inline_font)
-            if len(glyph) == 1 and dynamic_for(glyph) is not None:
+            if (
+                len(glyph) == 1
+                and dynamic_for(glyph) is not None
+                and not _in_text_font(item, fonts, inline_font, inline_numbers)
+            ):
                 item = replace(item, text="^fontMus(0)" + glyph)
             if symbol:
                 item = replace(item, fields={**item.fields, "symbol": "1"})
@@ -773,6 +782,28 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
 
 _NUMERIC_FONT_COMMAND = re.compile(r"^\^[^\x00-\x7f]([\x01-\x11]{4})")
 _NAMED_FONT_COMMAND = re.compile(r"^\^font\(([^,)]*)")
+
+
+def _in_text_font(
+    item: Record, fonts: dict[int, str], inline_font: dict[int, int], inline_numbers: set[str]
+) -> bool:
+    """Is this text set in a named font that is not a symbol font?"""
+    named = _NAMED_FONT_COMMAND.match(item.text)
+    if named:
+        # `Font0` is the file's font number 0 under a placeholder name, not a font.
+        return not re.fullmatch(r"Font\d+", named.group(1)) and not is_symbol_font_name(
+            named.group(1)
+        )
+    numeric = _NUMERIC_FONT_COMMAND.match(item.text)
+    if numeric:
+        index = sum((ord(c) - 1) << (4 * (3 - i)) for i, c in enumerate(numeric.group(1)))
+        name = fonts.get(index, "")
+        return bool(name) and not is_symbol_font_name(name)
+    number = item.attrs.get("number") or ""
+    if number not in inline_numbers:
+        return False
+    name = fonts.get(inline_font.get(int(number), -1), "")
+    return bool(name) and not is_symbol_font_name(name)
 
 
 def _in_symbol_font(item: Record, fonts: dict[int, str], inline_font: dict[int, int]) -> bool:
@@ -3358,8 +3389,13 @@ def _staff_list_targets(rows: MusRows, flags: int) -> tuple[int, ...]:
     for the other bits), a mark with 0x10 set shows on its own staff (own-staff match in 70, 46
     and 22 of the list cases that decide it, none for the list reading). Bit 0x04 with an
     all-staves list shows on the top staff only (`000 O godi.MUS`: `Andante`, `rit.`, `Fine`
-    appear once, in the first part); so do the other all-staves lists, with exceptions. Without a
-    `DC` the low byte stays a staff number, and 0 an unrestricted mark (every staff).
+    appear once, in the first part); so do the other all-staves lists, with exceptions. A list
+    of named staves shows on every staff it names, whatever the 0x04 bit says (round 6: the bit
+    cut a list to its first staff, so a part file whose staff was not the first showed nothing;
+    big set words 0.871 -> 0.876, dynamics 0.902 -> 0.931). With the 0x04 bit, a low byte that
+    names no `DC` shows nowhere (the 0x04nn copies of a band-template file, which NotePad omits:
+    `Tutti`, 9 of 9 parts), and 0 is an unrestricted mark (every staff). Without the bit it stays
+    a staff number.
     """
     low = flags & 0xFF
     high = flags >> 8
@@ -3367,10 +3403,11 @@ def _staff_list_targets(rows: MusRows, flags: int) -> tuple[int, ...]:
         return (low,)
     record = rows.others.get(("DC", low))
     if record is None or len(record.payload) < 2:
-        return (low,)
+        # The 0x04 bit with a number that names no list is a copy for a staff the file keeps no
+        # list for: NotePad shows none of them (`Budjtje bodri.MUS`, `Kornett (Bb) 1`: 0x040b).
+        return () if high & _DY_TOP_ONLY else (low,)
     payload = record.payload
     words = [_u16(payload, at, rows.byte_order) for at in range(0, len(payload) - 1, 2)]
-    top_only = bool(high & _DY_TOP_ONLY)
     if words[0] == _ALL_STAVES:
         # An all-staves list prints once, on the top staff, unless the score says otherwise: 22
         # of the 31 marks (words of 5+ letters, 3+ parts) NotePad exports from one are in one
@@ -3383,7 +3420,7 @@ def _staff_list_targets(rows: MusRows, flags: int) -> tuple[int, ...]:
         if word in (0, _ALL_STAVES):
             break
         staves.append(word)
-    return tuple(staves[:1] if top_only else staves) or (low,)
+    return tuple(staves) or (low,)
 
 
 _ROWS_EXPR_SLOT = 12

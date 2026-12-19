@@ -42,6 +42,12 @@ _TAG = "tempoChange"
 _EDU_PER_WHOLE = 4096
 _RELATIVE = 0x0001
 _KNOWN_FLAGS = _RELATIVE | 0x8000
+_RAMP_EDU = 512
+"""A change this close (half a quarter) after the previous one in its measure is a step of a
+gradual change, which NotePad 2012 does not write: `Das ist der Tag_Gesang.mus` holds 80.0 and
+then 79.5, 79.0 ... every 256 EDU and NotePad exports `<sound tempo="80"/>` and no other;
+`Stille Nacht, Heilige Nacht - 001G [Gruppe 1].MUS` holds 11 steps from 57.9 to 41.5 and NotePad
+writes only the 60 at the start (three parts) and `rit.` as words."""
 _MIN_BPM = 10.0
 _MAX_BPM = 500.0
 
@@ -70,7 +76,15 @@ def tempos_by_measure(document: EnigmaDocument) -> dict[int, tuple[Tempo, ...]]:
     found.sort()
     out: dict[int, list[Tempo]] = {}
     current: float | None = None
+    previous: tuple[int, int] | None = None
     for measure, edu, bpm in found:
+        step = (
+            previous is not None and previous[0] == measure and 0 < edu - previous[1] <= _RAMP_EDU
+        )
+        previous = (measure, edu)
+        if step:
+            # One step of a gradual change (a ritardando played as a run of small tempo changes).
+            continue
         if bpm == current:
             continue
         current = bpm
