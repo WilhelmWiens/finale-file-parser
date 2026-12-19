@@ -10,6 +10,69 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-19 — DECIDED: later layers of a 3.x file by alignment, not by gated cursors (round 6)
+
+**Context.** Round 5 read the frames no hold names (the later layers) with a cursor over them and
+three gates fitted to a handful of files: short-frame lookahead only when the plain cursor placed
+under 0.7 of the frames and they were at least 0.9 of the holds and it added a fifth; a made-order
+cursor taken only when it placed more; copies at a fixed distance only when mirrored. The gates
+kept `Der Herr ist mein Hirte`, `In diese schwere`, `W nebe Pakoi` at baseline and let
+`Es kommt der Tag` stay at pitch 0.59 although a mirrored reading was known to give 0.71.
+
+**Found.** No file feature told the gates apart: the frame counts, the shares of short frames, the
+spread of shift distances, whether the frame numbers follow word 3 (0.92 to 1.00 in all of them) and
+whether the mirrored copies cover every frame were tried and read the same for `Hoch tut euch
+auf/Chor` (copies right, cursor right) and `Es kommt der Tag` (copies better). What does tell a
+reading right is how well its frames fit their holds. Checked against NotePad's export by
+matching each hold's second-layer melodic intervals with the frames (`Deti wischnewo Otza`,
+`Der Herr ist mein Hirte`, `O ti`): the later layers come in the order of the holds' *first
+frames* (staff 2's holds m. 10-17 have first frames below staff 1's, and their second layers
+37-44 lie below staff 1's 45-52; the made order and the staff order say the opposite), and
+a staff with no later layer in some measures (rests, deleted frames) simply has fewer holds
+than frames.
+
+**Decided.** `_later_layers_in_order` aligns, in each of four orders of the holds (measure, creation
+per staff, word 3 over all staves, first frame; `_align_layers`), the holds with the free frames:
+monotone, holds and frames skipped on either side, scored per pair by `_layer_fit` (8 a frame as long
+as the hold's first frame, 4 one at least half as long, +1 for the same rhythm, the entries' lengths
+and note counts). The copies at a fixed distance (`_layers_by_shift`) are a fifth reading. The
+reading with the best summed fit wins, a tie keeping the earlier one. The two cursors, `look`
+and `_mirrored` are gone. Kept, as a threshold fitted to two files and said so in the code: with
+fewer free frames than 0.9 of the holds the old plain cursor (`_later_layers_plain`) stays
+(`Der Herr`: 79 frames, 90 holds, pitch 0.79 -> 0.74 with the alignment; `Klavier (fuer Kinder)`: 142 frames,
+163 holds, notes 0.94 -> 0.69, pitch 0.97 -> 0.71).
+
+**Results** (bundle of the final commit, full sets, against `r6_base`; pitch and exact fall in
+no file in any set). small: `psalm47` pitch 0.92 -> 1.00, exact 0.91 -> 0.99 (the two layer-3
+frames of staff 2 m. 68 now follow from the lengths). r2, pitch / exact: `Es kommt der Tag`
+0.59 -> 0.80 / 0.68 -> 0.81, `O ti` 0.67 -> 0.90 / 0.59 -> 0.85, `Der auferstandne Jesus` 0.24 -> 0.98,
+`Duch, pilajuscvhim Agnjom` 0.71 -> 0.94, `Obraschenije` 0.87 -> 1.00, `W nebe Pakoi` 0.83 -> 0.97, `Deti
+wischnewo Otza` 0.82 -> 0.92, `In diese schwere` 0.81 -> 0.91, `AUFMERCR` 0.73 -> 0.88, `kc202` 0.84 -> 0.99,
+`Jesus, wir danken dir` 0.94 -> 1.00, `In dem Herzen ist Ruh (2)` 0.86 -> 0.92; pitch r2 0.932 -> 0.968,
+exact 0.917 -> 0.952. big: `Chor.MUS` (Hoch tut euch auf) exact 0.99 -> 1.00, nothing else moves.
+Small-set hashes: 133 of 140 convert as before; only `psalm47.mus` changes.
+`O ti` staff 2 m. 1 takes frame 118 (1024 EDU like its pickup first frame 75, an octave below it
+in NotePad's export), not 115 or 117, which are 3072 long.
+
+**Falling files.** `In dem Herzen ist Ruh (2)` notes 0.98 -> 0.88 (464 notes against NotePad's 408,
+417 before; pitch and exact rise 0.06): 81 frames for 81 holds are all placed, NotePad's export shows
+fewer of them; not found why. `kc202` notes 1.00 -> 0.98 (80 of 82 notes; pitch 0.84 -> 0.99),
+`O ti` 967 -> 959 of 966 and `psalm47` 1093 -> 1092 of 1095 are one to eight notes, against large
+gains in pitch. `Dein Name Herr_Gesang` pclass 0.944 -> 0.934 (pitch unchanged, exact up);
+lyrics `AUFMERCR` 1.00 -> 0.97 and `In diese schwere` 0.97 -> 0.95 (the syllables follow the notes
+that are now placed: pitch +0.15 / +0.10).
+
+**Not fixed.** `kc011o3`, `kc011`: the frames come two per hold (layers 2 and 3 side by side, 4096
+and 3072 EDU), one frame per hold is read. `Der Herr`: the staves whose first layer is a rest take
+frames they do not own (3 staves, blocks at distance 15). Files with far fewer free frames
+than holds hold exactly the missing notes in them (`DuGrosse` 83 frames carrying 395 of the 395
+missing notes, `kc100` 35 of 35, `Menschen die ihr/Begleitung` 79 of 79) but taking
+them by alignment with the gate off lost pitch in 8 files (`G_Gnade` 0.95 -> 0.69,
+`wawdhech` 0.99 -> 0.44, `o_mol`, `007_tag`, `So sehr hat Gott`, `Partitur - 008 Klavier`, `45KAKPRE`,
+`Klavier`), so the 0.85 gate in `usable` stays.
+
+---
+
 ## 2026-12-18 — DECIDED: a 2001-2005 file without `NG` records keeps its staff groups in the instrument list
 
 Evidence: every little-endian 2001-2005 `.mus` in the corpus (571) paired with the 577 NotePad exports' `<part-group>` elements.

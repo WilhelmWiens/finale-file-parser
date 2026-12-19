@@ -2416,11 +2416,21 @@ single staff of four or more framed holds with between half and all as many free
 starts late; `Jesus ist erstanden/Chor.MUS`). See `docs/DECISIONS.md`.
 
 Round 5 (`Hoch tut euch auf/Chor.MUS`, `O ti, prastranstwom.MUS`): only the staves the score lists
-(`IU` 0) count and take frames, a hold's layer 2 may be shorter than its measure when the next free
-frame fits the next hold, a third order is tried (all holds in word-3 order, one cursor), staves
-are left out when the others' holds are exactly as many as the free frames, and where the free
-frames sit a fixed distance from the first-layer frames of runs of neighbouring holds (a copied
-block) that reading is taken whole (`_layers_by_shift`)."""
+(`IU` 0) count and take frames, a third order is tried (all holds in word-3 order, one cursor),
+staves are left out when the others' holds are exactly as many as the free frames, and where the
+free frames sit a fixed distance from the first-layer frames of runs of neighbouring holds (a
+copied block) that reading is taken whole (`_layers_by_shift`).
+
+Round 6 replaces the cursor and its gates (`look`, a made-order cursor taken only when the plain
+reading placed under 0.7 of the frames, the copies taken only when mirrored) by one reading: in
+each of four orders of the holds (measure order, creation order per staff, word-3 order over all
+staves, the order of the first frames) the holds and the free frames are aligned (`_align_layers`):
+a frame goes to a hold after the frames of the holds before it, holds without a later layer and
+stale frames are skipped, and the alignment with the most frames that fit wins. A frame fits a
+hold when it is as long as the hold's first frame (8), or at least half as long (4: a layer that
+stops early), plus 1 when it repeats the first layer's rhythm. The reading of the four orders and
+of the copies whose frames fit best is kept, a tie keeping the earlier one. Not told by anything in
+the file, and so left to the old cursor: files with fewer free frames than 0.9 of the holds."""
 
 
 def _shown_staves(rows: MusRows) -> set[int]:
@@ -2502,54 +2512,59 @@ def _later_layers_in_order(
         holds = usable(everyone)
     if holds is None:
         return gfholds
-    # Two orders to try: measure order, and the order the holds were made (word 3), staff by
-    # staff. The frames are written in the second in `kc307.MUS` (measures 13-17 made first) and
-    # `Priklonis ko me, o Bosche.MUS` (staff 2 first); in `Es kommt der Tag.MUS` not. The reading
-    # under which more holds find a frame that fits its measure is kept; when both use every unnamed
-    # frame (`Priklonis`, 23 of 23) the creation order wins, else a tie keeps measure order.
     holds = _staves_filling(holds, len(free))
+    # Frames fewer than 0.9 of the holds: some holds have no later layer, and which ones the
+    # frames do not say (`Der Herr ist mein Hirte.MUS`: 79 frames, 90 holds, `Klavier (fuer
+    # Kinder).MUS`: 142 frames, 163 holds; an alignment placed every frame, notes 0.94 -> 0.69
+    # and pitch 0.97 -> 0.71 for Klavier). The cursor, which stops at the first frame that fits
+    # no hold, stays there: a threshold, fitted to these two files.
+    if 10 * len(free) < 9 * len(holds):
+        return _with_frames(gfholds, _later_layers_plain(holds, free, frames, by_num, rows))
+    # Each order is read as an alignment of the holds with the free frames (`_align_layers`); copies
+    # at a fixed distance (`_layers_by_shift`) are the one reading that is not in order. The
+    # reading whose frames fit their holds best wins, a tie keeping the earlier one.
+    by_measure = sorted(holds, key=lambda r: (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])))
+    readings = [
+        _align_layers(ordered, free, frames, by_num, rows)
+        for ordered in (
+            by_measure,
+            _in_creation_order(rows, holds),
+            _made_order(rows, holds),
+            _in_frame_order(holds),
+        )
+    ]
+    readings.append(_layers_by_shift(holds, free, frames, by_num, rows))
+    given: dict[tuple[int, int], dict[str, str]] = {}
+    best = -1
+    for trial in readings:
+        score = _layers_score(trial, holds, frames, by_num, rows)
+        if score > best:
+            given, best = trial, score
+    return _with_frames(gfholds, given)
+
+
+def _later_layers_plain(
+    holds: list[Record],
+    free: list[int],
+    frames: dict[int, tuple[int, int, int | None]],
+    by_num: dict[int, Record],
+    rows: MusRows,
+) -> dict[tuple[int, int], dict[str, str]]:
+    """The later layers by a cursor over the free frames, in measure order or the order made.
+
+    The reading under which more holds find a frame that fits its measure is kept; when both use
+    every unnamed frame (`Priklonis ko me, o Bosche.MUS`, 23 of 23) the creation order wins, else a
+    tie keeps measure order.
+    """
     by_measure = sorted(holds, key=lambda r: (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])))
     given: dict[tuple[int, int], dict[str, str]] = {}
-    runs = (
-        (by_measure, True),
-        (_in_creation_order(rows, holds), True),
-        (_made_order(rows, holds), False),
-    )
-    # The made order (one cursor over all holds) belongs to the second reading only.
-    plain = runs[:2]
-    for ordered, split in plain:
-        trial = _give_later_layers(ordered, free, frames, by_num, rows, split)
+    for ordered in (by_measure, _in_creation_order(rows, holds)):
+        trial = _give_later_layers(ordered, free, frames, by_num, rows)
         # The order of the staves' own runs wins a tie.
         ties = len(trial) == len(free) and given != trial and bool(given)
         if len(trial) > len(given) or ties:
             given = trial
-    # A short layer frame that fits no hold is taken by the current hold when the next frame fits
-    # the next (`_LATER_LAYERS`; `Hoch tut euch auf/Chor.MUS`: 11 -> 216 of 216 frames, 297 -> 597
-    # notes; `Es kommt der Tag.MUS` 33 -> 62). Only for a stalled cursor, every hold having a
-    # frame to take: where the plain reading placed 0.7 of the frames or more, or the frames are
-    # fewer than 0.9 of the holds, or it adds less than a fifth, the extra frames are stale ones
-    # (`Der Herr ist mein Hirte.MUS` 79 frames, 90 holds: pitch 0.79 -> 0.57; `In diese schwere,
-    # ernste Zeit.mus` 59 -> 63 of 66: 0.81 -> 0.62; `W nebe Pakoi.MUS` 18 -> 19: 0.83 -> 0.72;
-    # `In dem Herzen ist Ruh (2).MUS` 60 -> 81: notes 0.98 -> 0.88).
-    stalled = 10 * len(given) < 7 * len(free)
-    if stalled and 10 * len(free) >= 9 * len(holds):
-        best = given
-        for ordered, split in runs:
-            trial = _give_later_layers(ordered, free, frames, by_num, rows, split, True)
-            if len(trial) > len(best):
-                best = trial
-        if 5 * len(best) >= 6 * len(given):
-            given = best
-    # Copies of the first layer at a fixed distance, mirrored (`_layers_by_shift`), when they
-    # account for every free frame.
-    shifted = _layers_by_shift(holds, free, frames, by_num, rows)
-    if (
-        (stalled or len(given) < len(free))
-        and len(shifted) == len(free)
-        and _mirrored(shifted, holds)
-    ):
-        given = shifted
-    return _with_frames(gfholds, given)
+    return given
 
 
 def _with_frames(
@@ -2574,6 +2589,147 @@ def _with_frames(
     return out
 
 
+_MAX_ALIGN_CELLS = 3_000_000
+
+
+def _rhythm(
+    number: int, frames: dict[int, tuple[int, int, int | None]], by_num: dict[int, Record]
+) -> tuple[tuple[int, int], ...]:
+    """The (duration, notes) of a frame's entries, grace notes aside."""
+    out: list[tuple[int, int]] = []
+    at = frames[number][0]
+    for _ in range(len(by_num) + 1):
+        record = by_num.get(at)
+        if record is None:
+            break
+        if "graceNote" not in record.fields:
+            out.append(
+                (
+                    int(str(record.fields.get("dura", "0"))),
+                    int(str(record.fields.get("numNotes", "0"))),
+                )
+            )
+        if at == frames[number][1]:
+            break
+        at = int(record.attrs["next"])
+    return tuple(out)
+
+
+def _layer_fit(
+    record: Record,
+    frame: int,
+    frames: dict[int, tuple[int, int, int | None]],
+    by_num: dict[int, Record],
+    rows: MusRows,
+    cache: dict[int, tuple[tuple[int, int], ...]],
+) -> int:
+    """How well `frame` suits `record` as a later layer: 0 no, 4 shorter, 8 as long, +1 same rhythm.
+
+    The frame is as long as the hold's first frame (or its measure, for a hold with none); one at
+    least half as long is a layer that stops early; a hold with no first frame also takes a pickup
+    (start time and length fill the measure). A later layer often repeats the rhythm of the first
+    (`_LATER_LAYERS`).
+    """
+    first = frames.get(int(str(record.fields.get("frame1", 0))))
+    wanted = (
+        _frame_edu(first, by_num)
+        if first is not None
+        else _measure_edu(rows, int(record.attrs["cmper2"]))
+    )
+    span = frames[frame]
+    edu = _frame_edu(span, by_num)
+    if edu <= 0:
+        return 0
+    if edu == wanted or (first is None and span[2] is not None and span[2] + edu == wanted):
+        weight = 8
+    elif wanted > edu >= wanted / 2:
+        weight = 4
+    else:
+        return 0
+    if first is not None:
+        number = int(str(record.fields["frame1"]))
+        if number not in cache:
+            cache[number] = _rhythm(number, frames, by_num)
+        if frame not in cache:
+            cache[frame] = _rhythm(frame, frames, by_num)
+        weight += cache[number] == cache[frame]
+    return weight
+
+
+def _align_layers(
+    ordered: list[Record],
+    free: list[int],
+    frames: dict[int, tuple[int, int, int | None]],
+    by_num: dict[int, Record],
+    rows: MusRows,
+) -> dict[tuple[int, int], dict[str, str]]:
+    """The later-layer frames of `ordered`, by the alignment with the free frames that fits best.
+
+    Holds and free frames each come in an order, and a frame belongs to a hold after the frames
+    of the holds before it: a monotone alignment, holds without a later layer and frames of no
+    hold (stale ones) skipped on either side, scored by `_layer_fit`. Among equal alignments the
+    one that takes the later holds wins (a staff whose second layer starts late).
+    """
+    cells = (len(ordered) + 1) * (len(free) + 1)
+    if cells > _MAX_ALIGN_CELLS:
+        return {}
+    cache: dict[int, tuple[tuple[int, int], ...]] = {}
+    width = len(free) + 1
+    best = [0] * cells
+    for i in range(len(ordered) - 1, -1, -1):
+        record = ordered[i]
+        for j in range(len(free) - 1, -1, -1):
+            here = best[(i + 1) * width + j]
+            if best[i * width + j + 1] > here:
+                here = best[i * width + j + 1]
+            fit = _layer_fit(record, free[j], frames, by_num, rows, cache)
+            if fit:
+                via = fit + best[(i + 1) * width + j + 1]
+                if via > here:
+                    here = via
+            best[i * width + j] = here
+    pairs: list[tuple[int, int]] = []
+    i = j = 0
+    while i < len(ordered) and j < len(free):
+        here = best[i * width + j]
+        if here == best[(i + 1) * width + j]:
+            i += 1
+        elif here == best[i * width + j + 1]:
+            j += 1
+        else:
+            pairs.append((i, j))
+            i += 1
+            j += 1
+    given: dict[tuple[int, int], dict[str, str]] = {}
+    for i, j in pairs:
+        record = ordered[i]
+        slot = next((n for n in (2, 3, 4) if f"frame{n}" not in record.fields), None)
+        if slot is not None:
+            given[(int(record.attrs["cmper1"]), int(record.attrs["cmper2"]))] = {
+                f"frame{slot}": str(free[j])
+            }
+    return given
+
+
+def _layers_score(
+    given: dict[tuple[int, int], dict[str, str]],
+    holds: list[Record],
+    frames: dict[int, tuple[int, int, int | None]],
+    by_num: dict[int, Record],
+    rows: MusRows,
+) -> int:
+    """The summed `_layer_fit` of the frames `given` gives its holds."""
+    cache: dict[int, tuple[tuple[int, int], ...]] = {}
+    total = 0
+    for record in holds:
+        extra = given.get((int(record.attrs["cmper1"]), int(record.attrs["cmper2"])))
+        if extra is not None:
+            total += _layer_fit(
+                record, int(next(iter(extra.values()))), frames, by_num, rows, cache
+            )
+    return total
+
+
 def _give_later_layers(
     ordered: list[Record],
     free: list[int],
@@ -2581,7 +2737,6 @@ def _give_later_layers(
     by_num: dict[int, Record],
     rows: MusRows,
     split: bool = True,
-    look: bool = False,
 ) -> dict[tuple[int, int], dict[str, str]]:
     """The later-layer frames each hold of `ordered` takes, with a cursor over `free`.
 
@@ -2620,17 +2775,7 @@ def _give_later_layers(
             # A hold with no layer-1 frame holds its first frame in layer 2 (`_LATER_LAYERS`).
             slot = next((n for n in (2, 3, 4) if f"frame{n}" not in record.fields), None)
             frame = free[at]
-            short = 0 < _frame_edu(frames[frame], by_num) < lengths[position]
-            following = position + 1 < len(group) and at + 1 < len(free)
-            if slot is not None and (
-                fits(record, position, frame)
-                or (
-                    look
-                    and short
-                    and following
-                    and fits(group[position + 1], position + 1, free[at + 1])
-                )
-            ):
+            if slot is not None and fits(record, position, frame):
                 given[(int(record.attrs["cmper1"]), int(record.attrs["cmper2"]))] = {
                     f"frame{slot}": str(frame)
                 }
@@ -2790,32 +2935,24 @@ def _layers_by_shift(
 _USUAL_SHIFT = 10
 
 
-def _mirrored(given: dict[tuple[int, int], dict[str, str]], holds: list[Record]) -> bool:
-    """Whether second layers lie both above and below their holds' first frames, a tenth each.
-
-    One block of frames after another (the first layers, then the second) has a fixed distance
-    trivially, however the two are lined up, and the cursor over the free frames already reads it;
-    blocks copied in both directions (`O ti, prastranstwom.MUS`, `Es kommt der Tag.MUS`) do not.
-    """
-    first = {
-        (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])): int(str(r.fields["frame1"]))
-        for r in holds
-        if "frame1" in r.fields
-    }
-    signs = [int(v["frame2"]) > first[key] for key, v in given.items() if key in first]
-    below = signs.count(False)
-    return min(below, len(signs) - below) * _MIRROR_SHARE >= len(signs)
-
-
-_MIRROR_SHARE = 10
-
-
 def _made_order(rows: MusRows, holds: list[Record]) -> list[Record]:
     """`holds` in the order they were made, over all staves (word 3; a hold with none first)."""
     return sorted(
         holds,
         key=lambda r: (
             _gf_creation_number(rows, r),
+            int(r.attrs["cmper1"]),
+            int(r.attrs["cmper2"]),
+        ),
+    )
+
+
+def _in_frame_order(holds: list[Record]) -> list[Record]:
+    """`holds` in the order of their first frames (a hold with none last, in measure order)."""
+    return sorted(
+        holds,
+        key=lambda r: (
+            int(str(r.fields.get("frame1", 1 << 30))),
             int(r.attrs["cmper1"]),
             int(r.attrs["cmper2"]),
         ),
