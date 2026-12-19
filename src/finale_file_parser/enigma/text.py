@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 from finale_file_parser.enigma.document import EnigmaDocument
 
-__all__ = ["StaffNames", "file_info", "plain_text", "staff_names", "text_block"]
+__all__ = ["StaffNames", "file_info", "name_text", "plain_text", "staff_names", "text_block"]
 
 _MARKUP = re.compile(r"\^[A-Za-z]+\([^)]*\)")
 """An Enigma text command as EnigmaXML writes it: a caret, a name, and
@@ -62,6 +62,12 @@ class StaffNames:
 
     full: str = ""
     abbreviated: str = ""
+    full_display: str = ""
+    """The full name with its line breaks (`\\n`), where it has any; `full` joins the lines with
+    a space."""
+    abbreviated_display: str = ""
+    hidden: bool = False
+    """The staff's name is not printed (the staff-name display is off)."""
 
 
 def plain_text(markup: str) -> str:
@@ -93,35 +99,79 @@ def text_block(document: EnigmaDocument, number: int) -> str | None:
     return None
 
 
-def _named(document: EnigmaDocument, record_field: object) -> str:
+_NAME_INSERTS = (("^flat()", "b"), ("^sharp()", "#"), ("^\u2019", "b"))
+"""Accidental characters in an instrument name as NotePad 2012 writes them in `<part-name>`:
+"Trumpet in B^flat()" and the Maestro flat `^’` of a `.mus` both come out as "Trumpet in Bb"
+(219 of 219 names and abbreviations with a flat letter agree in the three NotePad sets; no sharp
+in a name was met)."""
+
+
+def name_text(markup: str) -> str:
+    """A name's plain text: `plain_text`, with the accidental characters written as letters."""
+    for old, new in _NAME_INSERTS:
+        markup = markup.replace(old, new)
+    return re.sub(r"\^[A-Za-z]+\s*$", "", plain_text(markup)).strip()
+
+
+def _named(document: EnigmaDocument, record_field: object) -> tuple[str, str]:
+    """A staff or group name as (one line, lines joined by `\\n` or "" for a one-line name).
+
+    NotePad 2012 turns a line break into one space and keeps every other space of the line:
+    `Kornett (B^flat()) 1\\r\\n<23 spaces>2` is "Kornett (Bb) 1" + 24 spaces + "2" in its
+    `<part-name>`, with the broken text in `<part-name-display>` (20 of 20 such names).
+    """
     if not isinstance(record_field, str):
-        return ""
+        return "", ""
     try:
         number = int(record_field)
     except ValueError:
-        return ""
-    # A name set over two lines reads as one: "Es-Horn 1\rEs-Horn 2" -> "Es-Horn 1 Es-Horn 2".
-    return " ".join(plain_text(text_block(document, number) or "").split())
+        return "", ""
+    return _lines(name_text(text_block(document, number) or ""))
 
 
-def staff_names(document: EnigmaDocument) -> dict[int, StaffNames]:
+def _lines(text: str) -> tuple[str, str]:
+    lines = re.split(r"\r\n|\r|\n", text)
+    return " ".join(lines), "\n".join(lines) if len(lines) > 1 else ""
+
+
+def staff_names(document: EnigmaDocument, *, literal: bool = False) -> dict[int, StaffNames]:
     """Each staff's names, keyed by staff number.
 
     Staves without a name are absent rather than given a placeholder: inventing
     one here would hide the distinction between "unnamed" and "named blank", and
     the caller is better placed to choose a fallback. In the sampled corpus only
     24 of 84 staves carry a name at all.
+
+    `literal` also reads the names a 2001-2005 `.mus` keeps as plain text in its `IN` (full) and
+    `in` (abbreviated) records (`staffSpec.fullNameText`, `abbrvNameText`); a text block wins.
     """
     out: dict[int, StaffNames] = {}
     for record in document.others.of_tag(_STAFF_SPEC):
         if "part" in record.attrs:
             continue
-        names = StaffNames(
-            full=_named(document, record.fields.get("fullName")),
-            abbreviated=_named(document, record.fields.get("abbrvName")),
-        )
-        if names.full or names.abbreviated:
-            out[int(record.attrs["cmper"])] = names
+        full, full_display = _named(document, record.fields.get("fullName"))
+        abbreviated, abbreviated_display = _named(document, record.fields.get("abbrvName"))
+        if literal and not full:
+            typed = record.fields.get("fullNameText")
+            if isinstance(typed, str):
+                full, full_display = _lines(typed.strip())
+        if literal and not abbreviated:
+            typed = record.fields.get("abbrvNameText")
+            if isinstance(typed, str):
+                abbreviated, abbreviated_display = _lines(typed.strip())
+        if literal and not full and not abbreviated:
+            # An unnamed staff takes the name of the one-staff group around it.
+            full, full_display = _named(document, record.fields.get("groupName"))
+            if full:
+                abbreviated, abbreviated_display = _named(document, record.fields.get("groupAbbrv"))
+        if full or abbreviated:
+            out[int(record.attrs["cmper"])] = StaffNames(
+                full=full,
+                abbreviated=abbreviated,
+                full_display=full_display,
+                abbreviated_display=abbreviated_display,
+                hidden=record.fields.get("nameHidden") == "1",
+            )
     return out
 
 

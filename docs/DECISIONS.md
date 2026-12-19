@@ -10,6 +10,54 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-19 — DECIDED: part groups and part names against NotePad 2012 (NG records kept by rule, group names, `IN`/`in` names, staves by offset)
+
+Evidence: 601 NotePad exports (133 + 68 + 400 files that convert; part counts equal in all of them, so
+no brace pair is merged where NotePad keeps two parts or the reverse -- "Weil aus Liebe Du starbst"
+10 = 10). Agreement counted as a multiset of (first part, last part, symbol) per file.
+
+- **`NG` records (row eras with `NG`; 183 files).** NotePad writes most records, not one per span.
+  Of the records that draw a symbol, a multi-staff one is written in 206 of 210 cases (line 1, bracket
+  2 and 6, brace 3, **square 8** -- 15 of 15 placeable ones). A one-staff record is written only when it
+  is a bracket or line and the word at +18 is 1 (34 of 36, duplicates collapsed; 0 of 78 with the word 0,
+  0 of 60 of any other kind). A record with no symbol is a barline-only group, written when flag bit
+  0x0400 is set (46 of 49 multi-staff, 0 of 34 one-staff) and not otherwise (0 of 39); the 15 misses
+  are a "hide name + barline" record next to a "hide name" record on the same staves (the template pair
+  of records 6 and 8 over the choir). Groups: 108 of 176 -> 176 of 176 (small), 173 -> 243 of 249 (big),
+  59 of 59 (r2, unchanged); symbol 107 -> 149 of 149 matched spans (small), 172 -> 233 (big).
+  Open: `Ein Jubellied` (NotePad drops the two groups over the unnamed staves 1-2), `Weiss steht schon
+  das Erntefeld`, `78AA~1`, `Generalpartitur`, `Partitur_2` (single-staff leftovers) -- 5 files.
+- **Group names.** Names sit in the same record (`fullID` +4, `abbrvID` +22, text blocks); flag bit
+  0x8000 hides them: 7 of 7 groups with a block and the bit are written without a name, all
+  others (Chor, Vokal, Klavier, Violine over a square group, "4/4" on a line group) with. Before: 7 of 11
+  names right and 6 false ones (`Chor`, `Piano`); now 11 of 11. The 363 files without `NG` records (the
+  `GS` groups included) have no group name in NotePad's export at all, so no other record is needed.
+- **Part order.** `Iu(0)` slots carry a vertical offset (int32 at +8, 0 at the top). The list is not
+  in that order in 7 of 601 files and NotePad's parts follow the offsets in all 7 (`A6A3~1`: 7, 5, 6, 1
+  ...; `Weiss sind die Felder` (2): 3, 5, 4, 1; four two-staff part files). The reversed groups
+  of those four files (start after end in the list) were dropped; they now fall in order.
+- **Part names.** `IN(staff)` (12 bytes) is the full name and `in(staff)` the abbreviation in a
+  2001-2005 file whose `IS` names no text block (`S/A`, `T/B`, `Klavier`, 213 parts); the text-block names
+  are read as before. An unnamed staff takes the name (and abbreviation) of the one-staff group around
+  it unless the group's name is hidden (`Ja slichal o nebesnom`: "Chor"; 3 of 3). A piano brace written as
+  one part is named after its group where the group has a name (4 of 4). `^flat()` and the Maestro flat
+  are "b" (`Trumpet in Bb`; 219 of 219 flat names agree), a line break is one space with every other
+  space kept, and the broken text goes to `<part-name-display>`. Trailing `^lyrics` is dropped.
+  Part names equal NotePad's: 402 -> 512 of 554 (small), 2 -> 67 of 112 (r2), 695 -> 830 of 962 (big),
+  of which 42 / 45 / 130 left are NotePad's "MusicXML Part" for an unnamed staff (we write an empty
+  name, which is what hides the label in MuseScore). Abbreviations written: 128 -> 553 of 554 equal,
+  108 -> 112, 259 -> 959 (the empty ones agree trivially; the reference has 426 / 4 / 703).
+- **`print-object="no"`.** `IS+23` bit 0 is "name not printed": 197 of 197 named staves with it and 0 of
+  899 without carry `print-object="no"` in NotePad's `<part-name>`. We write the attribute (and on an
+  unnamed staff's empty name); MuseScore ignores it, so a hidden name still shows there.
+- **First-measure width.** A system's first measure leaves room for the widest key signature of any staff
+  (`A6A3~1`: top staff no key, trumpets two sharps, NotePad 330 tenths). Widths agree in 19 more files
+  (small) and 17 more (big). One file falls: `Mein Heim im Himmel` (0.79 -> 0.62): its other staves
+  have two flats and NotePad does not widen for them; why is not known.
+- **Not done.** The part abbreviation of a merged piano in `Partitur_2` (NotePad "Klv.", we "Klavier"); NotePad's placeholder
+  text "MusicXML Part" is deliberately not copied.
+
+---
 ## 2026-12-18 — DECIDED: a 2001-2005 file without `NG` records keeps its staff groups in the instrument list
 
 Evidence: every little-endian 2001-2005 `.mus` in the corpus (571) paired with the 577 NotePad exports' `<part-group>` elements.

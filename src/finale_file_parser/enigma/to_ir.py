@@ -188,7 +188,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     signatures = time_signatures(document)
     clef_table = clef_definitions(document)
     clef_at = clefs_by_measure(document)
-    names = staff_names(document)
+    names = staff_names(document, literal=True)
     info = file_info(document)
     repeats = repeats_for(document)
     directions = jumps_by_measure(document)
@@ -234,6 +234,10 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                 else f"Staff {staff}"
             )
             + ("" if staff in shown else HIDDEN_SUFFIX),
+            abbreviation=names[staff].abbreviated if staff in names else "",
+            name_display=names[staff].full_display if staff in names else "",
+            abbreviation_display=names[staff].abbreviated_display if staff in names else "",
+            name_printed=not (staff in names and names[staff].hidden),
             transpose=_with_octave(
                 _musicxml_transpose(transpositions.get(staff, _NO_TRANSPOSITION)),
                 octaves.get((staff, numbers[0]), 0) if numbers and staff not in transposing else 0,
@@ -508,6 +512,7 @@ def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, .
                 barline=group.barline,
                 name=group.name,
                 abbreviation=group.abbreviation,
+                name_shown=not group.name_hidden,
                 # NotePad 2012 writes a brace pair as one two-staff part when the second staff
                 # has no name of its own, and as two parts when both are named (55 of 63 corpus
                 # pairs against 8 of 63, the 8 all a choir SA / TB or Vokal / strings pair).

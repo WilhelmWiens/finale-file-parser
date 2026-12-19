@@ -1528,6 +1528,7 @@ def _rows_others(
 ) -> list[Record]:
     out: list[Record] = []
     attached = _attached_shapes(rows)
+    solo_names = _one_staff_group_names(rows)
     for (tag, cmper), record in rows.others.items():
         attrs = {"cmper": str(cmper)}
         if tag == "MS":
@@ -1566,14 +1567,29 @@ def _rows_others(
                     gap_fields["stack"] = str(stack)
                 out.append(Record(tag="staffGap", attrs=attrs, text="", fields=gap_fields))
             # List 0 is the score's own instrument list: the staves the score shows, in order.
-            # The slot's first word is the staff, as in the 12-byte `IU` slots below.
-            for inci in range(len(record.payload) // _IU_SLOT):
-                staff = _u16(record.payload, inci * _IU_SLOT, rows.byte_order)
+            # The slot's first word is the staff, as in the 12-byte `IU` slots below. The order is
+            # the slots' vertical offsets (the int32 at +8, 0 at the top and more negative below):
+            # the list itself is in creation order in 7 of 601 corpus files, and NotePad 2012
+            # writes the parts by offset in all 7 (`Weiss sind die Felder` 3, 5, 4, 1 against 3, 1,
+            # 5, 4; `A6A3~1` 7, 5, 6, 1 ...; four part files of two staves).
+            slots = [
+                (inci, _u16(record.payload, inci * _IU_SLOT, rows.byte_order))
+                for inci in range(len(record.payload) // _IU_SLOT)
+            ]
+            offset = {
+                inci: int.from_bytes(
+                    record.payload[inci * _IU_SLOT + _IU_OFFSET : inci * _IU_SLOT + _IU_OFFSET + 4],
+                    rows.byte_order,
+                    signed=True,
+                )
+                for inci, _ in slots
+            }
+            for rank, (_, staff) in enumerate(sorted(slots, key=lambda slot: -offset[slot[0]])):
                 if staff:
                     out.append(
                         Record(
                             tag="instUsed",
-                            attrs={**attrs, "inci": str(inci)},
+                            attrs={**attrs, "inci": str(rank)},
                             text="",
                             fields={"inst": str(staff)},
                         )
@@ -1601,6 +1617,19 @@ def _rows_others(
         elif tag == "IS":
             staff_fields = _row_staff_transposition(record.payload, rows.byte_order)
             staff_fields.update(_staff_names(record.payload, rows.byte_order))
+            if len(record.payload) > _STAFF_MARKS_AT and record.payload[_STAFF_MARKS_AT] & 1:
+                # `IS+23` bit 0: the staff name is not printed. NotePad 2012 writes
+                # `print-object="no"` on the part's name exactly there (197 of 197 named staves
+                # with the bit, 0 of 899 without).
+                staff_fields["nameHidden"] = "1"
+            staff_fields.update(solo_names.get(cmper, {}))
+            for field_name, tag_name in (("fullNameText", "IN"), ("abbrvNameText", "in")):
+                typed = rows.others.get((tag_name, cmper))
+                text = (
+                    typed.payload.rstrip(b"\0 ").decode("cp1252", errors="replace") if typed else ""
+                )
+                if text:
+                    staff_fields[field_name] = text
             if len(record.payload) > _STAFF_CLEF_ALT and record.payload[_STAFF_CLEF_ALT]:
                 # `IS+13`: a second clef byte beside the staff's clef at +12. Not identified.
                 # Set on the one tenor-voice staff whose 8-below clef NotePad writes an octave
@@ -2898,6 +2927,30 @@ def _mended_links(
     )
 
 
+def _one_staff_group_names(rows: MusRows) -> dict[int, dict[str, str]]:
+    """The name a one-staff group gives its staff: `{staff: {"groupName": block, ...}}`.
+
+    NotePad 2012 names an unnamed staff after the group that holds only that staff, whether or not
+    the group is drawn (`Ja slichal o nebesnom`: a one-staff section bracket "Chor" the file keeps
+    with the word at +18 clear, and the part is "Chor", abbreviation "Chor"; 3 of 3). A group whose
+    name is switched off (flag 0x8000) gives none: `Warum sollt ich entmutigt` has the same
+    bracket hidden and the part stays unnamed.
+    """
+    out: dict[int, dict[str, str]] = {}
+    for (tag, cmper1, _), detail in sorted(rows.details.items(), key=lambda item: item[0][2]):
+        payload = detail.payload
+        if tag != "NG" or cmper1 != 0 or len(payload) < _GROUP_FLAGS + 2:
+            continue
+        staff = _u16(payload, 0)
+        if staff != _u16(payload, 2) or _u16(payload, _GROUP_FLAGS) & _GROUP_NAME_HIDDEN:
+            continue
+        found = out.setdefault(staff, {})
+        for field_name, at in (("groupName", 4), ("groupAbbrv", _GROUP_ABBRV_ID)):
+            if _u16(payload, at) and field_name not in found:
+                found[field_name] = str(_u16(payload, at))
+    return out
+
+
 def _rows_groups(rows: MusRows) -> list[Record]:
     """`NG` details as `staffGroup` records: the braces and brackets down the left edge.
 
@@ -2905,36 +2958,81 @@ def _rows_groups(rows: MusRows) -> list[Record]:
     staff, name, then the bracket type -- the order `_staff_group` already reads in the 2011
     layout. Little-endian files only: the barline flag is a byte inside a word, and which byte
     holds it in a big-endian file has not been checked.
+
+    The row eras keep every group an edit ever made, and NotePad 2012 writes most of them
+    (`_group_is_live`), so each score-level record (`cmper1` 0) is kept unless it is one of the
+    stale kinds below -- not one per span, as before.
     """
     if rows.byte_order != "little":
         return []
-    out: list[Record] = []
-    seen: set[tuple[str, str, str]] = set()
     if not any(key[0] == "NG" for key in rows.details):
         return _rows_slot_groups(rows)
-    for (tag, cmper1, cmper2), record in rows.details.items():
-        if tag != "NG" or len(record.payload) < _GROUP_BARLINE_BYTE + 1:
+    wanted: list[tuple[int, bytes, str, Record]] = []
+    for (tag, cmper1, cmper2), detail in rows.details.items():
+        if tag != "NG" or cmper1 != 0 or len(detail.payload) < _GROUP_FLAGS + 2:
             continue
-        fields = _staff_group(record.payload)
+        fields = _staff_group(detail.payload)
         bracket = fields["bracket"]
         symbol = bracket.fields.get("id", "0") if isinstance(bracket, Record) else "0"
-        if symbol not in _GROUP_SYMBOL_IDS or fields["startInst"] == fields["endInst"]:
+        if symbol not in _GROUP_SYMBOL_IDS:
             continue
-        identity = (str(fields["startInst"]), str(fields["endInst"]), str(symbol))
-        if identity in seen:
-            continue
-        seen.add(identity)
+        if _u16(detail.payload, _GROUP_FLAGS) & _GROUP_NAME_HIDDEN:
+            # "Hide the name": 7 of 7 such groups with a text block are written without a name.
+            fields["nameHidden"] = "true"
         if _rows_staff_name(rows, int(str(fields["endInst"]))):
             fields["lastStaffNamed"] = "true"
-        out.append(
-            Record(
-                tag="staffGroup",
-                attrs={"cmper1": str(cmper1), "cmper2": str(cmper2)},
-                text="",
-                fields=fields,
-            )
+        group = Record(
+            tag="staffGroup",
+            attrs={"cmper1": str(cmper1), "cmper2": str(cmper2)},
+            text="",
+            fields=fields,
         )
+        wanted.append((cmper2, detail.payload, symbol, group))
+    out: list[Record] = []
+    seen: set[tuple[str, str, str]] = set()
+    for _, payload, symbol, group in sorted(wanted, key=lambda item: item[0]):
+        if not _group_is_live(wanted, payload, symbol):
+            continue
+        if group.fields["startInst"] == group.fields["endInst"]:
+            identity = (str(group.fields["startInst"]), str(group.fields["endInst"]), symbol)
+            if identity in seen:
+                continue
+            seen.add(identity)
+        out.append(group)
     return out
+
+
+def _group_is_live(
+    wanted: list[tuple[int, bytes, str, Record]], payload: bytes, symbol: str
+) -> bool:
+    """Whether NotePad 2012 writes this `NG` record as a `<part-group>`.
+
+    Against 183 row-era files whose part count equals the score's (601 exports, 3 sets): of the
+    records that draw a symbol, a multi-staff group is written in 206 of 210 cases; a one-staff
+    group only when it is a bracket (type 2 or 6) and the word at +18 is 1 (34 of 36 such records
+    written, one duplicate each -- 0 of 78 with the word 0, 0 of 60 of any other kind: line, brace,
+    square, none). A record with no symbol is a barline-only group: written when the barline bit
+    (0x0400) is set (46 of 49 multi-staff ones, none of the 34 one-staff ones) and not when it is
+    not (0 of 39). The 15 it misses are the template pair "hide-name + barline" sitting next to a
+    "hide-name" record on the same staves (`Gottes Liebe`: records 6 and 8 over staves 11-18).
+    """
+    start, end = _u16(payload, 0), _u16(payload, 2)
+    flags = _u16(payload, _GROUP_FLAGS)
+    if start == end:
+        return symbol in ("1", "2", "6") and _u16(payload, _GROUP_SHOWN_ALONE) == 1
+    if symbol != "0":
+        return True
+    if not flags & _GROUP_BARLINE_FLAG:
+        return False
+    if flags & _GROUP_NAME_HIDDEN:
+        return not any(
+            _u16(other, 0) == start
+            and _u16(other, 2) == end
+            and _u16(other, _GROUP_FLAGS) & _GROUP_NAME_HIDDEN
+            and not _u16(other, _GROUP_FLAGS) & _GROUP_BARLINE_FLAG
+            for _, other, _, _ in wanted
+        )
+    return True
 
 
 _SLOT_GROUP = 2
@@ -3009,14 +3107,20 @@ def _rows_slot_groups(rows: MusRows) -> list[Record]:
     return out
 
 
-_GROUP_SYMBOL_IDS = {"2", "3", "6"}
-"""The bracket ids with a known drawing (`groups.BRACKET_SYMBOLS`: 2 and 6 bracket, 3 brace).
+_GROUP_SYMBOL_IDS = {"0", "1", "2", "3", "6", "8"}
+"""The bracket ids NotePad 2012 writes a group for (`groups.BRACKET_SYMBOLS`: 1 line, 2 and 6
+bracket, 3 brace, 8 square; 0 draws nothing and is only a barline group).
 
-The row eras keep **stale groups** from earlier edits: a sample file holds 10 `NG` records for 6
-printed staves -- the same span three times, single-staff groups, and unnamed groups with no
-symbol. A group with no symbol only joins barlines, which could not be checked against a Finale
-export (it exports a bracket and a barline group the file has more of), so only groups that
-draw something, over more than one staff and once per span, are kept."""
+The row eras keep **stale groups** from earlier edits (`_group_is_live` says which ones NotePad
+2012 still writes)."""
+
+_GROUP_FLAGS = 20
+_GROUP_SHOWN_ALONE = 18
+_GROUP_NAME_HIDDEN = 0x8000
+_GROUP_BARLINE_FLAG = 0x0400
+"""Offsets and bits of an `NG` record: the flag word at +20 (bit 0x8000 hides the name, 0x0400 is
+the barline bit `_GROUP_BARLINE_BIT` reads) and the word at +18 that lets a one-staff bracket
+show."""
 
 
 _SX_SLUR = 15
@@ -3658,6 +3762,9 @@ def _clef_def(entry: bytes, stride: int, order: ByteOrder = "little") -> Record:
             fields[name] = str(value)
     return Record(tag="clefDef", attrs={}, text="", fields=fields)
 
+
+_IU_OFFSET = 8
+"""Byte offset, in an `Iu` slot, of the staff's vertical offset (int32, EVPU below the top)."""
 
 _INST_SLOT = 24
 """Bytes per `instUsed` slot, one slot per staff, staff number in the first u16.
