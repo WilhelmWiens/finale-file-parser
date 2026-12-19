@@ -1649,3 +1649,72 @@ m. 1 is ambiguous (115 / 117), pitch 0.43 -> 0.67 only. `Es kommt der Tag`: a mi
 frames) gave pitch 0.71 but is indistinguishable from `Chor.MUS`'s (215 of 216), where it costs 0.4, so it
 is not used. Big set words `Chor.MUS` 1.00 -> 0.94 (the 597 notes now carry lyrics NotePad exports
 differently) and widths `082_vla` 0.45 -> 0.43 are not read causes of the placement.
+
+## 2026-12-19 — DECIDED: words, dynamics and tempo of a `.mus` (round 6: lists, part files, sf/sfz, text-font letters, chord words)
+
+Evidence: NotePad 2012 exports of 140 + 68 + 400 files, multiset of words and dynamics per file
+(missing / extra by text), the converter's output of the same files before and after. Small / r2 /
+big words 0.831 / 0.879 / 0.840 -> 0.887 / 0.930 / 0.892, dynamics 0.896 / 0.878 / 0.860 -> 0.931 /
+0.880 / 0.955. Missing words 261 / 38 / 306 -> 210 / 20 / 144, missing dynamics 55 / 2 / 222 -> 4 / 2
+/ 23. `rit.` 36 -> 10, `accel.` 19 -> 3, `decresc.` 21 -> 0, `cresc.` 15 -> 0, `a tempo` 12 -> 2,
+`dim.` 8 -> 0, `Bn` 61 -> 15 (all three sets), `p` 12 -> 0, `f` 5 -> 0 (big).
+
+1. **A list of named staves shows on every staff it names.** `_staff_list_targets` cut a list to its
+   first staff when the high byte had bit 0x04. In a part file (one staff of a score's staff lists)
+   that staff is usually not the first: `Sing mit allen Engelchören_NEU/011 Viola.MUS` (staff 11, `DC`
+   2 = staves 9-14, flags `0x0c02`) lost every `rit.`, `a tempo`, `dim.` and `mp` of the list; the five
+   parts 9-13 of its score lost them too (NotePad prints `rit.` on each). All-staves lists
+   (`0xFFFF` first) stay once on the top staff. This was the cause of nearly every missing `rit.`,
+   `accel.`, `cresc.`, `decresc.` and the sf-less dynamics: they are text expressions on a staff list,
+   not shape expressions (shape assignments, flag 0x20, are still not read: none of the missing words
+   lives in one).
+2. **A 0x04nn flag whose number names no `DC` shows nowhere.** `Budjtje bodri.MUS` (`0x0402`, `0x040b`,
+   `0x0414` ... for 9 incidences of `Tempo di marcia`) and `Wenn dein Lebenslauf - mit Flöte.MUS` (`Tutti`
+   on staves 11 and 21 at measure 0, 7 incidences `0x04nn`) are copies for staves the file has no list
+   for; NotePad has none of them. The first reading (low byte = staff number) put `Tutti` on two
+   parts. Without bit 0x04 the low byte stays a staff number (the old rule).
+3. **A score-wide copy is redundant only if the staff copy has a part.** `Wenn dein Lebenslauf` assigns
+   `Moderato` to staff 1 (`0x1401`) and to every staff (`DC` 10, all staves); the part file holds only
+   staff 21, so the dedupe removed the one copy that shows. `expressions_by_measure` now gets the staves
+   that become parts. `Moderato` appears once, `Tutti` not at all.
+4. **Inline dynamic letters in a text font are words.** A lone `f`/`p`/`S` is a Maestro glyph unless the
+   text opens with a font command naming a text font (`^font(Name,` that is not a `FontN`
+   placeholder, or the numeric `^<0x85>nnnn` of a font that is not a symbol font), or, for text
+   stored in the `DT` record, the low byte of its first word names one (`15 Heute freuet sich die
+   Christenheit_*.MUS`: byte 2 = Times New Roman, NotePad writes `f`, `p` as words, 8 of 8). `Das ist
+   der Tag_Gesang.mus` (`S` of S/A/T/B, font 4 = Lucida Casual) is a word too. Big dynamics 0.931 ->
+   0.946 with this rule.
+5. **`S` is `sf`, `§` is `sfz`.** The file cannot say (`§` and `\x8d` both read `sforzato`), NotePad can:
+   `§` -> `sfz` in `Wie herrlich ist die himmlische Pracht.MUS` 7 of 7, `MEIS005.MUS` and `MEIS007.MUS` 4
+   of 4 each, `Sieh' ich stehe vor der Tür Nr. 116.MUS` 1; `S` -> `sf` in `Meister, es toben die
+   Winde.MUS` 7 of 7, `Siegend schreitet Jesus - 002 Flöte 2.MUS` 1. `\x8d` has no case and stays
+   unnamed. 24 missing `sf`/`sfz` -> 0.
+6. **A chord suffix with text and no playback is words.** `005mel.MUS` (and the `O molitwa` family):
+   suffix `n` has no `IK` record, so no quality; NotePad writes `<words>Bn</words>` (Arial, centred)
+   at the chord's place, root letter then text. `Bn` 61 -> 15 (the rest is `Bn÷`-like suffixes
+   in `007_tag`, `Priwet wam` that carry non-ASCII).
+7. **Steps of a gradual tempo change are not tempo marks.** `AC` incidences within 512 EDU of the
+   previous one in a measure (`Das ist der Tag_Gesang`: 80.0, then 79.5, 79.0 ... every 256 EDU;
+   `Stille Nacht ... 001G`: 11 steps 57.9 -> 41.5) are dropped: NotePad exports `<sound tempo="80"/>` and
+   no other (3 `<sound tempo="60">`, one per part, and `rit.` as words). Hidden-metronome marks in
+   `Das ist der Tag_Gesang`: 33 -> 1.
+8. **A once-only mark repeats on a piano pair's second staff.** `111pno.MUS` (one part of two staves):
+   NotePad writes every `rit.`, `accel.`, `56` twice, ours once. `Expression.top_only` marks the single
+   copy `_place_score_wide` makes; the exporter repeats it on the lower staff of a merged grand staff.
+   Words 0.882 -> 0.887 small, 0.887 -> 0.889 big (one file each: thin evidence).
+
+**Falls.** `005 Kornett (Bb) 1  2.MUS` words 0.43 -> 0.30 (big; no other file falls on words,
+dynamics or lyrics, and none drops to 0 that had some). The marks of its list now reach the part and
+carry the wrong text: its definitions 36-53 have keys (`DT` +0) 268-406 that skip around the pool and
+`texts[cmper]` is wrong there (NotePad prints `4`...`12` for definitions 45-53, which exist in no pool
+text); before, those marks were on staves the file does not have. The `DT` key reading was tried: it
+agrees with the dynamics in fewer files than `cmper` (0 better, 68 worse) so it is not used.
+
+**Not explained / open.** `Fröhlich ... Komprimiert+Piano.MUS` (`Fine` and `D.C. al Fine` where we write
+`p`: `DT` keys 75-77 point beyond the pool, 19 `p` extras and 18 words missing); `Naweki ne ostawlju
+(1).MUS` (marks of an all-staves list `0x0002` on 9 of 10 parts in NotePad, once in ours: making every
+all-staves list without bit 0x04 an every-staff mark lowered words 0.882 -> 0.876 small and 0.891 ->
+0.885 big, four files fell, so not used); `Wohin soll ich jetzt gehen.MUS` chords as `Fis7` words
+(no `CH` records read at all); triplet `3` as words in `Partitur - 010 Violine II.MUS` (20); the
+`tutti`/`a2` missing in the band-template family; `!A6A3~1.MUS` tempo words (`ò112`) and wedges.
+`<sound tempo>` of tempo words (NotePad writes 418, we write 53 for `AC` only) is not written.

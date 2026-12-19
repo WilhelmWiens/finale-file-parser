@@ -182,6 +182,7 @@ resolve the id against. That is why the description is the primary signal -- a
 
 def expressions_by_measure(
     document: EnigmaDocument,
+    placed_staves: set[int] | None = None,
 ) -> dict[tuple[int, int], tuple[Expression, ...]]:
     """The markings the score places, keyed by `(staff, measure)`.
 
@@ -191,7 +192,7 @@ def expressions_by_measure(
     definitions = _definitions(document)
     texts = _texts(document)
 
-    on_a_staff = _staffed(document)
+    on_a_staff = _staffed(document, placed_staves)
     labels = _rehearsal_labels(document, definitions, texts)
 
     out: dict[tuple[int, int], list[Expression]] = {}
@@ -388,7 +389,9 @@ def _letter(position: int) -> str:
     return letters
 
 
-def _staffed(document: EnigmaDocument) -> set[tuple[int, int]]:
+def _staffed(
+    document: EnigmaDocument, placed_staves: set[int] | None = None
+) -> set[tuple[int, int]]:
     """(measure, expression id) pairs already assigned to a real staff.
 
     A score expression is drawn once; where the document also assigns the same
@@ -403,6 +406,10 @@ def _staffed(document: EnigmaDocument) -> set[tuple[int, int]]:
         measure = field_int(record.attrs.get("cmper"))
         expr_id = field_int(record.fields.get("textExprID"))
         if staff is None or staff < 0 or measure is None or expr_id is None:
+            continue
+        if staff and placed_staves is not None and staff not in placed_staves:
+            # A copy on a staff no part is made from (a part file keeps the whole score's marks)
+            # shows nothing, so the score-wide copy beside it is not redundant.
             continue
         if staff and known and staff not in known:
             # A staff-list number no `DC` defines (`O molitwa.MUS`: 41), not a staff: it does not
