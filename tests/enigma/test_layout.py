@@ -434,3 +434,80 @@ def test_a_system_with_no_stretch_whose_widths_overflow_shrinks_them_the_same_wa
     )
     # line 2093, less 180 for the clef and key, less 3000 stored: -1087 / 2 each
     assert measure_widths(document, read_layout(document)) == {1: 956, 2: 956}
+
+
+def test_a_3x_file_gets_the_pages_its_systems_need_from_the_staff_tops() -> None:
+    # one page spec, a one-staff list whose staff sits 224 below the system's top, systems at 82 %
+    # with a gap (`bottom`) of 200: each takes (224 + 200) * 0.82 = 347.7 of the 3080 * 1.01
+    # offered, so eight fit and the ninth system starts page 2
+    systems = [
+        _rec("staffSystemSpec", n, firstMeasure=n, nextMeasure=n + 1, percent=100, bottom=-200)
+        for n in range(1, 13)
+    ]
+    document = _document(
+        _rec(
+            "pageSpec",
+            1,
+            height=3368,
+            width=2381,
+            firstSystem=1,
+            percent=82,
+            poTop=-144,
+            poLeft=144,
+            poBottom=144,
+            poRight=-68,
+        ),
+        _rec("staffGap", 0, stack=224, rows=1, staves=1),
+        *systems,
+    )
+    layout = read_layout(document)
+    assert layout is not None
+    assert layout.page_starts == (9,)
+    assert layout.staff_stack is None  # the 4.x stack is not this number
+
+
+def test_a_3x_system_taller_than_the_page_leaves_the_pages_unknown() -> None:
+    document = _document(
+        _rec(
+            "pageSpec",
+            1,
+            height=3368,
+            width=2381,
+            firstSystem=1,
+            percent=100,
+            poTop=-144,
+            poLeft=144,
+            poBottom=144,
+            poRight=-68,
+        ),
+        _rec("staffGap", 0, stack=4000, rows=1, staves=1),
+        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=2, percent=100, bottom=-200),
+        _rec("staffSystemSpec", 2, firstMeasure=2, nextMeasure=3, percent=100, bottom=-200),
+    )
+    layout = read_layout(document)
+    assert layout is not None
+    assert layout.page_starts == ()
+
+
+def test_a_3x_file_with_two_staves_gets_no_inferred_pages() -> None:
+    systems = [
+        _rec("staffSystemSpec", n, firstMeasure=n, nextMeasure=n + 1, percent=100, bottom=-200)
+        for n in range(1, 13)
+    ]
+    page = _rec(
+        "pageSpec",
+        1,
+        height=3368,
+        width=2381,
+        firstSystem=1,
+        percent=100,
+        poTop=-144,
+        poLeft=144,
+        poBottom=144,
+        poRight=-68,
+    )
+    layout = read_layout(
+        _document(page, _rec("staffGap", 0, stack=224, rows=1, staves=2), *systems)
+    )
+    assert layout is not None
+    assert layout.page_starts == ()

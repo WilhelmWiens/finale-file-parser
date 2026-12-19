@@ -269,8 +269,11 @@ def _over_the_music(text: PageText, depth: float, first_top: float, limit: float
 
 
 _ASCENT = 0.91
-_ASCENT_BOTTOM = 0.86
-"""How far above a 3.x block's baseline NotePad puts `default-y`, in em (217 blocks: 0.89-0.93)."""
+_DESCENT_BOTTOM = 0.27
+"""How far *below* a 3.x block's baseline, in em, NotePad puts the `default-y` of a block set from
+the bottom (`valign="bottom"`: the foot of its box). 9 of 9 blocks of 7 files, stored y 27 to 150 at
+62 to 100 % (`wogrjast`: 57 + 150 x 0.68 - 8.8 = 150.2 EVPU against NotePad's 150.1). The first
+build took the 3.x bottom y as a distance *below* the margin plus 0.86 em: right only at y 27."""
 
 _EVPU_PER_POINT = 4
 _JUSTIFY = {"left": "left", "center": "center", "right": "right"}
@@ -312,9 +315,6 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
                 first_top = 0
             if _over_the_music(text, depth, first_top, limit):
                 continue
-            credit = ET.SubElement(root, "credit", page=str(number))
-            words = ET.SubElement(credit, "credit-words")
-            words.set("default-x", _number((anchors[text.align] + text.x * reduction) * per_paper))
             edge = (
                 (-page.below_bottom if page.below_bottom else bottom)
                 if text.bottom
@@ -323,14 +323,18 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
             size = text.size * reduction
             y = (edge + text.y * reduction) * per_paper
             if text.baseline:
-                # y places the baseline; NotePad's `default-y` is the top (or, from the bottom,
-                # the same distance above it): about 0.91 em (0.86 from the bottom) of the glyphs.
-                y += (
-                    (_ASCENT_BOTTOM if text.bottom else _ASCENT)
-                    * size
-                    * _EVPU_PER_POINT
-                    * per_paper
-                )
+                # y places the baseline; NotePad's `default-y` is the top of the box, 0.91 em above
+                # it, or from the bottom the foot of the box, 0.27 em below it.
+                lift = -_DESCENT_BOTTOM if text.bottom else _ASCENT
+                y += lift * size * _EVPU_PER_POINT * per_paper
+            if not 0 <= y <= page.height * per_paper:
+                # A block whose position is off the paper is not exported (a title stored 7680
+                # EVPU above the top beside the real one: `Frühe suchte ich den Heiland`, 9 files;
+                # a `Seite 2` 13 tenths below the paper).
+                continue
+            credit = ET.SubElement(root, "credit", page=str(number))
+            words = ET.SubElement(credit, "credit-words")
+            words.set("default-x", _number((anchors[text.align] + text.x * reduction) * per_paper))
             words.set("default-y", _number(y))
             words.set("font-size", _number(size))
             words.set("justify", _JUSTIFY[text.align])
