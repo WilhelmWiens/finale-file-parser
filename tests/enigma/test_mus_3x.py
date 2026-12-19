@@ -525,6 +525,20 @@ def test_an_unnamed_frame_of_the_wrong_length_is_not_a_later_layer(tmp_path: Pat
     assert _notes(_write(tmp_path / "short.mus", _layered(2, length=768))) == 3
 
 
+def test_an_unnamed_frame_half_as_long_as_the_measure_is_a_layer_that_stops_early(
+    tmp_path: Path,
+) -> None:
+    """Frames of 1536 and 3072 EDU for two measures of 3072: the first is a short layer 2."""
+    path = _write(tmp_path / "early.mus", _file(spare=(1536, 3072)))
+    assert _notes(path) == 5
+
+
+def test_a_short_frame_does_not_stop_the_later_layers_after_it(tmp_path: Path) -> None:
+    """A frame of a quarter of the measure fits no hold; the one after it still takes measure 2."""
+    path = _write(tmp_path / "stale.mus", _file(spare=(768, 3072)))
+    assert _notes(path) == 4
+
+
 def _first_pitch_and_key(path: Path) -> tuple[list[str], str]:
     root = ET.fromstring(to_musicxml(build_score(read_mus_document(path))))
     pitches = [(p.findtext("step") or "") + (p.findtext("alter") or "") for p in root.iter("pitch")]
