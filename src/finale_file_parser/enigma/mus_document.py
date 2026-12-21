@@ -2713,10 +2713,9 @@ def _later_layers_in_order(
             return holds
         return None
 
-    if not os.environ.get("NOLL"):
-        linked = _layers_by_links(rows, everyone, frames)
-        if linked:
-            return _with_frames(gfholds, linked)
+    linked = _layers_by_links(rows, everyone, frames)
+    if linked:
+        return _with_frames(gfholds, linked)
     # See `_LATER_LAYERS`: the holds that carry a creation number are the ones with a later layer.
     pool = [r for r in everyone if r.attrs["cmper1"] != "32767" and _gf_creation_number(rows, r)]
     if pool:
