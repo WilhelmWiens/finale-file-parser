@@ -97,7 +97,7 @@ def test_a_chord_that_is_not_shown_is_playback_only() -> None:
 
 
 def test_unknown_root_bits_are_skipped_not_guessed() -> None:
-    assert chord_symbols_by_entry(document(((5, 0x4000 | 0x40, 0, 1),), {1: ("", "4,7")})) == {}
+    assert chord_symbols_by_entry(document(((5, 0x1000 | 0x40, 0, 1),), {1: ("", "4,7")})) == {}
 
 
 def test_a_missing_suffix_is_skipped() -> None:

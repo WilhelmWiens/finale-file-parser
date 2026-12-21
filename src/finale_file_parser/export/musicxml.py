@@ -914,6 +914,8 @@ def _append_expression_list(
             words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
             words.text = expression.text
             _put_staff(direction, staff)
+            if expression.tempo:
+                ET.SubElement(direction, "sound", tempo=str(expression.tempo))
 
 
 def _append_tempos(
@@ -924,7 +926,12 @@ def _append_tempos(
     The score does not print them (a printed `q = 60` is a text expression, exported as words),
     so the metronome is `print-object="no"`; `<offset>` places a change inside the measure.
     """
+    spoken = {e.tempo for e in measure.expressions if e.tempo and prints_as_words(e)}
     for tempo in measure.tempos:
+        if not tempo.offset and round(tempo.bpm) in spoken:
+            # A tempo word at the start of the measure already carries this tempo in its own
+            # `<sound tempo>` (Finale NotePad 2012 writes no metronome at all).
+            continue
         direction = ET.SubElement(element, "direction", placement="above")
         metronome = ET.SubElement(
             ET.SubElement(direction, "direction-type"), "metronome", {"print-object": "no"}

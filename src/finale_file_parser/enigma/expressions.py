@@ -254,6 +254,7 @@ def expressions_by_measure(
                 category=category,
                 marking=marking,
                 velocity=field_int(definition.fields.get("value")),
+                tempo=_tempo_level(definition, label is not None),
                 score_wide=staff in (SCORE_WIDE_STAFF, EVERY_STAFF),
                 is_rehearsal=label is not None,
                 layer=field_int(record.fields.get("layer")),
@@ -267,6 +268,26 @@ _REHEARSAL_KIND = 0x08
 sets on a rehearsal mark."""
 
 _REHEARSAL_LABEL = re.compile(r"[A-Za-z]|\d{1,2}")
+
+
+_MUS_TEMPO_KIND = 0x10
+"""Bit of a 2001-2005 `DT` definition's kind byte that marks a tempo word; its playback word is
+the tempo."""
+
+
+def _tempo_level(definition: Record, rehearsal: bool) -> int | None:
+    """The tempo a `.mus` tempo word carries: the definition's playback value.
+
+    Only the 2001-2005 layout is read (its kind byte); a `.musx` tempo mark's beat unit is not
+    known to be the quarter note here."""
+    kind = field_int(definition.fields.get("kind"))
+    value = field_int(definition.fields.get("value"))
+    if rehearsal or kind is None or not kind & _MUS_TEMPO_KIND or value is None:
+        return None
+    return value if 0 < value <= _MAX_TEMPO else None
+
+
+_MAX_TEMPO = 400
 
 
 def _is_rehearsal_label(printed: str, kind: int | None) -> bool:
