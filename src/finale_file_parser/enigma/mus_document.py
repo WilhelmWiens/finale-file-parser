@@ -404,7 +404,7 @@ def read_mus_document(path: str | os.PathLike[str]) -> EnigmaDocument:
             )
         ),
         details=DetailsPool(records=tuple(_details_records(details))),
-        entries=EntriesPool(records=read_mus_entry_records(path)),
+        entries=EntriesPool(records=_positioned_rests_as_rests(read_mus_entry_records(path))),
         texts=TextsPool(records=tuple(_texts_records(path))),
     )
 
@@ -471,6 +471,27 @@ reading is right rather than only which one worked.
 """
 
 
+_POSITIONED_RESTS = """Entries whose NOTEBIT is clear are rests, though a note may give a position.
+
+`mus_entries` keeps counting the note record of a rest moved off the midline (FLOATREST clear,
+NOTEBIT clear), because the paired `.musx` reports one note there. Finale NotePad 2012's export of
+the same files writes a rest: `In dem Herzen ist Ruh (2).MUS` has 57 such entries (ours 464 notes,
+NotePad's 408; 407 once they are rests), `G_Gnade.mus` 32 (863 against 831), `AUFMERCR.MUS` 170
+(1259 against 1089). Over the three sets the notes mean goes 0.989-0.993 to 0.995-1.000."""
+
+
+def _positioned_rests_as_rests(entries: tuple[Record, ...]) -> tuple[Record, ...]:
+    """`entries`, the ones marked `positionedRest` made rests (`_POSITIONED_RESTS`)."""
+    out: list[Record] = []
+    for record in entries:
+        if "positionedRest" in record.fields:
+            fields = {k: v for k, v in record.fields.items() if k not in ("note", "positionedRest")}
+            fields["numNotes"] = "0"
+            record = Record(tag=record.tag, attrs=record.attrs, text=record.text, fields=fields)
+        out.append(record)
+    return tuple(out)
+
+
 def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     """Build a document from a 2001-2005 file's ETF-tagged rows.
 
@@ -486,7 +507,7 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         # they are blank scores. Building one yields a Score with no parts,
         # which is not valid MusicXML and is worse than saying so.
         raise CorruptScoreError(f"{path} has no frame holds; the document carries no music")
-    entries = read_mus_entry_records(path)
+    entries = _positioned_rests_as_rests(read_mus_entry_records(path))
     original = {int(record.attrs["entnum"]): record for record in entries}
     dead = _unrenderable_hidden(entries)
     if dead:
@@ -2719,7 +2740,41 @@ stale frames are skipped, and the alignment with the most frames that fit wins. 
 hold when it is as long as the hold's first frame (8), or at least half as long (4: a layer that
 stops early), plus 1 when it repeats the first layer's rhythm. The reading of the four orders and
 of the copies whose frames fit best is kept, a tie keeping the earlier one. Not told by anything in
-the file, and so left to the old cursor: files with fewer free frames than 0.9 of the holds."""
+the file, and so left to the old cursor: files with fewer free frames than 0.9 of the holds.
+
+Round 7 reads what the file does tell (`_layers_by_marks`), in `kc011.mus`, `Der Herr ist mein
+Hirte.MUS`, `DuGrosse.mus`, `kc100.MUS`, `Begleitung.MUS`, `G_Gnade.mus`, `wawdhech.mus` and
+others, and checked against NotePad's export:
+
+- Word 3 of a hold (its creation number) is non-zero exactly for the holds that have a later layer
+  (`G_Gnade.mus` staff 1: the 19 holds NotePad gives a voice 2 are the 19 with a number; the
+  others have 0 though they hold music). A staff whose holds all have 0 has no later layer
+  (`Der Herr ist mein Hirte.MUS` staff 3; the old cursor gave it 3 notes).
+- The last entry of a frame points at the first entry of the next frame of the same layer
+  and staff: every layer of a staff is one chain of frames, in measure order, however the frame
+  numbers run (`kc011.mus`: layer 1 is frames 1-16, layer 2 is 17-24, 33-36, 29-32 and measures 9-12
+  have 33-36, though 29-32 come first; a hold with a layer 2 in only some measures chains just
+  those, so `G_Gnade.mus` staff 1's 19 frames are measures 1, 2, 3, 4, 6, 10, ...).
+- So a chain of free frames goes, in its order, to the staff's holds that have a number and no
+  second layer yet; a chain that finds no such hold is a third layer. The staff takes the chain
+  that places most frames, then the one whose rhythm repeats its first layer clearly better (more
+  than a tenth of the frames), then the one whose first layer comes first in the file; a third
+  layer goes to the staff whose frames lie next to it in number.
+- The reading is sound when every second-layer chain is as long as its staff's holds left, give or
+  take one. Then it replaces the gated readings. When it is not (`Hoch tut euch auf/Chor.MUS`:
+  chains of 3, 12, 28 or 37 frames among 109 holds; `45KAKPRE.MUS`: 29 stale frames and 284 holds
+  with a number), the place of a chain is a choice and the old readings stay as they were.
+
+Round 7b: the file names the later layers itself (`_layers_by_links`), so the choices above are
+only the fallback. `LL` rows (details, `cmper1` = a hold's creation number = word 3 of its `GF`,
+`cmper2` = the layer index 1-3) carry the frame as word 0 and the same number again in word 3. In
+`O heilger Geist, wir bitten.MUS` LL(1..17, 1) name frames 18-34 (staff 1) and LL(18..34, 1) frames
+52-68 (staff 2), where the chains' order, the rhythm and the register could not tell the staves
+apart (staff 1 got staff 2's second layer: pitch 0.99 -> 0.45); `Partitur - 008 Vocal.MUS`:
+LL(89, 1) = frame 2 for measure 6 (hold 6 has no layer-1 frame), the last frame a short one that no
+alignment had to fit. 11,965 rows with a frame in 164 of the 606 files of the three NotePad sets:
+word 3 equals `cmper1` in every one. A frame a hold already has, one two holds claim, and a number
+two holds share are left to the readings above."""
 
 
 def _shown_staves(rows: MusRows) -> set[int]:
@@ -2738,6 +2793,45 @@ def _gf_creation_number(rows: MusRows, record: Record) -> int:
     if raw is None or len(raw.payload) < 2 * (_GF_3X_SEQUENCE + 1):
         return 0
     return _u16(raw.payload, 2 * _GF_3X_SEQUENCE, rows.byte_order)
+
+
+def _layers_by_links(
+    rows: MusRows,
+    holds: list[Record],
+    frames: dict[int, tuple[int, int, int | None]],
+) -> dict[tuple[int, int], dict[str, str]]:
+    """The later layers the file names itself: `LL` rows, one per hold number and layer."""
+    named = {int(str(v)) for r in holds for k, v in r.fields.items() if k.startswith("frame")}
+    by_number: dict[int, list[Record]] = {}
+    for record in holds:
+        number = _gf_creation_number(rows, record)
+        if number:
+            by_number.setdefault(number, []).append(record)
+    claimed: dict[int, list[tuple[Record, int]]] = {}
+    for number, owners in by_number.items():
+        if len(owners) != 1:
+            continue
+        for layer in (1, 2, 3):
+            raw = rows.details.get(("LL", number, layer))
+            if raw is None or len(raw.payload) < 2:
+                continue
+            frame = _u16(raw.payload, 0, rows.byte_order)
+            if frame in frames and frame not in named:
+                claimed.setdefault(frame, []).append((owners[0], layer))
+    taken: dict[tuple[int, int], dict[int, int]] = {}
+    for frame, claimants in claimed.items():
+        if len(claimants) == 1:
+            record, layer = claimants[0]
+            key = (int(record.attrs["cmper1"]), int(record.attrs["cmper2"]))
+            taken.setdefault(key, {})[layer] = frame
+    given: dict[tuple[int, int], dict[str, str]] = {}
+    by_key = {(int(r.attrs["cmper1"]), int(r.attrs["cmper2"])): r for r in holds}
+    for key, layers in taken.items():
+        fields = by_key[key].fields
+        slots = [n for n in (2, 3, 4) if f"frame{n}" not in fields]
+        for slot, layer in zip(slots, sorted(layers), strict=False):
+            given.setdefault(key, {})[f"frame{slot}"] = str(layers[layer])
+    return given
 
 
 def _later_layers_in_order(
@@ -2796,6 +2890,15 @@ def _later_layers_in_order(
             return holds
         return None
 
+    linked = _layers_by_links(rows, everyone, frames)
+    if linked:
+        return _with_frames(gfholds, linked)
+    # See `_LATER_LAYERS`: the holds that carry a creation number are the ones with a later layer.
+    pool = [r for r in everyone if r.attrs["cmper1"] != "32767" and _gf_creation_number(rows, r)]
+    if pool:
+        chained, sound = _layers_by_marks(pool, free, frames, by_num, rows)
+        if sound and chained:
+            return _with_frames(gfholds, chained)
     holds = usable(visible)
     if holds is None and len(visible) != len(everyone):
         holds = usable(everyone)
@@ -2911,13 +3014,14 @@ def _layer_fit(
     by_num: dict[int, Record],
     rows: MusRows,
     cache: dict[int, tuple[tuple[int, int], ...]],
+    whole_only: bool = False,
 ) -> int:
     """How well `frame` suits `record` as a later layer: 0 no, 4 shorter, 8 as long, +1 same rhythm.
 
     The frame is as long as the hold's first frame (or its measure, for a hold with none); one at
     least half as long is a layer that stops early; a hold with no first frame also takes a pickup
-    (start time and length fill the measure). A later layer often repeats the rhythm of the first
-    (`_LATER_LAYERS`).
+    (start time and length fill the measure), and with `whole_only` takes nothing shorter, being
+    its only layer. A later layer often repeats the rhythm of the first (`_LATER_LAYERS`).
     """
     first = frames.get(int(str(record.fields.get("frame1", 0))))
     wanted = (
@@ -2931,7 +3035,7 @@ def _layer_fit(
         return 0
     if edu == wanted or (first is None and span[2] is not None and span[2] + edu == wanted):
         weight = 8
-    elif wanted > edu >= wanted / 2:
+    elif wanted > edu >= wanted / 2 and not (whole_only and first is None):
         weight = 4
     else:
         return 0
@@ -2951,6 +3055,7 @@ def _align_layers(
     frames: dict[int, tuple[int, int, int | None]],
     by_num: dict[int, Record],
     rows: MusRows,
+    near: bool = False,
 ) -> dict[tuple[int, int], dict[str, str]]:
     """The later-layer frames of `ordered`, by the alignment with the free frames that fits best.
 
@@ -2971,7 +3076,12 @@ def _align_layers(
             here = best[(i + 1) * width + j]
             if best[i * width + j + 1] > here:
                 here = best[i * width + j + 1]
-            fit = _layer_fit(record, free[j], frames, by_num, rows, cache)
+            fit = _layer_fit(record, free[j], frames, by_num, rows, cache, near)
+            if fit and near:
+                # A frame numbered next to the hold's own first frame breaks a tie.
+                fit = fit * 4 + (abs(free[j] - int(str(record.fields.get("frame1", -9)))) == 1) * 3
+                # A hold with no first layer has nothing else.
+                fit += 8 * ("frame1" not in record.fields)
             if fit:
                 via = fit + best[(i + 1) * width + j + 1]
                 if via > here:
@@ -3222,6 +3332,200 @@ def _layers_by_shift(
 
 
 _USUAL_SHIFT = 10
+
+
+def _frame_chains(
+    frames: dict[int, tuple[int, int, int | None]], by_num: dict[int, Record]
+) -> list[list[int]]:
+    """The frames in the order their entries are linked: the last entry of a frame, when it
+    points at the first entry of another frame, makes that frame the next of its chain.
+
+    See `_LATER_LAYERS`. Chains come in the order of their first frames; a frame no chain
+    reaches (a cycle) starts its own.
+    """
+    starts: dict[int, int] = {}
+    for number in sorted(frames, reverse=True):
+        starts[frames[number][0]] = number
+    follow: dict[int, int] = {}
+    for number, (_, end, _) in frames.items():
+        record = by_num.get(end)
+        target = starts.get(int(record.attrs["next"])) if record is not None else None
+        if target is not None and target != number:
+            follow[number] = target
+    behind = set(follow.values())
+    seen: set[int] = set()
+    chains: list[list[int]] = []
+    for head in [n for n in sorted(frames) if n not in behind] + sorted(frames):
+        if head in seen:
+            continue
+        chain = [head]
+        seen.add(head)
+        while chain[-1] in follow and follow[chain[-1]] not in seen:
+            chain.append(follow[chain[-1]])
+            seen.add(chain[-1])
+        chains.append(chain)
+    return chains
+
+
+def _align_with_near(
+    ordered: list[Record],
+    later: list[int],
+    frames: dict[int, tuple[int, int, int | None]],
+    by_num: dict[int, Record],
+    rows: MusRows,
+) -> dict[tuple[int, int], dict[str, str]]:
+    """`_align_layers`, where a frame numbered next to a hold's own frame breaks a tie."""
+    return _align_layers(ordered, later, frames, by_num, rows, near=True)
+
+
+def _layers_by_marks(
+    holds: list[Record],
+    free: list[int],
+    frames: dict[int, tuple[int, int, int | None]],
+    by_num: dict[int, Record],
+    rows: MusRows,
+) -> tuple[dict[tuple[int, int], dict[str, str]], bool]:
+    """Later-layer frames of the holds that carry a creation number, in the order of the chains.
+
+    The second value says whether the reading is sound: every chain that is a second layer took
+    as many frames as its staff has holds left, give or take one (so its place was not a choice).
+
+    See `_LATER_LAYERS`. Only holds with a number have a second layer; the chains of free frames
+    give the order of the frames, the holds' measures the order of the holds. Chains are taken in
+    frame order. While holds are left without a second layer a chain is aligned with each staff's
+    such holds and goes to the staff that takes most of its frames, exhausts its holds, lies
+    next to it in frame numbers, fits best. A chain that no such hold takes is a third (or fourth)
+    layer, aligned the same way with each staff's holds that have the one before.
+    """
+    chains = _frame_chains(frames, by_num)
+    free_set = set(free)
+    marked = {
+        (int(r.attrs["cmper1"]), int(r.attrs["cmper2"]))
+        for r in holds
+        if _gf_creation_number(rows, r)
+    }
+    current: dict[tuple[int, int], Record] = {
+        (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])): r for r in holds
+    }
+    by_staff: dict[int, list[tuple[int, int]]] = {}
+    for key in sorted(current):
+        by_staff.setdefault(key[0], []).append(key)
+    named_by_staff: dict[int, list[int]] = {
+        staff: sorted(
+            int(str(v))
+            for key in keys
+            for k, v in current[key].fields.items()
+            if k.startswith("frame")
+        )
+        for staff, keys in by_staff.items()
+    }
+    given: dict[tuple[int, int], dict[str, str]] = {}
+    cache: dict[int, tuple[tuple[int, int], ...]] = {}
+    sound = True
+
+    first_layer = {
+        int(str(r.fields["frame1"])): int(r.attrs["cmper1"]) for r in holds if "frame1" in r.fields
+    }
+
+    def attempt(
+        later: list[int], members: set[int], third: bool, owners: set[int]
+    ) -> tuple[dict[tuple[int, int], dict[str, str]], bool] | None:
+        found: list[
+            tuple[tuple[int, int], int, int, int, dict[tuple[int, int], dict[str, str]], int]
+        ] = []
+        for staff, keys in by_staff.items():
+            if owners and staff not in owners:
+                continue
+            ordered = [
+                current[key]
+                for key in keys
+                if key in marked
+                and not any(
+                    int(str(v)) in members
+                    for k, v in current[key].fields.items()
+                    if k.startswith("frame")
+                )
+                and (("frame2" in current[key].fields) == third)
+            ]
+            if not ordered:
+                continue
+            trial = _align_with_near(ordered, later, frames, by_num, rows)
+            if not trial:
+                continue
+            same = 0
+            for record in ordered:
+                extra = trial.get((int(record.attrs["cmper1"]), int(record.attrs["cmper2"])))
+                if extra is not None:
+                    fit = _layer_fit(
+                        record, int(next(iter(extra.values()))), frames, by_num, rows, cache
+                    )
+                    same += fit & 1
+            below = [n for n in named_by_staff[staff] if n < later[0]]
+            near = later[0] - max(below) if below else 1 << 20
+            first = min(
+                (int(str(r.fields["frame1"])) for r in ordered if "frame1" in r.fields),
+                default=1 << 20,
+            )
+            found.append(
+                (
+                    (len(trial), int(len(trial) == len(ordered))),
+                    same,
+                    near,
+                    first,
+                    trial,
+                    len(ordered),
+                )
+            )
+        if not found:
+            return None
+        top = max(item[0] for item in found)
+        found = [item for item in found if item[0] == top]
+        if third:
+            # A third layer lies next to the frames of its holds.
+            pick = min(found, key=lambda item: (item[2], -item[1]))
+            return pick[4], True
+        # The frames go to the staff whose first layer they repeat the rhythm of, when one staff
+        # does so clearly better than the others (`Moi brat, para usch prabuditza.MUS`,
+        # `Der auferstandne Jesus_Gesang.MUS`: 17 of 17 frames against half); else the staff
+        # whose first layer comes first in the file is next (`wawdhech.mus`: 35 of 36 against 34;
+        # `Deti wischnewo Otza.MUS`: 17 of 17 for both, though word 3 says staff 2 was first).
+        margin = max(1, len(later) // 10)
+        most = max(item[1] for item in found)
+        pick = min((item for item in found if item[1] >= most - margin), key=lambda item: item[3])
+        return pick[4], abs(pick[5] - len(later)) <= 1
+
+    # Chains that run on from a first-layer frame say whose they are, so they come first.
+    chains = [c for c in chains if any(f in first_layer for f in c)] + [
+        c for c in chains if not any(f in first_layer for f in c)
+    ]
+    for chain in chains:
+        later = [f for f in chain if f in free_set]
+        if not later:
+            continue
+        members = set(chain)
+        # A chain that runs on from a first-layer frame is that staff's (`W nebe Pakoi.MUS`:
+        # frame 35 of staff 2 is followed by the 16 free frames 52-67, staff 1 has 17 holds too).
+        owners = {first_layer[f] for f in chain if f in first_layer}
+        best = None
+        for staves in [owners, set()] if owners else [set()]:
+            best = attempt(later, members, False, staves) or attempt(later, members, True, staves)
+            if best is not None:
+                break
+        if best is None:
+            continue
+        sound = sound and best[1]
+        for key, extra in best[0].items():
+            given.setdefault(key, {}).update(extra)
+            record = current[key]
+            current[key] = Record(
+                tag=record.tag,
+                attrs=record.attrs,
+                text=record.text,
+                fields={**record.fields, **extra},
+            )
+            named_by_staff[key[0]].extend(int(v) for v in extra.values())
+            named_by_staff[key[0]].sort()
+    return given, sound
 
 
 def _made_order(rows: MusRows, holds: list[Record]) -> list[Record]:

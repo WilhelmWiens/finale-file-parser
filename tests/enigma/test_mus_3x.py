@@ -660,3 +660,143 @@ def test_staves_are_left_out_of_the_later_layers_when_the_others_fill_every_free
     assert len(_staves_filling(holds, 11)) == 11  # every staff already
     even = [_hold(staff, m, 1) for staff in (1, 2, 3) for m in range(3)]
     assert len(_staves_filling(even, 6)) == 9  # any two would do: a tie leaves every staff in
+
+
+def test_a_positioned_rest_is_a_rest_in_the_document() -> None:
+    from finale_file_parser.enigma.mus_document import _positioned_rests_as_rests
+
+    note = Record(tag="note", attrs={}, text="", fields={"harmLev": "-4", "harmAlt": "0"})
+    positioned = Record(
+        tag="entry",
+        attrs={"entnum": "1", "prev": "0", "next": "2"},
+        text="",
+        fields={"dura": "1024", "numNotes": "1", "positionedRest": "", "note": note},
+    )
+    plain = Record(
+        tag="entry",
+        attrs={"entnum": "2", "prev": "1", "next": "0"},
+        text="",
+        fields={"dura": "1024", "numNotes": "1", "note": note},
+    )
+    first, second = _positioned_rests_as_rests((positioned, plain))
+    assert first.fields == {"dura": "1024", "numNotes": "0"}
+    assert second is plain
+
+
+def _chained(
+    lengths: dict[int, int], links: dict[int, int]
+) -> tuple[dict[int, tuple[int, int, int | None]], dict[int, Record]]:
+    """One entry per frame (entry number = frame number), `links` frame -> next frame."""
+    frames: dict[int, tuple[int, int, int | None]] = {f: (f, f, None) for f in lengths}
+    entries = {
+        f: Record(
+            tag="entry",
+            attrs={"entnum": str(f), "next": str(links.get(f, 0))},
+            text="",
+            fields={"dura": str(length)},
+        )
+        for f, length in lengths.items()
+    }
+    return frames, entries
+
+
+def test_frames_form_chains_by_the_next_link_of_their_last_entry() -> None:
+    from finale_file_parser.enigma.mus_document import _frame_chains
+
+    frames, entries = _chained({f: 3072 for f in range(1, 8)}, {1: 2, 2: 3, 5: 7, 7: 6})
+    assert _frame_chains(frames, entries) == [[1, 2, 3], [4], [5, 7, 6]]
+
+
+def _marked_rows(numbers: dict[tuple[int, int], int]) -> MusRows:
+    rows, _ = _layout_rows(staves=1, measures=4, unnamed=0)
+    for (staff, measure), number in numbers.items():
+        rows.details[("GF", staff, measure)] = MusRowRecord(
+            "GF", staff, measure, payload=struct.pack("<5H", measure, 0, 0, number, 0x0200)
+        )
+    return rows
+
+
+def test_later_layers_follow_the_chain_of_free_frames_through_the_marked_holds() -> None:
+    """Layer 1 is frames 1-4; layer 2 is 5-8 but linked 5, 7, 6, 8: measure 2 has 7."""
+    from finale_file_parser.enigma.mus_document import _layers_by_marks
+
+    rows = _marked_rows({(1, m): m for m in range(1, 5)})
+    holds = [_hold(1, m, m) for m in range(1, 5)]
+    frames, entries = _chained({f: 3072 for f in range(1, 9)}, {1: 2, 2: 3, 3: 4, 5: 7, 7: 6, 6: 8})
+    given, sound = _layers_by_marks(holds, [5, 6, 7, 8], frames, entries, rows)
+    assert sound
+    assert {key: extra["frame2"] for key, extra in given.items()} == {
+        (1, 1): "5",
+        (1, 2): "7",
+        (1, 3): "6",
+        (1, 4): "8",
+    }
+
+
+def test_a_hold_with_no_number_has_no_later_layer() -> None:
+    """Two staves of two measures, only staff 1's holds numbered: the two free frames are its."""
+    from finale_file_parser.enigma.mus_document import _layers_by_marks
+
+    rows, _ = _layout_rows(staves=2, measures=2, unnamed=0)
+    for m in (1, 2):
+        rows.details[("GF", 1, m)] = MusRowRecord(
+            "GF", 1, m, payload=struct.pack("<5H", 2 * m - 1, 0, 0, m, 0x0200)
+        )
+    holds = [_hold(1, 1, 1), _hold(1, 2, 3)]
+    frames, entries = _chained({f: 3072 for f in range(1, 7)}, {5: 6})
+    given, sound = _layers_by_marks(holds, [5, 6], frames, entries, rows)
+    assert sound
+    assert given == {(1, 1): {"frame2": "5"}, (1, 2): {"frame2": "6"}}
+
+
+def test_a_chain_shorter_than_the_marked_holds_is_not_a_sound_reading() -> None:
+    from finale_file_parser.enigma.mus_document import _layers_by_marks
+
+    rows = _marked_rows({(1, m): m for m in range(1, 5)})
+    holds = [_hold(1, m, m) for m in range(1, 5)]
+    frames, entries = _chained({f: 3072 for f in range(1, 7)}, {5: 6})
+    _, sound = _layers_by_marks(holds, [5, 6], frames, entries, rows)
+    assert not sound
+
+
+def _linked_rows(numbers: dict[tuple[int, int], int], links: dict[tuple[int, int], int]) -> MusRows:
+    """Holds numbered by (staff, measure); `LL` rows by (number, layer index) naming a frame."""
+    rows = _marked_rows(numbers)
+    for (number, layer), frame in links.items():
+        rows.details[("LL", number, layer)] = MusRowRecord(
+            "LL", number, layer, payload=struct.pack("<5H", frame, 0, 0, number, 0x0200)
+        )
+    return rows
+
+
+def test_a_later_layer_is_the_frame_the_ll_row_of_the_holds_number_names() -> None:
+    """Measure 1 was made after measure 2 (numbers 4 and 2); no order of frames would say so."""
+    from finale_file_parser.enigma.mus_document import _layers_by_links
+
+    rows = _linked_rows({(1, 1): 4, (1, 2): 2}, {(4, 1): 6, (2, 1): 5, (4, 0): 0})
+    holds = [_hold(1, 1, 1), _hold(1, 2, 2)]
+    frames, _ = _chained({f: 3072 for f in range(1, 7)}, {})
+    assert _layers_by_links(rows, holds, frames) == {
+        (1, 1): {"frame2": "6"},
+        (1, 2): {"frame2": "5"},
+    }
+
+
+def test_an_ll_row_naming_a_frame_a_hold_has_or_none_at_all_gives_no_layer() -> None:
+    from finale_file_parser.enigma.mus_document import _layers_by_links
+
+    rows = _linked_rows({(1, 1): 1, (1, 2): 2}, {(1, 1): 1, (2, 1): 9})
+    holds = [_hold(1, 1, 1), _hold(1, 2, 2)]
+    frames, _ = _chained({f: 3072 for f in range(1, 7)}, {})
+    assert _layers_by_links(rows, holds, frames) == {}
+
+
+def test_two_holds_with_one_number_or_one_frame_are_left_to_the_other_readings() -> None:
+    from finale_file_parser.enigma.mus_document import _layers_by_links
+
+    frames, _ = _chained({f: 3072 for f in range(1, 7)}, {})
+    holds = [_hold(1, 1, 1), _hold(1, 2, 2)]
+    same_number = _linked_rows({(1, 1): 3, (1, 2): 3}, {(3, 1): 5})
+    assert _layers_by_links(same_number, holds, frames) == {}
+    same_frame = _linked_rows({(1, 1): 3, (1, 2): 4}, {(3, 1): 5, (4, 1): 5})
+    assert _layers_by_links(same_frame, holds, frames) == {}
