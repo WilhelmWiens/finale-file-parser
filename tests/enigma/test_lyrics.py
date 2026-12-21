@@ -162,3 +162,33 @@ def test_a_non_breaking_space_joins_words_into_one_syllable() -> None:
 def test_ordinary_spaces_still_separate_syllables() -> None:
     doc = document(verses={1: "Weiße Je-sus  auch\r\nwenn"})
     assert verse_syllables(doc, LyricKind.VERSE, 1) == ("Weiße", "Je", "sus", "auch", "wenn")
+
+
+def test_a_verse_number_before_an_ordinary_space_sings_the_next_word() -> None:
+    """`1. Bit-ter` (plain space): the notes take indices 1, 3, 4, never 2, and NotePad writes
+    "Bit" on the first note without the number; so the number's index sings the word."""
+    doc = document(verses={1: "1. Bit-ter wein-te"})
+    assert verse_syllables(doc, LyricKind.VERSE, 1) == ("Bit", "Bit", "ter", "wein", "te")
+
+
+def test_a_verse_number_range_takes_the_word_after_it() -> None:
+    doc = document(verses={1: "1.-4.\xa0Mei-ne See-le"})
+    assert verse_syllables(doc, LyricKind.VERSE, 1) == ("4.\xa0Mei", "4.\xa0Mei", "ne", "See", "le")
+
+
+@pytest.mark.parametrize(
+    ("text", "syllables"),
+    [
+        ("Fol - ge früh", ("Fol", "ge", "früh")),  # a hyphen opening a word is no syllable
+        ("ge--we-sen ist", ("ge", "we", "sen", "ist")),  # nor is the gap of a doubled hyphen
+        ("-ab", ("ab",)),
+    ],
+)
+def test_stray_hyphens_take_no_syllable_index(text: str, syllables: tuple[str, ...]) -> None:
+    assert verse_syllables(document(verses={1: text}), LyricKind.VERSE, 1) == syllables
+
+
+def test_a_hyphen_opening_a_word_continues_the_syllable_before() -> None:
+    doc = document(verses={1: "Fol - ge"}, details=(assignment(1, 1, 1), assignment(2, 1, 2)))
+    lyrics = lyrics_by_entry(doc)
+    assert [lyrics[1][0].syllabic, lyrics[2][0].syllabic] == [Syllabic.BEGIN, Syllabic.END]
