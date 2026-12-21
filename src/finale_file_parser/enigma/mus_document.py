@@ -3938,6 +3938,13 @@ def _cyrillic_if_that_reads_better(raw: bytes, latin: str) -> str:
     return _cyrillic_words(latin)
 
 
+def _mostly_accented(word: str) -> bool:
+    """No ASCII letter, or one among at least two others (`<cp1251 Сиb>`, a flat typed as `b`)."""
+    ascii_letters = sum(c.isascii() and c.isalpha() for c in word)
+    other = sum(c.isalpha() and not c.isascii() for c in word)
+    return other > 0 and (ascii_letters == 0 or (ascii_letters == 1 and other >= 2))  # noqa: PLR2004
+
+
 def _cyrillic_words(latin: str) -> str:
     """Windows-1251 words among Latin ones: `nr. 111 <cp1251 words>`, `... memorando`.
 
@@ -3951,7 +3958,7 @@ def _cyrillic_words(latin: str) -> str:
         for i, part in enumerate(parts)
         if i % 2 == 0
         for w in re.findall(r"\S+", part)
-        if any(c.isalpha() for c in w) and not any(c.isascii() and c.isalpha() for c in w)
+        if _mostly_accented(w)
     ]
     letters = [c for _, w in words for c in w if c.isalpha()]
     if len(letters) < 3:  # noqa: PLR2004
