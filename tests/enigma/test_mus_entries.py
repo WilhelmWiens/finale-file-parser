@@ -420,3 +420,20 @@ def test_a_slot_without_setbit_that_still_counts_notes_is_rejected_even_lenientl
     live = _entry_slot(1, dura=1024, flag=SETBIT | NOTEBIT, notes=[(48, SETBIT)])
     broken = _entry_slot(2, dura=1024, flag=NOTEBIT, notes=[(48, SETBIT)])
     assert not mus_entries._looks_like_entry_pool(live + broken, lenient=True)
+
+
+def test_a_rest_moved_off_the_midline_is_marked_and_still_counts_its_note(tmp_path: Path) -> None:
+    """NOTEBIT clear, FLOATREST clear: the typed reader keeps the note (as the `.musx` does), the
+    record says `positionedRest` so a MusicXML writer can make it a rest."""
+    pool = (
+        _entry_slot(1, dura=512, flag=SETBIT, notes=[(0x0000, SETBIT)])
+        + _entry_slot(2, dura=512, flag=SETBIT | NOTEBIT, notes=[(0x0000, SETBIT)])
+        + _pool(150)
+    )
+    path = tmp_path / "positioned.mus"
+    path.write_bytes(_mus_file(pool))
+    records = read_mus_entry_records(path)
+    assert "positionedRest" in records[0].fields
+    assert records[0].fields["numNotes"] == "1"
+    assert "positionedRest" not in records[1].fields
+    assert not read_mus_entries(path)[0].is_rest
