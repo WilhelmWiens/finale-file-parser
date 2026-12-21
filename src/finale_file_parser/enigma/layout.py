@@ -198,9 +198,11 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
     )
 
 
-_PAGE_SLACK = 0.96
-"""A page takes one more system while the sum stays within this much of its height: the
-fit gives the right count on 78 of 105 pages whose first systems the file fixes."""
+_PAGE_SLACK = 1.0
+"""A page takes one more system while the sum stays within this much of its height. With the
+gap between systems taken as the larger of the upper one's `bottom` and the lower one's `top`,
+the fit gives the right count on 293 of 324 pages whose first systems the file fixes (the
+earlier `top + above` sum at 0.96: 259 of 324; plateau 0.97-1.01)."""
 
 
 def _page_starts(
@@ -283,14 +285,21 @@ def _systems_per_page(
         # `isusdus`, `ich_brau`, `psalm47`): its page is not knowable from the full list.
         return count or None
     scale = page.percent * lead.percent * lead.staff_height / (_PERCENT * _PERCENT * 96)
-    room = (page.height - page.top - page.bottom) / scale * _PAGE_SLACK
+    # Only pages after the first are fitted, so the later pages' margins count (`Winde wehen`: the
+    # first page's top is 351, the others' 204; six systems on page 1, not five).
+    top, _, bottom, _ = page.later_margins or (page.top, 0, page.bottom, 0)
+    room = (page.height - top - bottom) / scale * _PAGE_SLACK
     used = 0.0
     count = 0
+    below = 0
     for system in systems[first:]:
-        size = (system.stack or stack) + system.top + system.above
+        # The space between two systems is the larger of the upper one's `bottom` and the
+        # lower one's `top`; the first system of a page has its `top` alone.
+        size = (system.stack or stack) + max(system.top, below) + system.above
         if used + size > room:
             break
         used += size
+        below = system.bottom
         count += 1
     return max(count, 1)
 

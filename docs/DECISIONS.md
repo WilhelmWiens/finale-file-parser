@@ -1949,3 +1949,59 @@ cannot map, it writes the credit with empty text. **Page numbers on pages 2+** f
 pagination (not the credits) differs from NotePad's in every file of that list (e.g. `ich_brau` 19 pages
 in NotePad, none found by us: the system is taller than the page); a header is written on every
 page we have. `O Malitwa`'s header is one `HT` string (`-Nr.5 ... -#-`); one credit is what Finale prints.
+
+## 2026-12-19 — DECIDED: layout round 7 (page fit with system gaps, alternating page numbers)
+
+Evidence: NotePad 2012 exports of 140 + 68 + 400 files; the fit was measured on the 324 pages (not the last)
+whose first system the file fixes and whose next page's first system it also fixes (`n` systems known).
+
+1. **Page fit gap.** A page takes systems while `sum(stack + above + max(top, bottom of the system above))`
+   stays within `(height - top - bottom) / scale`, with the later pages' margins (only pages after the first
+   are fitted) and slack 1.0. Right on 293 of 324 pages; the old `stack + top + above` at 0.96 on 259
+   (pages 2 and on: 195 of 202 against 185). Slack plateau 0.97-1.01. Alternatives measured: `top + 0.5 * bottom`
+   291, `max(top, bottom of the same system)` 294 at 1.02 (less stable). Sysbreaks small 0.949 -> 0.957,
+   r2 0.985 unchanged, big 0.954 -> 0.962 (14 files up, 1 down). `Golgatha 006`'s and `Zion 003`'s page break
+   (now at 23 and 48), `Wenn ich denk an Golgatha`, `Winde wehen`, `Wie gross ist der Herr` are right.
+   Falls: `CF85~1.MUS` 1.00 -> 0.50 (four systems on one page in NotePad; the `stack` 664 we take from the
+   instrument list is the full list, NotePad hides empty staves per system; the gaps (96, 200) push the sum
+   over the page). No other file falls.
+2. **Page-number blocks with align bits 0x10** (31 blocks in 14 files, all page numbers from page 2 on, flags
+   0x810 / 0xd50) are NotePad's "left on even pages, right on odd pages": `align="alternate"`. Odd: right
+   edge of the text area whatever x; even: x from the paper's edge (328 EVPU -> 178 tenths in `Ja wischu`,
+   `Wenn dein Lebenslauf`) but not inside the margin (x 0 -> the margin: `Höre mein Freund` page 2).
+   The odd right edge is within 3 tenths of NotePad's (1209 against our 1212 and 1352 against 1346 in the two
+   files whose x is 328; the cause of the 3 and 6 is not known). Matched credits with x right: small
+   500 -> 509 of 511, big 1281 -> 1293 of 1328 (1330 matched), r2 177 of 183 unchanged. y unchanged.
+
+**Causes found, not coded.**
+
+- **Systems NotePad re-fits** (`Wir grüßen dich 005`/`009`, `Eines kann ich 002`): NotePad's system holds one measure
+  more than the stored `nextMeasure` says, and every later system starts one measure later with the file's own
+  count. In `Eines kann ich`, system 2 (stored 11..14, stretch 130.14 %): the five unstretched measures sum to
+  2202 space units and the four stored ones times the stretch to 2202.07; NotePad exports the five at stretch
+  1.007, so it admits a system that fills the line to the unit where Finale stopped at four. `005`: 11 measures
+  at stretch 1.025 where the file has 10 at 114 %. 359 of 360 systems of a 60-file sample keep the stored end,
+  so the stored end is the right default; a greedy refit with our width model (41 + 17 per accidental + 30)
+  names the stored end for only 215 of 361, and the ratio "unstretched widths with the next measure / line"
+  is under 1.0 for 800 systems that NotePad does not extend, so no rule separates the 5 systems that grow.
+  The measure numbers also differ in `005`: we write 0, 2, 3 ... (pickup, then the file's number), NotePad
+  0, 1, 2 ... (the pickup does not count). That is harmless in MuseScore, which numbers by position.
+- **`Partitur.MUS` (Wenn du verlassen bist), `Zion 003` after measure 52, `Schau hin 006` page 2 at 23:**
+  `Partitur` has new-page breaks only (ours 5, 9, 15, 21, 27 and NotePad 6, 13, 18, 24: the page fit is off by
+  one to two systems with the stack from the instrument list; a pickup file with 3.x-sized systems); `Zion`:
+  NotePad packs the pages' systems with 7 measures where the fit gives 5; `Schau hin`: page 1 holds 9 systems
+  in NotePad, the fit says 10 (3610 against the room of 3793 and 3249 for nine; the bottom margin stored 0).
+- **Scale.** `Heimatland`: page 85, systems 90 (six placed) and a trailing empty record at 100; NotePad exports
+  0.85, neither page x system (0.765) nor the page alone for `Das ist der Tag` (page 100, systems 85, trailing 100
+  with a stretch: 0.85 = the placed system). Of 20 other files with both under 100 the product is right in 20.
+  `isusdus`: a 3.5 file, pages 65 (five) then 82, every system 100; exported 1.0 (8.4667 mm). The reduction of
+  every other file agrees. Both stay open; the 22 `isusdus` page titles at x differ by the same 113 tenths
+  (our page reduction in the credit x).
+- **Remaining credit x** (after the change, 2 + 0 + 38 of 2024 matched): `isusdus` (22, the scale above),
+  `Heimatland` title (-67, the scale), 14 centred page numbers on odd pages 36-83 tenths right of ours
+  (`1DAD_1`, `Sieh, hier bin ich`, `2857_1`: even pages agree; the shift is not the margin difference
+  nor half of it), `Generalpartitur` (13-25), `Partitur` page 4 x -48, `21886~1` (-7, -57).
+- **MuseScore page counts** (item 4): `Spiele nicht 464` renders on 4 pages in MuseScore with the plugin's
+  `d12` style and NotePad's export has 3 pages (2 `new-page`) as our file does. Lyric spacing styles
+  (`lyricsMinTopDistance` 0, `lyricsMinBottomDistance` 0.5, `lyricsLineHeight` 0.8) and `maxPageFillSpread` 0 /
+  `maxSystemDistance` 5 gave 4 pages as well: the page count there is not the lyric distance.

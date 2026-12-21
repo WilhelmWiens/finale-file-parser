@@ -1277,6 +1277,21 @@ def test_blocks_for_every_page_odd_pages_and_a_page_range() -> None:
     ]
 
 
+def test_an_alternating_block_is_left_on_even_pages_and_right_on_odd_ones() -> None:
+    number = PageText(
+        text="{page}", x=0, y=48, size=12, align="alternate", first_page=2, bottom=True
+    )
+    score = _with_text(number)
+    part = score.parts[0]
+    third = replace(part.measures[-1], number=4, new_page=True)
+    score = replace(score, parts=(replace(part, measures=(*part.measures, third)),))
+    words = [c.find("credit-words") for c in _tree(score).findall("./credit")]
+    assert [(w.get("justify"), w.text) for w in words if w is not None] == [
+        ("left", "2"),
+        ("right", "3"),
+    ]
+
+
 def test_words_over_the_music_are_not_credits_but_a_line_at_the_foot_is() -> None:
     over = PageText(text="Solo", x=0, y=-500, size=10, align="left")
     foot = PageText(text="(c)", x=0, y=-2900, size=10, align="left")
