@@ -3970,7 +3970,7 @@ def _cyrillic_words(latin: str) -> str:
         decoded = {w: w.encode("cp1252").decode("cp1251") for _, w in words}
     except (UnicodeEncodeError, UnicodeDecodeError):
         return latin
-    cyr = [c for w in decoded.values() for c in w if c.isalpha()]
+    cyr = [c for w in decoded.values() for c in w if c.isalpha() and not c.isascii()]
     if not cyr or sum("\u0400" <= c <= "\u04ff" for c in cyr) / len(cyr) < 0.9:  # noqa: PLR2004
         return latin
     out = []
