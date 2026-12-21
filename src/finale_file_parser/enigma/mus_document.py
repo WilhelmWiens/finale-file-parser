@@ -3273,8 +3273,8 @@ def _layers_by_marks(
         if not later:
             continue
         members = set(chain)
-        # A chain that runs on from a first-layer frame is that staff's (`W nebe Pakoi.MUS`: frame 35
-        # of staff 2 is followed by the 16 free frames 52-67, staff 1 has 17 holds as well).
+        # A chain that runs on from a first-layer frame is that staff's (`W nebe Pakoi.MUS`:
+        # frame 35 of staff 2 is followed by the 16 free frames 52-67, staff 1 has 17 holds too).
         owners = {first_layer[f] for f in chain if f in first_layer}
         best = None
         for staves in [owners, set()] if owners else [set()]:
