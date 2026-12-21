@@ -1921,3 +1921,31 @@ carry (`lyrDataVerse` `syll`) against the tokens of the verse text.
    and nine other files are not read from the file: they are the hidden placeholder `_with_extension_roles`
    writes on the note that ends a melisma, so MuseScore stops the line there (checked by rendering
    in round 5). Removing it would run the lines on to the next syllable; the comparison counts them as extras.
+
+## Round 7: page text (credits)
+
+1. **Windows-1251 words among Latin ones.** `_decode` tested the whole text, so `Nr.5 <cp1251 О молитва>`,
+   `nr. 111 <cp1251>` and `<cp1251>: memorando` stayed cp1252 mojibake (7 files: `005_o_mo`, `o_mol`,
+   `005mel`, `111fl`, `111pno`, `Put posledni Christa`, `W nebe Pakoi`; font `NimbuSanLCY`, a
+   Cyrillic font with cp1251 bytes). The words with no ASCII letter are now tested as a group and read
+   as cp1251 if that is Cyrillic; Latin words next to them stay.
+2. **A trailing `^lyrics` is no text.** Page blocks `Seite 1^lyrics`, `31.  O ich wünsche...^lyrics`,
+   `Melodie: ...^lyrics` kept a caret in the body and were dropped (`DuGrosse`, `31 O ich`, `NICHTSHA`,
+   `So sehr hat Gott`). A bare command at the end of a page block is removed, as for staff names.
+3. **`^flat()` in a page block is ♭**, as the numeric dialect's `^’` already was (`Tenorhorn (B^flat()) 1`
+   lost its flat; 12 of the 12 blocks with the insert).
+4. **A 3.x file with no `PS` gets its page from rows 14, 15, 16 of list 65534** (height, width,
+   margins) at 82 % (NotePad's `<millimeters>` 6.9427 in both files). `DIRHE003` and `locruma3`: page
+   size and margins equal NotePad's to the unit, credit positions to a tenth. Orientation and margins
+   come from the rows, not guessed.
+5. **A credit past the paper's right edge is not exported** (4 of 4 in the three sets: the two letters of
+   `Stille Nacht ... 001G`, a date in `Die schwalbe`, `nr. 2` in `Schalle wieder`), as with a y off the paper.
+
+**Not changed (NotePad's limit, text is real):** verse and chord blocks between the systems of `Ich saß`
+(NotePad drops the long blocks inside its own music band as it drops short ones), `Freue dich Welt ... 007`
+(three blocks 58 to 118 tenths above the margin), `Viola.MUS`, `OFTZ002G` `Seite 1`, `mandola`
+in `Letzter Sonnenstrall`; `q`/`v` and the title of `O Gospodj Iissus` are in a font (`RussianRome`) NotePad
+cannot map, it writes the credit with empty text. **Page numbers on pages 2+** follow the page count: our
+pagination (not the credits) differs from NotePad's in every file of that list (e.g. `ich_brau` 19 pages
+in NotePad, none found by us: the system is taller than the page); a header is written on every
+page we have. `O Malitwa`'s header is one `HT` string (`-Nr.5 ... -#-`); one credit is what Finale prints.

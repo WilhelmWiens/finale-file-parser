@@ -328,14 +328,17 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
                 # it, or from the bottom the foot of the box, 0.27 em below it.
                 lift = -_DESCENT_BOTTOM if text.bottom else _ASCENT
                 y += lift * size * _EVPU_PER_POINT * per_paper
-            if not 0 <= y <= page.height * per_paper:
+            x = (anchors[text.align] + text.x * reduction) * per_paper
+            if not (0 <= y <= page.height * per_paper and 0 <= x <= page.width * per_paper):
                 # A block whose position is off the paper is not exported (a title stored 7680
                 # EVPU above the top beside the real one: `Frühe suchte ich den Heiland`, 9 files;
-                # a `Seite 2` 13 tenths below the paper).
+                # a `Seite 2` 13 tenths below the paper). Nor one set past the paper's right edge
+                # (4 of 4 in the three NotePad sets: `Stille Nacht, Heilige Nacht - 001G`'s two
+                # letters at 1640 tenths of 1161, a date at 1433 of 1323).
                 continue
             credit = ET.SubElement(root, "credit", page=str(number))
             words = ET.SubElement(credit, "credit-words")
-            words.set("default-x", _number((anchors[text.align] + text.x * reduction) * per_paper))
+            words.set("default-x", _number(x))
             words.set("default-y", _number(y))
             words.set("font-size", _number(size))
             words.set("justify", _JUSTIFY[text.align])
