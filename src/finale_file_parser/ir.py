@@ -283,6 +283,13 @@ class Expression:
     attaches it to the staff rather than to one layer -- which is how 1,708 of
     the corpus's 6,672 assigned dynamics are placed."""
 
+    tempo: int | None = None
+    """Quarter notes per minute, where this is a tempo word and the file gives the level.
+
+    A `.mus` definition of kind 0x10 (`Moderato`, `Adagio  q = 40`) holds it in the playback
+    word (`DT` +4: 120 for `Moderato`); the exporter writes it as `<sound tempo>` inside the
+    words' direction, as Finale NotePad 2012 does (`005 Kornett (Bb) 1  2.MUS`)."""
+
     is_rehearsal: bool = False
     """A rehearsal mark, whose `text` this project computed rather than read.
 
