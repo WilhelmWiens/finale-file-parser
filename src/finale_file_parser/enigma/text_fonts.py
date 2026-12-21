@@ -227,6 +227,14 @@ def is_symbol_font_name(font: str) -> bool:
     return font.strip().lower().startswith(_SYMBOL_FONTS)
 
 
+def symbol_font_of_text(markup: str) -> str:
+    """The music-symbol font a text is set in from its first font command, else ''."""
+    font = _FONT.search(markup)
+    if font is not None and font.group(1).strip().lower().startswith(_SYMBOL_FONTS):
+        return font.group(1).strip()
+    return ""
+
+
 def is_symbol_font_text(markup: str) -> bool:
     """Is this text set, from its first font command, in a music-symbol font?
 

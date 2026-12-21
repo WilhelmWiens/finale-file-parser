@@ -1377,7 +1377,10 @@ def _append_lyric(note: ET.Element, lyric: Lyric) -> None:
         element.set("relative-x", str(lyric.offset_x))
     if lyric.text:
         ET.SubElement(element, "syllabic").text = lyric.syllabic
-        ET.SubElement(element, "text").text = lyric.text
+        text = ET.SubElement(element, "text")
+        text.text = lyric.text
+        if lyric.font:
+            text.set("font-family", lyric.font)
     if lyric.extend_role:
         ET.SubElement(element, "extend", type=lyric.extend_role)
 

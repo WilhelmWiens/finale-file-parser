@@ -1892,3 +1892,32 @@ all-staves list without bit 0x04 an every-staff mark lowered words 0.882 -> 0.87
 (no `CH` records read at all); triplet `3` as words in `Partitur - 010 Violine II.MUS` (20); the
 `tutti`/`a2` missing in the band-template family; `!A6A3~1.MUS` tempo words (`ò112`) and wedges.
 `<sound tempo>` of tempo words (NotePad writes 418, we write 53 for `AC` only) is not written.
+
+## 2026-12-21 — DECIDED: lyrics (round 7: symbol-font verses, number words, doubled hyphens)
+
+Evidence: NotePad 2012 exports of the 140 + 68 + 400 files; per file the syllable indices the notes
+carry (`lyrDataVerse` `syll`) against the tokens of the verse text.
+
+1. **A verse in a music-symbol font is written.** `Wenn dich Lasten drücken (Ziffern).MUS` sets
+   verses 1-4 in `New_1` (`tp tp krp tp ...`, number notation) and assigns them to every note;
+   NotePad writes all 338 of them, with `font-family="New_1"`. The reader dropped such texts as
+   junk (round 5). They are now kept and the lyric carries the font, written as `font-family` on
+   `<text>`: with the font installed they read as the score does, without it they show as letters,
+   as in NotePad. Judgement call: a viewer without `New_1` sees `tp` under the notes. Chorus and
+   section lines, numbered apart from the verses in Enigma, move above the verses in a document
+   where a note would carry two lyrics of one number (verse 1 and chorus 1 on 27 notes there).
+2. **A verse number is not a syllable of its own.** `1. Bit-ter` (ordinary space): the notes take
+   syllables 1 and 3, never 2 (30 of 30 verses in 7 files); NotePad writes `Bit` on the first note
+   and no `1.`. Likewise the range `1.-4.<NBSP>Mei-ne`, also in the middle of a text (`Meine Seele
+   ist stille zu Gott (2)`: indices 1, 3 and 11, 13). The number's index now sings the next word.
+   The verse number is lost on those notes, as in NotePad (with a non-breaking space it stays).
+3. **A hyphen that opens a word, or doubles, is no syllable.** `Fol - ge`, `al <NBSP> -le-zeit`,
+   `ge--we-sen`: the empty part took an index and shifted every later syllable by one (85 syllables
+   of `Folge früh dem Herrn` read as empty text, the last index of 12 verses never assigned). Now
+   the hyphen only marks the syllable before as continuing; the token count equals the highest
+   index assigned in the verses checked (`O Herr, verweile bei uns`, `Das ist der Tag`, `Immer muß
+   ich wieder lesen`, `Hoch tut euch auf`, `Ich geh zur Sonntagschule`, `Warum sollt ich entmutigt`).
+4. **Not changed: the zero-width-space lyric.** The U+200B lyrics of `In dem Herzen ist Ruh (2)`
+   and nine other files are not read from the file: they are the hidden placeholder `_with_extension_roles`
+   writes on the note that ends a melisma, so MuseScore stops the line there (checked by rendering
+   in round 5). Removing it would run the lines on to the next syllable; the comparison counts them as extras.

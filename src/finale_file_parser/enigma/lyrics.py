@@ -29,6 +29,7 @@ from enum import Enum
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.text import plain_text
+from finale_file_parser.enigma.text_fonts import symbol_font_of_text
 
 __all__ = ["Lyric", "LyricKind", "Syllabic", "lyrics_by_entry", "verse_syllables"]
 
@@ -44,6 +45,7 @@ document uses one, so that path is exercised only by unit tests.
 """
 
 _HYPHEN = "-"
+_VERSE_NUMBER = re.compile(r"\d+\.")
 
 _WORDS = re.compile(r"[ \t\r\n]+")
 """Where a syllable ends: ASCII whitespace, **not** the non-breaking space.
@@ -87,6 +89,9 @@ class Lyric:
 
     extend_length: int = 0
     """The line's length in EVPUs where the file states one (the row-based eras), else 0."""
+
+    font: str = ""
+    """The font of a verse set in a music-symbol font (`New_1`: number-notation glyphs), else ''."""
 
 
 def verse_syllables(document: EnigmaDocument, kind: LyricKind, number: int) -> tuple[str, ...]:
@@ -147,7 +152,14 @@ def _resolve(
         syllabic=_syllabic(previous_continues, continues),
         extend="wext" in record.fields,
         extend_length=field_int(record.fields.get("wext")) or 0,
+        font=_verse_font(document, kind, number),
     )
+
+
+def _verse_font(document: EnigmaDocument, kind: LyricKind, number: int) -> str:
+    """The symbol font a verse is set in, else ''."""
+    record = document.texts.get(kind.value, number)
+    return symbol_font_of_text(record.text) if record is not None else ""
 
 
 def _syllabic(after_hyphen: bool, before_hyphen: bool) -> Syllabic:
@@ -175,6 +187,16 @@ def _tokenise(
     for word in _WORDS.split(plain_text(record.text)):
         if not word:
             continue
+        if word.startswith(_HYPHEN):
+            # A hyphen that opens a word ("Fol - ge", "al \xa0 -le-zeit") joins it to the syllable
+            # before and is no syllable of its own: the notes then take "Fol" and "ge" in turn,
+            # and NotePad shows them so (`Folge früh dem Herrn`: 85 syllables read as empty text;
+            # `O Herr, verweile bei uns`: the last index never assigned). A lone NBSP stays one.
+            if out:
+                out[-1] = (out[-1][0], True)
+            word = word.lstrip(_HYPHEN)
+            if not word:
+                continue
         parts = word.split(_HYPHEN)
         # A trailing hyphen ("shin-") splits to ("shin", ""); the empty tail is
         # the mark that the word continues, not a syllable of its own.
@@ -183,7 +205,17 @@ def _tokenise(
             trailing = True
         else:
             trailing = False
+        # A doubled hyphen ("ge--we") leaves an empty part: not a syllable either (`Das ist der
+        # Tag`, `Immer muß ich wieder lesen`, `Hoch tut euch auf`: the last index never assigned).
+        parts = [part for part in parts if part]
         for position, part in enumerate(parts):
             last = position == len(parts) - 1
             out.append((part, trailing if last else True))
+    # "1. Bit-ter" with an ordinary space, and a range "1.-4.<NBSP>Mei-ne" anywhere: the notes
+    # take the syllable before the word and the one after it, never the number's own (30 of 30
+    # such verses in 7 files; the 2 ranges of `Meine Seele ist stille zu Gott (2)`), and NotePad
+    # writes the word on the first note, with no "1.". So the number's index sings the word.
+    for at in range(len(out) - 1):
+        if _VERSE_NUMBER.fullmatch(out[at][0]) and (at == 0 or out[at][1]):
+            out[at] = out[at + 1]
     return tuple(out)

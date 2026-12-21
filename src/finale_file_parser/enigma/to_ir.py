@@ -38,7 +38,7 @@ from finale_file_parser.enigma.key import Mode, decode_key
 from finale_file_parser.enigma.layout import measure_widths, read_layout
 from finale_file_parser.enigma.location import effective_keys, locate_entries, unkeyed_staves
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
-from finale_file_parser.enigma.lyrics import lyrics_by_entry
+from finale_file_parser.enigma.lyrics import LyricKind, lyrics_by_entry
 from finale_file_parser.enigma.measure_text import measure_texts_by_staff
 from finale_file_parser.enigma.music import read_entry
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
@@ -135,7 +135,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     sounded = sounded_durations(chain, tuplets_by_entry(document))
     records = {int(r.attrs["entnum"]): r for r in document.entries.of_tag("entry")}
     transpositions = _transpositions(document)
-    lyrics = lyrics_by_entry(document)
+    lyrics = _distinct_lyric_numbers(lyrics_by_entry(document))
     articulations = articulations_by_entry(document)
     chords = chord_symbols_by_entry(document)
     staff_expressions = staff_expressions_by_entry(document)
@@ -631,6 +631,29 @@ def _transpositions(document: EnigmaDocument) -> dict[int, StaffTransposition]:
     return out
 
 
+def _distinct_lyric_numbers(
+    lyrics: dict[int, tuple[EnigmaLyric, ...]],
+) -> dict[int, tuple[EnigmaLyric, ...]]:
+    """Chorus and section lines moved above the verses when a note would carry two lyrics
+    with one number.
+
+    Enigma numbers its verse, chorus and section tracks separately; MusicXML's `number` has one
+    space, and a reader merges two lyrics of one number on a note (`Wenn dich Lasten drücken
+    (Ziffern)`: verse 1 and chorus 1 on 27 notes). Only a document with such a note changes.
+    """
+    if not any(len({item.number for item in items}) < len(items) for items in lyrics.values()):
+        return lyrics
+    top = max((item.number for items in lyrics.values() for item in items), default=0)
+    base = {LyricKind.CHORUS: top, LyricKind.SECTION: top * 2}
+    return {
+        entnum: tuple(
+            replace(item, number=item.number + base[item.kind]) if item.kind in base else item
+            for item in items
+        )
+        for entnum, items in lyrics.items()
+    }
+
+
 def _event(
     *,
     record: Record,
@@ -677,6 +700,7 @@ def _event(
                 syllabic=lyric.syllabic.value,
                 extend=lyric.extend,
                 extend_length=lyric.extend_length,
+                font=lyric.font,
             )
             for lyric in sorted(lyrics, key=lambda item: item.number)
         ),

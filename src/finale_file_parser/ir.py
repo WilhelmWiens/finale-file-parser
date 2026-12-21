@@ -98,6 +98,9 @@ class Lyric:
     offset_x: int = 0
     """Horizontal shift in tenths of a staff space (negative = left), written as `relative-x`."""
 
+    font: str = ""
+    """A music-symbol font the text is set in (`New_1`), written as `font-family`; else ''."""
+
     hidden: bool = False
     """Not printed: a placeholder that ends an extension line in a reader which ignores
     `<extend type="stop">` (MuseScore ends a line only where the verse's next lyric begins)."""

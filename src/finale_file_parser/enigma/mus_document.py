@@ -100,7 +100,6 @@ from finale_file_parser.enigma.text_fonts import (
     chosen_reading,
     font_runs,
     is_symbol_font_name,
-    is_symbol_font_text,
     looks_keyboard_mapped,
     read_run,
     remap_cyrillic_fonts,
@@ -3728,10 +3727,6 @@ def _texts_records(
             continue
         seen.add(identity)
         body = _decode_section(match.group(3), fallback, fonts)
-        if tag in _LYRIC_TEXT_TAGS and is_symbol_font_text(body):
-            # Glyphs in a music font, not words: reading them as a verse would
-            # print junk under every note that references the slot.
-            continue
         out.append(Record(tag=tag, attrs=attrs, text=body, fields={}))
     return out
 
