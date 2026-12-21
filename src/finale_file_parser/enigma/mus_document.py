@@ -727,6 +727,173 @@ def _shift_expression_texts(rows: MusRows, texts: list[Record]) -> list[Record]:
     return out
 
 
+_KEY_MIN_HITS = 3
+"""Dynamics that must agree before a file's `DT` keys are trusted over the definitions' numbers."""
+
+
+def _key_expression_texts(rows: MusRows, texts: list[Record]) -> list[Record] | None:
+    """`texts` renumbered by each definition's own key, or `None` when the file does not show one.
+
+    The first `uint16` of a `DT` row is not a counter: it is the number of the pool text the
+    definition prints, plus a constant that is the same all through one file (211 in the
+    band-template family, 4 in `Ein Jubellied`, 0 in `Fröhlich, frölich ist das Volk Komprimiert`).
+    Definition numbers follow the key only as long as nothing was deleted or added later. In
+    `005 Kornett (Bb) 1  2.MUS` definitions 1-35 follow it at a shift of 3 and the ones after do
+    not: 43-48 (keys 212, 213, 239-246) were added in gaps of the sequence, and the dynamics at
+    30/31 (`Soli`, `Tutti`) printed `Risoluto` and `8`. The constant is found from the
+    dynamics (a definition of kind 0 whose playback level is one of the graded levels and whose
+    pool text is that glyph) and taken when at least three agree. A definition whose key names no
+    text (`Ein Jubellied - 004 Cello.MUS` definition 20, key 42, `Pizz`; `Fröhlich ... Komprimiert`
+    44-46, keys 75-77, `D.C. al Fine`, a text of 1x players, `Fine`) takes the next texts past the
+    highest one a key names.
+    """
+    by_number = {
+        int(r.attrs["number"]): plain_text(r.text)
+        for r in texts
+        if r.tag == "expression" and (r.attrs.get("number") or "").isdigit()
+    }
+    glyph_at = {
+        velocity: dynamic.glyph
+        for dynamic in DYNAMICS
+        if (velocity := dynamic.velocity) is not None and len(dynamic.glyph) == 1
+    }
+    keys: dict[int, int] = {}
+    hits: dict[int, int] = {}
+    for (tag, cmper), record in rows.others.items():
+        if tag != "DT" or len(record.payload) < _ROWS_EXPR_SLOT:
+            continue
+        keys[cmper] = _u16(record.payload, 0, rows.byte_order)
+        level = _u16(record.payload, 4, rows.byte_order)
+        if _u16(record.payload, 10, rows.byte_order) >> 8 or level not in glyph_at:
+            continue
+        for pooled, printed in by_number.items():
+            if printed == glyph_at[level]:
+                offset = keys[cmper] - pooled
+                hits[offset] = hits.get(offset, 0) + 1
+    if not hits:
+        return None
+    constant = max(hits, key=lambda k: hits[k])
+    if hits[constant] < _KEY_MIN_HITS:
+        return None
+    by_key: dict[int, list[int]] = {}
+    keyless: list[int] = []
+    for cmper, key in sorted(keys.items(), key=lambda item: item[1]):
+        if key - constant in by_number:
+            by_key.setdefault(key - constant, []).append(cmper)
+        else:
+            keyless.append(cmper)
+    # A definition made after the pool was last renumbered has a key past it: it prints the next
+    # texts that no definition claims, in key order.
+    spare = (n for n in sorted(by_number) if n > max(by_key, default=0))
+    for cmper, pooled in zip(keyless, spare, strict=False):
+        by_key.setdefault(pooled, []).append(cmper)
+    out: list[Record] = []
+    for item in texts:
+        number = field_int(item.attrs.get("number")) if item.tag == "expression" else None
+        if number is None:
+            out.append(item)
+            continue
+        out.extend(
+            replace(item, attrs={**item.attrs, "number": str(cmper)})
+            for cmper in by_key.get(number, ())
+        )
+    return out
+
+
+def _text_fits(kind: int, level: int, flavour: int, text: str) -> int:
+    """+1 when `text` is what a `DT` row of this kind would print, -1 when it cannot be, else 0.
+
+    A definition of kind 0 with a playback level of one of the graded dynamics prints that
+    dynamic's glyph. Kind 0x08/0x0c (a rehearsal mark) prints a short label, kind 0x10 (a tempo)
+    a word, 0x20/0x28 (other expression text) a word.
+    """
+    if not text:
+        return 0
+    if kind == 0:
+        glyph = {d.velocity: d.glyph for d in DYNAMICS if d.velocity is not None}.get(level)
+        if flavour == 2 and glyph is not None and len(glyph) == 1:
+            return 1 if text == glyph else -1
+        return 0
+    word = len(text) > 2 and text.isascii() and any(c.isalpha() for c in text)
+    if kind & 0x08 and not kind & 0x10:
+        return 1 if len(text) <= 3 and text.isalnum() else -1
+    if kind & 0x30:
+        return 1 if word else -1
+    return 0
+
+
+def _definition_fits(
+    rows: MusRows, texts: list[Record] | None
+) -> dict[int, tuple[int, Record | None]]:
+    """For each `DT` row: the fit of its own text (the pool text numbered like it), and the text."""
+    found: dict[int, Record] = {}
+    for r in texts or ():
+        if r.tag == "expression" and (r.attrs.get("number") or "").isdigit():
+            found.setdefault(int(r.attrs["number"]), r)
+    out: dict[int, tuple[int, Record | None]] = {}
+    order = rows.byte_order
+    for (tag, cmper), record in rows.others.items():
+        if tag != "DT" or len(record.payload) < _ROWS_EXPR_SLOT:
+            continue
+        text = found.get(cmper)
+        fit = (
+            _text_fits(
+                record.payload[11],
+                _u16(record.payload, 4, order),
+                record.payload[10],
+                plain_text(text.text),
+            )
+            if text is not None
+            else 0
+        )
+        out[cmper] = (fit, text)
+    return out
+
+
+_NEIGHBOURS = 4
+"""How many definitions either side vote on a row whose two readings fit alike."""
+
+
+def _better_numbering(
+    rows: MusRows, by_number: list[Record], by_key: list[Record] | None
+) -> list[Record]:
+    """The texts numbered by the definitions' numbers, or by their keys where that fits better.
+
+    See `_key_expression_texts`. Each row is read both ways and scored on how well its text fits
+    its kind (`_text_fits`). The better-fitting reading wins; where they fit alike the row goes
+    with its neighbours (`Kornett (Bb) 1  2` 30, 31: `Soli`, `Tutti` by key, `Risoluto`, `8` by
+    number). A tie everywhere keeps the numbers, which are right in most files, and in
+    `Budjtje bodri.MUS` 42-45 (`Tempo di marcia`, `Maestoso`, `sostenuto`, `cresc.`: the pool's
+    own 42-45 while the keys read 43, `P`, `F`, `F`) while 47-65 read by key.
+    """
+    if by_key is None:
+        return by_number
+    number = _definition_fits(rows, by_number)
+    key = _definition_fits(rows, by_key)
+    cmpers = sorted(number)
+    gain = {c: key.get(c, (0, None))[0] - number[c][0] for c in cmpers}
+    chosen: set[int] = set()
+    for index, cmper in enumerate(cmpers):
+        vote = gain[cmper]
+        if not vote:
+            near = cmpers[max(0, index - _NEIGHBOURS) : index + _NEIGHBOURS + 1]
+            vote = sum((gain[c] > 0) - (gain[c] < 0) for c in near)
+        if vote > 0:
+            chosen.add(cmper)
+    if not chosen:
+        return by_number
+    claimed = {c for c in cmpers if c in chosen}
+    pool = [
+        r
+        for r in by_number
+        if not (r.tag == "expression" and field_int(r.attrs.get("number")) in claimed)
+    ]
+    pool.extend(
+        r for r in by_key if r.tag == "expression" and field_int(r.attrs.get("number")) in claimed
+    )
+    return pool
+
+
 def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) -> list[Record]:
     """`texts` with every expression's text, and a music-font marker on a lone dynamics glyph.
 
@@ -739,7 +906,9 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
     marked `^fontMus(` so `enigma.expressions` reads it as a glyph. These eras do not say which
     font the text is in, and an expression that is exactly one such character is a dynamic.
     """
-    texts = _shift_expression_texts(rows, texts)
+    texts = _better_numbering(
+        rows, _shift_expression_texts(rows, texts), _key_expression_texts(rows, texts)
+    )
     present = {r.attrs.get("number") for r in texts if r.tag == "expression"}
     out = list(texts)
     for (tag, cmper), record in rows.others.items():
@@ -3582,6 +3751,10 @@ _ROWS_CHORD_CHAR = 12
 _ROWS_CHORD_INCIDENCE = 10
 """One `CH` incidence is a chord: `[root, bass, suffix, x, y]`, five u16s."""
 
+_CHORD_DETAIL_TAGS = ("CH", "Ch")
+"""The chord entry detail: `CH` in the 2001-2005 files, `Ch` in 3.x and 2000 ones (same
+10-byte incidence; in 61 of 150 files that carry chords the tag is `Ch`)."""
+
 _CHORD_NUMBER = 0x0800
 """Bit of an `IV` character's flag word: the character is a number (`7`, `13`), not a letter."""
 
@@ -3594,7 +3767,7 @@ def _rows_chords(rows: MusRows) -> list[Record]:
     """
     out: list[Record] = []
     for (tag, cmper1, cmper2), record in rows.details.items():
-        if tag != "CH":
+        if tag not in _CHORD_DETAIL_TAGS:
             continue
         for index in range(len(record.payload) // _ROWS_CHORD_INCIDENCE):
             at = index * _ROWS_CHORD_INCIDENCE
@@ -3616,6 +3789,22 @@ def _rows_chords(rows: MusRows) -> list[Record]:
     return out
 
 
+def _chord_letter(char: int) -> str | None:
+    """A suffix character above ASCII as the Windows letter it draws (`0xF7` is `÷`).
+
+    NotePad 2012 writes a no-playback suffix as the characters' own code points: `Bn÷` in
+    `007_tag.mus`. The word is a signed byte there: `0xFFF7` is `0xF7`. Anything else above ASCII
+    is not read."""
+    if char >= 0xFF80:
+        char &= 0xFF
+    if not 0x80 <= char <= 0xFF:
+        return None
+    try:
+        return bytes([char]).decode("cp1252")
+    except UnicodeDecodeError:
+        return None
+
+
 def _chord_suffix(rows: MusRows, cmper: int, record: MusRowRecord, attrs: dict[str, str]) -> Record:
     """A `chordSuffix`: the printed characters and the playback's semitone offsets.
 
@@ -3624,17 +3813,24 @@ def _chord_suffix(rows: MusRows, cmper: int, record: MusRowRecord, attrs: dict[s
     """
     order = rows.byte_order
     text: str | None = ""
+    shown: str | None = ""
     for at in range(0, len(record.payload) - _ROWS_CHORD_CHAR + 1, _ROWS_CHORD_CHAR):
         char = _u16(record.payload, at, order)
         if _u16(record.payload, at + 10, order) & _CHORD_NUMBER:
             text = None if text is None else text + str(char)
+            shown = None if shown is None else shown + str(char)
         elif 0x20 <= char < 0x7F:
             text = None if text is None else text + chr(char)
+            shown = None if shown is None else shown + chr(char)
         else:
             text = None
+            letter = _chord_letter(char)
+            shown = None if shown is None or letter is None else shown + letter
     fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {}
     if text is not None:
         fields["text"] = text
+    if shown:
+        fields["printed"] = shown
     playback = rows.others.get(("IK", cmper))
     if playback is not None:
         notes: list[int] = []

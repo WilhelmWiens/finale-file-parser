@@ -429,6 +429,22 @@ Measured across 1,794 records. These are *shapes*, not identifications — the
 | `+14` | 0 ×1275, 1 ×519 | flag |
 | `+18` | 1 ×921, 4 ×444, 0 ×410, 5 ×19 | small enum |
 
+**`+0` is a key into the text pool, in files that were edited.** It reads as a "plain counter" in a
+fresh file (`0x13, 0x14, 0x15`), and then it is the definition's number plus a constant. The pool
+text a definition prints is `+0 - K` for one `K` per file (`K` = 211 in the band-template family, 4 in `Ein Jubellied`, 0 in
+`Fröhlich ... Komprimiert`). `K` is found from the dynamics (kind-0 definitions whose playback level
+is a graded level and whose pool text is that glyph). Once definitions were deleted or added the
+number and the key part ways: in `005 Kornett (Bb) 1  2.MUS` definitions 1-24 follow number + 3 and
+25-35 follow the key (`Lento`, `Tempo 1`, `Soli`, `Tutti` where the number gave `6`, `Lento`,
+`Risoluto`, `8`; NotePad prints `Soli` and `Tutti`), while in `Budjtje bodri.MUS` definition 42
+(key 254) prints the pool's text 42 (`Tempo di marcia`) and the key gives `Maestoso`. Definitions
+made after the pool was last numbered have keys past it (`Fröhlich` 44-46, keys 75-77: `D.C. al
+Fine`, a 1x/2x/3x text, `Fine`; `Ein Jubellied - 004 Cello` 20: `Pizz`); they print the next texts no
+key names. `mus_document._better_numbering` reads each definition both ways and keeps what fits its
+kind byte (+11: 0x08 rehearsal label, 0x10 tempo word, 0x20 other words), with the neighbours voting
+where both fit. Why the keys and the pool drift is **not** known. A tempo word's playback word
+(`+4`) is its tempo: `Moderato` 120, `Adagio` 70 (NotePad's `<sound tempo>`).
+
 **No offset holds the record's own cmper** — the best is 2.1%, which is noise.
 So `DT` carries no `textIDKey`-style pointer to its text, and the link to the
 `^expression(n)` section is likely positional. That is untested.
