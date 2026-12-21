@@ -376,6 +376,11 @@ def _entry_record(stream: bytes, offset: int, stored_count: int, order: ByteOrde
     }
     if flag & _BEATBIT:
         fields["beam"] = ""
+    if not flag & (_NOTEBIT | _FLOATREST) and note_count:
+        # NOTEBIT is clear: a rest, moved off the midline (see above). The typed reader keeps
+        # counting its note record, as the paired `.musx` does; `positionedRest` lets a reader
+        # that writes MusicXML make it a rest, as Finale NotePad does.
+        fields["positionedRest"] = ""
     if flag & _IGNOREBIT:
         # EnigmaXML's `<isHidden/>`.
         fields["isHidden"] = ""
