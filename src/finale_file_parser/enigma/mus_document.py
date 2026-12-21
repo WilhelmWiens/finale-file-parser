@@ -1049,7 +1049,15 @@ def _page_blocks_3x(rows: MusRows, fallback: str, *, later: bool) -> list[_PageB
     return out
 
 
-_CREDIT_ALIGN = {_ALIGN_LEFT: "left", _ALIGN_RIGHT: "right", 0x28: "center"}
+_ALIGN_ALTERNATE = 0x10
+"""Bits 2-5 equal to 0x10 (31 blocks in 14 of 608 files, all page numbers from page 2 on): NotePad
+sets the block at the left of even pages and at the right of odd ones."""
+_CREDIT_ALIGN = {
+    _ALIGN_LEFT: "left",
+    _ALIGN_RIGHT: "right",
+    0x28: "center",
+    _ALIGN_ALTERNATE: "alternate",
+}
 _DEFAULT_CREDIT_SIZE = 12
 _LATER_CREDITS = 1000
 """Credit numbers from here on are blocks set on pages after the first."""
