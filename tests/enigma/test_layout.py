@@ -336,7 +336,17 @@ def test_pages_with_no_stored_first_system_take_as_many_systems_as_fit() -> None
     ]
     document = _document(
         _page_record(top=-144, left=144, bottom=144, right=-144),
-        _rec("pageSpec", 2, height=3367, width=2381, firstSystem=0),
+        _rec(
+            "pageSpec",
+            2,
+            height=3367,
+            width=2381,
+            firstSystem=0,
+            top=-144,
+            left=144,
+            bottom=144,
+            right=-144,
+        ),
         _rec("staffGap", 0, stack=96),
         *systems,
     )
@@ -362,7 +372,17 @@ def test_the_space_between_systems_is_the_larger_of_the_upper_bottom_and_the_low
     ]
     document = _document(
         _page_record(top=-144, left=144, bottom=144, right=-144),
-        _rec("pageSpec", 2, height=3367, width=2381, firstSystem=0),
+        _rec(
+            "pageSpec",
+            2,
+            height=3367,
+            width=2381,
+            firstSystem=0,
+            top=-144,
+            left=144,
+            bottom=144,
+            right=-144,
+        ),
         _rec("staffGap", 0, stack=96),
         *systems,
     )
