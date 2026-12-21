@@ -2586,7 +2586,18 @@ others, and checked against NotePad's export:
 - The reading is sound when every second-layer chain is as long as its staff's holds left, give or
   take one. Then it replaces the gated readings. When it is not (`Hoch tut euch auf/Chor.MUS`:
   chains of 3, 12, 28 or 37 frames among 109 holds; `45KAKPRE.MUS`: 29 stale frames and 284 holds
-  with a number), the place of a chain is a choice and the old readings stay as they were."""
+  with a number), the place of a chain is a choice and the old readings stay as they were.
+
+Round 7b: the file names the later layers itself (`_layers_by_links`), so the choices above are
+only the fallback. `LL` rows (details, `cmper1` = a hold's creation number = word 3 of its `GF`,
+`cmper2` = the layer index 1-3) carry the frame as word 0 and the same number again in word 3. In
+`O heilger Geist, wir bitten.MUS` LL(1..17, 1) name frames 18-34 (staff 1) and LL(18..34, 1) frames
+52-68 (staff 2), where the chains' order, the rhythm and the register could not tell the staves
+apart (staff 1 got staff 2's second layer: pitch 0.99 -> 0.45); `Partitur - 008 Vocal.MUS`:
+LL(89, 1) = frame 2 for measure 6 (hold 6 has no layer-1 frame), the last frame a short one that no
+alignment had to fit. 11,965 rows with a frame in 164 of the 606 files of the three NotePad sets:
+word 3 equals `cmper1` in every one. A frame a hold already has, one two holds claim, and a number
+two holds share are left to the readings above."""
 
 
 def _shown_staves(rows: MusRows) -> set[int]:
@@ -2605,6 +2616,45 @@ def _gf_creation_number(rows: MusRows, record: Record) -> int:
     if raw is None or len(raw.payload) < 2 * (_GF_3X_SEQUENCE + 1):
         return 0
     return _u16(raw.payload, 2 * _GF_3X_SEQUENCE, rows.byte_order)
+
+
+def _layers_by_links(
+    rows: MusRows,
+    holds: list[Record],
+    frames: dict[int, tuple[int, int, int | None]],
+) -> dict[tuple[int, int], dict[str, str]]:
+    """The later layers the file names itself: `LL` rows, one per hold number and layer."""
+    named = {int(str(v)) for r in holds for k, v in r.fields.items() if k.startswith("frame")}
+    by_number: dict[int, list[Record]] = {}
+    for record in holds:
+        number = _gf_creation_number(rows, record)
+        if number:
+            by_number.setdefault(number, []).append(record)
+    claimed: dict[int, list[tuple[Record, int]]] = {}
+    for number, owners in by_number.items():
+        if len(owners) != 1:
+            continue
+        for layer in (1, 2, 3):
+            raw = rows.details.get(("LL", number, layer))
+            if raw is None or len(raw.payload) < 2:
+                continue
+            frame = _u16(raw.payload, 0, rows.byte_order)
+            if frame in frames and frame not in named:
+                claimed.setdefault(frame, []).append((owners[0], layer))
+    taken: dict[tuple[int, int], dict[int, int]] = {}
+    for frame, claimants in claimed.items():
+        if len(claimants) == 1:
+            record, layer = claimants[0]
+            key = (int(record.attrs["cmper1"]), int(record.attrs["cmper2"]))
+            taken.setdefault(key, {})[layer] = frame
+    given: dict[tuple[int, int], dict[str, str]] = {}
+    by_key = {(int(r.attrs["cmper1"]), int(r.attrs["cmper2"])): r for r in holds}
+    for key, layers in taken.items():
+        fields = by_key[key].fields
+        slots = [n for n in (2, 3, 4) if f"frame{n}" not in fields]
+        for slot, layer in zip(slots, sorted(layers), strict=False):
+            given.setdefault(key, {})[f"frame{slot}"] = str(layers[layer])
+    return given
 
 
 def _later_layers_in_order(
@@ -2663,6 +2713,10 @@ def _later_layers_in_order(
             return holds
         return None
 
+    if not os.environ.get("NOLL"):
+        linked = _layers_by_links(rows, everyone, frames)
+        if linked:
+            return _with_frames(gfholds, linked)
     # See `_LATER_LAYERS`: the holds that carry a creation number are the ones with a later layer.
     pool = [r for r in everyone if r.attrs["cmper1"] != "32767" and _gf_creation_number(rows, r)]
     if pool:

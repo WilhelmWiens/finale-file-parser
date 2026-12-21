@@ -1949,3 +1949,41 @@ cannot map, it writes the credit with empty text. **Page numbers on pages 2+** f
 pagination (not the credits) differs from NotePad's in every file of that list (e.g. `ich_brau` 19 pages
 in NotePad, none found by us: the system is taller than the page); a header is written on every
 page we have. `O Malitwa`'s header is one `HT` string (`-Nr.5 ... -#-`); one credit is what Finale prints.
+
+## 2026-12-21 — DECIDED: later layers are named by `LL` rows (`_layers_by_links`); order readings are the fallback
+
+**Context.** The unfinished `_layers_by_marks` (57596a8) chained free frames and gave the chains to the staves
+by rhythm, then by whose first layer comes first in the file. Files whose staves share a rhythm fell:
+`O heilger Geist, wir bitten.MUS` (pitch 0.99 -> 0.45: staff 1 and 2 got each other's layer 2), `Duch,
+pilajuscvhim Agnjom.MUS` (0.94 -> 0.48), `DERRUFC2.MUS` (0.89 -> 0.47), `Deti wischnewo Otza.MUS`,
+`Partitur - 008 Vocal.MUS` (exact 1.00 -> 0.10; the alignment dropped the last, shorter frame and shifted the
+rest by one hold: a tie that skips the earlier hold).
+
+**Evidence.** The file says which frame is whose. Details rows `LL` (68 in the 34-hold `O heilger Geist`)
+are keyed `(n, k)` with `n` the creation number of a hold (`GF` word 3) and `k` a layer index; word 0 is the
+frame, word 3 repeats `n`. LL(1..17, 1) = frames 18-34 and LL(18..34, 1) = 52-68 there: staff 1 owns the
+first chain although its rhythm repeats staff 2's layer 1 slightly better (12 of 17 against 10), and a
+register tie-break was not needed. `Partitur - 008 Vocal`: LL(89, 1) = frame 2 for its measure-6 hold.
+Over the three sets: 164 of 606 files, 11,965 rows with a frame, word 3 = `n` in every one. The same
+reading, tried first, over the three sets against the r7lc baseline (notes/pitch/exact means):
+r2 0.981/0.968/0.952 -> 0.999/0.999/0.991 (no file down); small 0.993/0.992/0.970 -> 1.000/0.997/0.977;
+big 0.989/0.990/0.968 -> 0.996/0.995/0.975.
+
+**Decision.**
+1. A hold takes the frames of its `LL(n, 1..3)` rows into its first free `frame2`..`frame4` slots, when `n`
+   is unique among the holds, the frame exists, no hold names it and no other hold claims it. If any hold
+   gets one, that is the reading; no gate on the number of free frames applies.
+2. Not touched: `_layers_by_marks`, the gated readings (fallback for holds with no row, files without `LL`),
+   and the `whole_only` rule of `_layer_fit` (a hold without a first frame takes no shorter frame; it is
+   what a synthetic test keeps, and with `LL` the one real case of it, `Partitur - 008`, no longer needs
+   it).
+3. Judgement: a file with `LL` rows for some holds and later layers for others (not seen) would lose the
+   others' layers; no file of the three sets does.
+
+**Falls that stay (checked).** `000 Sieh, hier bin ich, mein König` notes 0.95 -> 0.94 is not a later layer:
+it is the positioned rests of 57596a8 (13 entries become rests; in all 11 measures where our count changed
+it now equals NotePad's, the ratio falls only because ours was already 106 notes short of 2031).
+`083_bas.mus` pitchdur 0.866 -> 0.863 with notes 0.963 -> 1.000, pitch and exact up: the new measure-23 notes
+equal NotePad's; the sequence match is cut by a block of 4 chords NotePad has in measure 19 and we in
+measure 10 in both versions (not a layer). `isusdus.mus` dynamics 0.955 -> 0.944: dynamics 89 -> 90 against
+NotePad's 85, with 195 notes now present (notes 0.968 -> 1.000, pitch 0.938 -> 0.967).

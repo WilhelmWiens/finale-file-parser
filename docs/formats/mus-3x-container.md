@@ -106,6 +106,12 @@ frame with no `FR` row is dropped; holds on staff 32767 and past the last measur
    with NotePad). *(2026-12-18, "3.x frames by layout order, hidden staves ...")*
 5. **Later layers** (`_LATER_LAYERS`): frames no hold names are second and third layers, stored as the
    hold's `frame2`..`frame4`.
+   - *`LL` rows name them* (`_layers_by_links`, tried first). Details row `LL(n, k)`: `n` = the hold's creation
+     number (`GF` word 3), `k` = 0..3 (k = 0 is all zeros); word 0 is the frame of the hold's `k`-th later
+     layer, word 3 repeats `n`, word 4 is 0x0200 like the hold's. 164 of 606 files of the NotePad sets have
+     them (11,965 rows, word 3 = `n` in all). A frame a hold already has, a frame two holds claim and a number
+     two holds share are not taken from `LL`; the readings below stay as the fallback for holds with no row.
+     *(2026-12-21, "later layers are named by `LL` rows")*
    - *Gate.* Read only when the free frames are about one per hold (0.85-1.15 of the holds, or of the holds
      of staves with no layer-1 frame at all), or a single staff of four or more framed holds has between half
      and all as many free frames (its layer starts late). Only staves the score's `IU(0)` list shows count
