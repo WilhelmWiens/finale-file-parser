@@ -918,6 +918,9 @@ def _parity(flags: int) -> int:
 
 
 _PAGE_INSERT = re.compile(r"\^page\((-?\d+)\)|\^\u2022[\x01-\x11]{8}")
+_TRAILING_COMMAND = re.compile(r"\^[A-Za-z]+\s*$")
+"""A bare command at the end of a page block (`^lyrics` after `Seite 1`, a title line, `Melodie:
+...`: 7 blocks of 5 files). NotePad shows the words without it, as it does for a staff name."""
 _PAGE_AT_BOTTOM = 0x100
 """Flag bit of a page text block set from the bottom margin (every page number seen has it)."""
 
@@ -957,6 +960,7 @@ def _page_blocks(
             # page of that run, the first too (`Seite 1`; a title shown again on page 2).
             every = not later and (last in (0, 0xFFFF) or last >= 2)
             raw = text_of.get(block_of.get(_u16(record.payload, at, rows.byte_order), ""), "")
+            raw = _TRAILING_COMMAND.sub("", raw).replace("^flat()", "\u266d")
             if later or every:
                 if not raw:
                     continue
@@ -1572,12 +1576,61 @@ def _attached_shapes(rows: MusRows) -> set[int]:
     }
 
 
+_DEFAULT_PAGE = 65534
+_NO_PAGE_PERCENT = 82
+"""The reduction NotePad exports for a 3.x file with no page spec (`<millimeters>` 6.9427 of 8.47:
+2 of 2 files)."""
+
+
+def _default_page_spec(rows: MusRows) -> Record | None:
+    """The page of a 3.x file that has no `PS` record, from the document's own page rows.
+
+    Rows `14`, `15` and `16` of list 65534 hold the paper's height (word 1 of `14`), its width
+    (word 3 of `15`) and the margins (top and right negative, then left, bottom, in that order:
+    `[-top, left, bottom, -right]`). In `DIRHE003` they read 2381, 3368 and 147/170/68/170 and
+    NotePad exports a page of 1711 x 1210 tenths with margins 75/86/35/86 (landscape A4 at 82 %);
+    `locruma3`: 3368, 2381 and 249/181/0/45 against 1711 x 1210 and 127/92/0/23. In files with a
+    `PS` the rows agree with it (`ich_brau`: 3368, 2381, 144 each)."""
+    height_row = rows.others.get(("14", _DEFAULT_PAGE))
+    width_row = rows.others.get(("15", _DEFAULT_PAGE))
+    margin_row = rows.others.get(("16", _DEFAULT_PAGE))
+    if height_row is None or width_row is None or margin_row is None:
+        return None
+    if min(len(height_row.payload), len(width_row.payload), len(margin_row.payload)) < 8:  # noqa: PLR2004
+        return None
+    height = _u16(height_row.payload, 2, rows.byte_order)
+    width = _u16(width_row.payload, 6, rows.byte_order)
+    if height not in _PAGE_EVPU_RANGE or width not in _PAGE_EVPU_RANGE:
+        return None
+    top, left, bottom, right = (_i16(margin_row.payload, 2 * i, rows.byte_order) for i in range(4))
+    return Record(
+        tag="pageSpec",
+        attrs={"cmper": "1"},
+        text="",
+        fields={
+            "height": str(height),
+            "width": str(width),
+            "firstSystem": "0",
+            "top": str(abs(top)),
+            "left": str(abs(left)),
+            "bottom": str(abs(bottom)),
+            "right": str(abs(right)),
+            "percent": str(_NO_PAGE_PERCENT),
+            "stored": "1",
+        },
+    )
+
+
 def _rows_others(
     rows: MusRows, frames: dict[int, tuple[int, int, int | None]], legacy_3x: bool = False
 ) -> list[Record]:
     out: list[Record] = []
     attached = _attached_shapes(rows)
     solo_names = _one_staff_group_names(rows)
+    if legacy_3x and not any(tag == "PS" for tag, _ in rows.others):
+        default_page = _default_page_spec(rows)
+        if default_page is not None:
+            out.append(default_page)
     for (tag, cmper), record in rows.others.items():
         attrs = {"cmper": str(cmper)}
         if tag == "MS":
@@ -3877,12 +3930,51 @@ def _cyrillic_if_that_reads_better(raw: bytes, latin: str) -> str:
     # letters may all look French (`Î ìîëèòâà` is `О молитва`: only 3 of 8 count as odd).
     no_ascii = len(letters) >= _ALL_ACCENTED_MIN and not any(c.isascii() for c in letters)
     if odd / len(letters) < 0.4 and not no_ascii:
-        return latin
+        return _cyrillic_words(latin)
     cyrillic = raw.decode("cp1251", errors="replace")
     letters_c = [c for c in _MARKUP_COMMAND.sub("", cyrillic) if c.isalpha()]
     if letters_c and sum("\u0400" <= c <= "\u04ff" for c in letters_c) / len(letters_c) >= 0.9:
         return cyrillic
-    return latin
+    return _cyrillic_words(latin)
+
+
+def _cyrillic_words(latin: str) -> str:
+    """Windows-1251 words among Latin ones: `nr. 111 <cp1251 words>`, `... memorando`.
+
+    A text that mixes a number or a word of Latin letters with Cyrillic words fails the test on
+    the whole text (`nr.5 <8 cp1251 letters>` is a fifth Latin). The words that have no ASCII
+    letter are tested as a group instead and, if their cp1251 reading is Cyrillic, read so; the
+    others are left. Seen in 7 files' page text (title lines, a part's name)."""
+    parts = _MARKUP_SPLIT.split(latin)
+    words = [
+        (i, w)
+        for i, part in enumerate(parts)
+        if i % 2 == 0
+        for w in re.findall(r"\S+", part)
+        if any(c.isalpha() for c in w) and not any(c.isascii() and c.isalpha() for c in w)
+    ]
+    letters = [c for _, w in words for c in w if c.isalpha()]
+    if len(letters) < 3:  # noqa: PLR2004
+        return latin
+    odd = sum(1 for c in letters if ord(c) > 127 and c not in _GERMAN_LATIN)
+    if odd / len(letters) < 0.4 and len(letters) < _ALL_ACCENTED_MIN:  # noqa: PLR2004
+        return latin
+    try:
+        decoded = {w: w.encode("cp1252").decode("cp1251") for _, w in words}
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return latin
+    cyr = [c for w in decoded.values() for c in w if c.isalpha()]
+    if not cyr or sum("\u0400" <= c <= "\u04ff" for c in cyr) / len(cyr) < 0.9:  # noqa: PLR2004
+        return latin
+    out = []
+    for i, part in enumerate(parts):
+        out.append(
+            part if i % 2 else re.sub(r"\S+", lambda m: decoded.get(m.group(0), m.group(0)), part)
+        )
+    return "".join(out)
+
+
+_MARKUP_SPLIT = re.compile(r"(\^[A-Za-z]+\([^)]*\)|\^[A-Za-z]+)")
 
 
 def _banner_platform(path: str | os.PathLike[str]) -> str | None:

@@ -180,7 +180,10 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
         )
     later = _margins(pages[1]) if len(pages) > 1 else None
     top, left, bottom, right = _margins(first)
-    shown_top = _shown_top(pages[1] if len(pages) > 1 else first)
+    # A page rebuilt from a 3.x file's own rows (no `PS`) shows the margins as stored.
+    shown_top = (
+        None if "stored" in first.fields else _shown_top(pages[1] if len(pages) > 1 else first)
+    )
     return PageGeometry(
         height=_int(first, "height"),
         width=_int(first, "width"),

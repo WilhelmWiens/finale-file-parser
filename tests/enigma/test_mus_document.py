@@ -1292,3 +1292,11 @@ def test_the_copyright_insert_is_an_empty_word_when_file_info_has_none() -> None
         body="", literal=False, size=10, align=0x28, x=0, fonts=1, raw="^\u2039"
     )
     assert adapter._filled(alone, {}) == ""
+
+
+def test_cp1251_words_among_latin_words_are_cyrillic() -> None:
+    from finale_file_parser.enigma.mus_document import _decode
+
+    raw = b"nr. 111 " + "казнили христа".encode("cp1251")
+    assert _decode(raw, "cp1252") == "nr. 111 казнили христа"
+    assert _decode("Über Größe".encode("cp1252"), "cp1252") == "Über Größe"
