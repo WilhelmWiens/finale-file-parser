@@ -150,7 +150,8 @@ some other counter: 15 walks as the `others` pool, 16 as `details`, 17 tiles as
 RAW_POOL_KINDS = {1: POOL_OTHERS, 2: POOL_DETAILS, 3: POOL_ENTRIES, 4: POOL_TEXT}
 """The kinds a Finale 3.x container gives its pools, and the DCL-era id each maps to.
 
-Verified on one Finale 3.5 Windows file only; see `docs/formats/mus-3x-container.md`.
+Found on one Finale 3.5 Windows file; every 3.x and 97 file of the 7,397-file survey opens
+with it. See `docs/formats/mus-3x-container.md`.
 """
 
 

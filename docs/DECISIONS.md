@@ -2067,3 +2067,12 @@ it now equals NotePad's, the ratio falls only because ours was already 106 notes
 equal NotePad's; the sequence match is cut by a block of 4 chords NotePad has in measure 19 and we in
 measure 10 in both versions (not a layer). `isusdus.mus` dynamics 0.955 -> 0.944: dynamics 89 -> 90 against
 NotePad's 85, with 195 notes now present (notes 0.968 -> 1.000, pitch 0.938 -> 0.967).
+
+## 2026-12-21 — DECIDED: Finale 97 files take the 3.x paths (`_is_3x`)
+
+`mus_document._is_3x` is true for every release the header names except `98`: Finale 3.5, 3.7 and 97
+share the one-record `GF` layout (frame in word 0, clef in word 1, creation number in word 3) and
+the raw pool kinds, so everything documented as "3.x" in the code and in
+`docs/formats/mus-3x-container.md` applies to Finale 97 as well. Finale 98 names its release the
+same way but belongs with 2000-2003 (`_frame_base`). In the full survey all 491 Finale 97 files
+convert.

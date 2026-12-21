@@ -421,12 +421,13 @@ _GF_3X_CLEF = 2
 """Where a Finale 3.x `GF` record keeps its one frame reference and its clef.
 
 A 3.x `GF` is a single 10-byte incidence, not the 2001-2005 era's two or three:
-`[frame1, clefID, ...]`. Evidence is one file (Finale 3.5): staff 1, measure *m*
+`[frame1, clefID, ...]`. First read on one file (Finale 3.5): staff 1, measure *m*
 holds `(m, 0, 0, 0, 0)` -- frame *m* with the default clef, 17 of 17 -- and staff 2
 holds a single record `(0, 3, 0, 0, 0)`, no frame and clef 3, which is the bass clef
-that staff's `staffSpec.defaultClef` already names. The remaining three words are 0
-throughout; where a second layer's frame would live is **unknown** -- the sample has
-only one layer. See `docs/formats/mus-3x-container.md`."""
+that staff's `staffSpec.defaultClef` already names. Since checked on the 3.5, 3.7 and 97
+files of the NotePad sets: word 3 is the hold's creation number (`_CREATION_ORDER`), and a
+later layer's frame is not in the record at all -- `LL` details rows name it where the file has them
+(`_LATER_LAYERS`). See `docs/formats/mus-3x-container.md`."""
 
 _DEAD_HOLDS = """Frame holds with no measure spec, dropped by `_rows_details`.
 
@@ -2317,7 +2318,8 @@ cut short by up to a quarter). Three more cases from NotePad's exports (see `doc
 an anchor with no word 3 ends the run before it, tried at its staff's last number and kept only if
 that places more holds (`017_bas.MUS`: measure 18 names frame 18, measures 1-17 take 1-17); a run
 after its staff's last anchor takes the frames that follow it, past a layer 2 only when the last
-three anchors each stepped by 2 (`navek_bs.MUS`: 71 holds, anchors 13..29, then 31-80); and a run
+two anchors, in neighbouring measures, stepped by 2 (`navek_bs.MUS`: 71 holds, anchors 13..29,
+then 31-80); and a run
 of one staff that does not fit below an anchor, in a run mixed with another staff's, is tried on its
 own (`45KAKPRE.MUS`). A word 0 that no frame answers to is stale, not a wall."""
 
@@ -4170,10 +4172,11 @@ def _rows_lyrics(rows: MusRows) -> list[Record]:
     (entry, verse).
 
     Entry details are keyed by entry number split into two words, high first. Each
-    incidence names a verse and a 1-based syllable of that verse's text. Verified
-    on one file: every `ve` and `ch` assignment indexes a syllable of its own verse
-    (verse maximums 34/33/36/35 against 34/34/36/36 tokens; chorus 31 against 31),
-    and the syllables land on consecutive entries in playing order.
+    incidence names a verse and a 1-based syllable of that verse's text. First
+    verified on one file: every `ve` and `ch` assignment indexes a syllable of its own
+    verse (verse maximums 34/33/36/35 against 34/34/36/36 tokens; chorus 31 against 31),
+    and the syllables land on consecutive entries in playing order. Since compared with
+    NotePad's lyrics on the 606 files of the three reference sets.
     """
     out: list[Record] = []
     seen: set[tuple[str, int, int]] = set()
