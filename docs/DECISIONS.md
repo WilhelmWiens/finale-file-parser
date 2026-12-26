@@ -2118,3 +2118,40 @@ shipped library (`Bleibend ist deine Treu/004`: ids 46-58 are per-staff copies w
 one copy per mark, we none and the pool numbering of ids > 45 matches neither cmper nor key). `a2` in
 `Der Name Jesus/- 011` (an Arial 6 text block, no record found that places it). Extras `cresc.`, `refrain`
 not examined.
+
+## 2026-12-26 — DECIDED: `TP` tuplet details of 3.x and 2000-2006 files, and tuplets end at their frame (round 9, exact events)
+
+**Context.** `exact` (share of (measure, onset, pitch, duration) events found in both files) was 0.974 over
+the 7,375 comparable files, 542 of them under 0.9. In **389 of the 542** our export had no `<time-modification>`
+at all while NotePad's had up to 250; a 3:2 triplet sounded for its written length and every later onset of its
+measure moved (`kc075.MUS`: ours `1 + 1/2`, NotePad `2/3 + 1/3`).
+
+**Evidence.** `_rows_details` (the 3.x and 2001-2006 reader) made no `tupletDef`: only the 2011 reader decoded
+tag 1072. The old files carry the same record as a `TP` detail, keyed `(0, entry number)` (`kc075.MUS`: 14 of 14
+keys are entries that start a run of 1/3-length notes), three 10-byte incidences. Its first four words are
+`symbolicNum symbolicDur refNum refDur` as in the 2011 record (`03 00 | 00 02 | 02 00 | 00 02` = 3 x 512 in the
+time of 2 x 512 in every sample; the remaining 22 bytes are position and bracket data, not read). `_rows_tuplets` makes
+them `tupletDef` records; the shared `tuplets_by_entry` and `sounded_durations` then work unchanged.
+
+A second cause turned up on the way (`033 Höre mein Freund.MUS`, measure 2, layer 2): `.mus` entries are one
+doubly linked list for the document, so a measure's last tuplet that is shorter than its span (two eighths of a
+3:2 before the barline) went on scaling the first rest of the next frame. NotePad leaves that rest alone, as a
+tuplet cannot cross a barline. `sounded_durations` takes the optional `frames` map (entry -> (staff, measure,
+layer)) and drops the running tuplets when the frame changes; `build_score` passes it. Without `frames` the old
+behaviour stays (public API unchanged).
+
+**Result.** On the 542 files under 0.9 (baseline e794cc5): 371 are now exact (0 differing events), see the round 9
+report for the all-file means. Tests: `tests/enigma/test_mus_row_tuplets.py`, `test_tuplet.py`.
+
+**Open (groups of the 171 files still under exact 1.0 among the 542; examples, counts of files).**
+- 56 octave/pitch: transposing staves and 8-below clefs (`Weiß sind die Felder.MUS` staff 4, from measure 6, every
+  note 12 semitones off). Not a rhythm cause; belongs to the transposition work.
+- 52 NotePad expands a trill or tremolo into repeated short notes of durations like 61/512 and 163/512
+  (`-001B~1.MUS` measure 3: 15 notes of pitch 81 against none of ours). Playback data, not notation; no change.
+- 14 voice 2: an entry with flag 0x20000000 (`CNTLRBIT`, "V2 launch") followed by entries with 0x10000000
+  (`CNTLBIT`) is a second voice that runs over the launcher (`GOTLOVE.MUS` m16: entry 195 is a rest of 1536 EDU, entries
+  192-194 are three eighths; NotePad writes the eighths in voice 3 from onset 3/2). The pool is one list, so we play
+  them after the launcher and the measure overflows. Not built: it needs per-event onsets in the IR (14 of 171).
+- 13 NotePad splits one of our parts into two or merges two (`DERRUFKV.MUS` 1 vs 2 parts), same notes in total.
+- 10 ours has notes NotePad lacks (percussion staves and single-line staves, `031 Geist des Herrn - mit Percussion.MUS`),
+  7 where NotePad has no notes at all (those are NotePad's gap), 6 other pitch differences, 13 mixed.

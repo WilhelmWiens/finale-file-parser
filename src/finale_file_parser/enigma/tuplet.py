@@ -18,7 +18,7 @@ tuplet scaling by supplying that one mapping -- nothing here changes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Hashable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -155,6 +155,7 @@ def tuplets_by_entry(document: EnigmaDocument) -> dict[int, tuple[Tuplet, ...]]:
 def sounded_durations(
     chain: EntryChain,
     tuplets: Mapping[int, Sequence[Tuplet]],
+    frames: Mapping[int, Hashable] | None = None,
 ) -> dict[int, Fraction]:
     """Sounded duration in EDU for every entry in `chain`.
 
@@ -167,11 +168,25 @@ def sounded_durations(
     by accumulating written durations from its starting entry until its span is
     consumed. Counting entries instead would break on any tuplet whose notes are
     not all the same length.
+
+    **A tuplet ends where its frame ends.** With `frames` (entry number -> the frame's key,
+    such as (staff, measure, layer)) a tuplet whose span is not used up when the next entry
+    belongs to another frame is dropped. A `.mus` file's entry links run from one frame's
+    last entry into the next frame's first, and a measure's last tuplet can be shorter than
+    its span (two eighths of a 3:2 triplet before the barline): without this the leftover
+    scaled the first rest of the next measure, which NotePad leaves unscaled (DECISIONS
+    2026-12-26, "tuplets stop at the frame").
     """
     active: list[tuple[Fraction, int]] = []  # (ratio, remaining written EDU)
     out: dict[int, Fraction] = {}
 
+    frame: Hashable = None
     for entnum in chain.order:
+        if frames is not None:
+            here = frames.get(entnum)
+            if here != frame:
+                active = []
+                frame = here
         written = chain.written_edu.get(entnum)
         if written is None:
             raise CorruptScoreError(f"entry {entnum} has no written duration")
