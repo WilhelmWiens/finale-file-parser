@@ -212,17 +212,30 @@ def _append_defaults(root: ET.Element, layout: Layout) -> None:
         page_layout = ET.SubElement(defaults, "page-layout")
         ET.SubElement(page_layout, "page-height").text = _number(page.height * per_paper)
         ET.SubElement(page_layout, "page-width").text = _number(page.width * per_paper)
-        top, left, bottom, right = page.later_margins or (
-            page.top,
-            page.left,
-            page.bottom,
-            page.right,
+        top, left, bottom, right = (
+            page.default_margins
+            or page.later_margins
+            or (
+                page.top,
+                page.left,
+                page.bottom,
+                page.right,
+            )
         )
-        margins = ET.SubElement(page_layout, "page-margins", type="both")
-        if page.shown_top is not None:
+        if page.default_margins is None and page.shown_top is not None:
             top = page.shown_top
-        for side, edge in (("left", left), ("right", right), ("top", top), ("bottom", bottom)):
-            ET.SubElement(margins, f"{side}-margin").text = _number(edge * per_paper)
+        # NotePad writes the default page's margins; a mirrored file has them for the even
+        # pages and the first page's own for the odd ones.
+        sets = [("both", (top, left, bottom, right))]
+        if page.default_margins is not None and page.mirrored:
+            sets = [
+                ("even", (top, left, bottom, right)),
+                ("odd", (page.top, page.left, page.bottom, page.right)),
+            ]
+        for kind, (top, left, bottom, right) in sets:
+            margins = ET.SubElement(page_layout, "page-margins", type=kind)
+            for side, edge in (("left", left), ("right", right), ("top", top), ("bottom", bottom)):
+                ET.SubElement(margins, f"{side}-margin").text = _number(edge * per_paper)
     if layout.systems:
         reduction = (page.percent if page else 100) / 100
         system_layout = ET.SubElement(defaults, "system-layout")

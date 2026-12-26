@@ -10,6 +10,26 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-26 — DECIDED: the exported page margins are the document's default page (row 16), not a page spec (round 8)
+
+**Found** (NotePad exports of 7,387 files with a page; our `<page-margins>` matched in 5,009 before):
+list 65534's row `16` -- `[-top, left, bottom, -right]`, the same row `_default_page_spec` reads for a
+file with no `PS` -- equals NotePad's margins (left, right, top, bottom, to a tenth) in 6,669 of 6,671
+2000-2006 files and all 716 3.x files, whatever the page specs say (a page spec's margins differ from it in about a third of the files:
+left 227 against a stored 143, a stored bottom of 0, a top above half an inch). The earlier rules (second
+page, `shown_top`, 3.x `PO`) stay only for a file with no row 16.
+`PS` page margins stay as read for the
+page fit and page text; only the export changed.
+- **Mirrored pages**: word 4 of row `02` (same list) is 1 in exactly the 472 files where NotePad
+  writes `even` and `odd`. `even` is row 16; `odd` is page 1's own spec in 430 of 469 (not explained
+  in 33; not pursued).
+- **Negative margins**: the sign is kept in row 16 (`DERS005`: `[-288, 144, -288, -144]`, NotePad writes
+  top 120, bottom -120); the bottom is negative when the file stores it so (343 files; the page text set
+  from the bottom already uses it). A negative margin is not usable in MuseScore: we write the absolute
+  value (`PageGeometry.default_bottom_sign` records the sign).
+- Row `02` is not the margins (its top differs); `mamawcel` stores left and top positive in row 16 and
+  NotePad writes them negative: written positive.
+
 ## 2026-12-19 — DECIDED: later layers of a 3.x file by alignment, not by gated cursors (round 6)
 
 **Context.** Round 5 read the frames no hold names (the later layers) with a cursor over them and

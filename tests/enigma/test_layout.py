@@ -557,3 +557,27 @@ def test_a_3x_file_with_two_staves_gets_no_inferred_pages() -> None:
     )
     assert layout is not None
     assert layout.page_starts == ()
+
+
+def test_the_default_page_margins_are_row_16_and_the_mirror_flag_is_row_02() -> None:
+    # list 65534: row 16 is [-top, left, bottom, -right]; word 4 of row 02 is 1 for mirrored pages
+    ps = struct.pack("<II", 3368, 2381) + _words(1, 2) + _words(-288, 144, -288, -144, 100, 0)
+    rows = MusRows(
+        others={
+            ("PS", 1): MusRowRecord("PS", 1, payload=ps, incidences=2),
+            ("16", 65534): MusRowRecord(
+                "16", 65534, payload=_words(-144, 227, -72, -144, 0, 1), incidences=1
+            ),
+            ("02", 65534): MusRowRecord(
+                "02", 65534, payload=_words(-144, 98, 72, -173, 1, 0), incidences=1
+            ),
+        }
+    )
+    document = _document(*_rows_others(rows, {}))
+    layout = read_layout(document)
+    assert layout is not None and layout.page is not None
+    # the page spec's own margins stay as read; the exported ones are the default page's
+    assert (layout.page.top, layout.page.left) == (288, 144)
+    assert layout.page.default_margins == (144, 227, 72, 144)
+    assert layout.page.default_bottom_sign == -1
+    assert layout.page.mirrored
