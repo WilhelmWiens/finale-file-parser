@@ -691,14 +691,17 @@ def _lift_silent_top_staff_marks(
 
 
 _SHAPE_WORD_BASE = 20000
-"""Expression numbers made up for the words an articulation shape draws (`_text_shape_articulations`);
-no `DT` of a file reaches them (the corpus maximum is 400)."""
+"""Expression numbers made up for the words an articulation shape draws
+(`_text_shape_articulations`); no `DT` of a file reaches them (the corpus maximum is 400)."""
 
 _SHAPE_TEXT_TAGS = frozenset({b"os", b"fs", b"cd", b"ts"})
 """Shape instructions a text-only shape holds: start object, font, draw character, end object."""
 
 _CHARSET_CYRILLIC = 0xCC
-"""First byte of an `FN` row: the font's Windows character set (204, `RUSSIAN_CHARSET`)."""
+"""First byte of an `FN` row: the font's Windows character set (204, `RUSSIAN_CHARSET`).
+
+NotePad reads an expression's text in such a font as Windows-1251 (`\xe02` is `а2` with a
+Cyrillic а in 8 of 8 files whose font has it, `à2` in the 8 files whose font has charset 0)."""
 
 
 def _font_charsets(rows: MusRows) -> dict[int, int]:
@@ -754,8 +757,9 @@ def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
         if not plain or not word or not name or is_symbol_font_name(name):
             continue
         raw = bytes(word)
-        if charsets.get(font) == _CHARSET_CYRILLIC:
-            text = raw.decode("cp1251", errors="replace")
+        if font is not None and charsets.get(font) == _CHARSET_CYRILLIC:
+            # NotePad draws a character above 0x7F of such a font as `0` (`\xe0` + `2`: `02`).
+            text = "".join(chr(b) if b < 0x80 else "0" for b in raw)  # noqa: PLR2004
         else:
             text = _decode(raw, fallback)
         if text.strip() and all(c.isprintable() for c in text):
@@ -797,11 +801,15 @@ def _shape_words_as_expressions(
         else:
             out.append(record)
     added_texts = [
-        Record(tag="expression", attrs={"number": str(_SHAPE_WORD_BASE + number)}, text=text, fields={})
+        Record(
+            tag="expression", attrs={"number": str(_SHAPE_WORD_BASE + number)}, text=text, fields={}
+        )
         for number, text in words.items()
     ]
     definitions = tuple(
-        Record(tag="textExprDef", attrs={"cmper": str(_SHAPE_WORD_BASE + number)}, text="", fields={})
+        Record(
+            tag="textExprDef", attrs={"cmper": str(_SHAPE_WORD_BASE + number)}, text="", fields={}
+        )
         for number in words
     )
     return out, [*texts, *added_texts], definitions
@@ -1055,6 +1063,7 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
         rows, _shift_expression_texts(rows, texts), _key_expression_texts(rows, texts)
     )
     present = {r.attrs.get("number") for r in texts if r.tag == "expression"}
+    charsets = _font_charsets(rows)
     out = list(texts)
     for (tag, cmper), record in rows.others.items():
         if tag != "DT" or str(cmper) in present or len(record.payload) <= _ROWS_EXPR_SLOT:
@@ -1062,7 +1071,11 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
         raw = record.payload[_ROWS_EXPR_SLOT:].split(b"\x00")[0]
         if not raw or raw[0] < 0x20:
             continue
-        text = _decode(raw, fallback).strip()
+        font = _u16(record.payload, 0, rows.byte_order) & 0xFF
+        if charsets.get(font) == _CHARSET_CYRILLIC and any(b >= 0x80 for b in raw):  # noqa: PLR2004
+            text = raw.decode("cp1251", errors="replace").strip()
+        else:
+            text = _decode(raw, fallback).strip()
         if text:
             out.append(Record(tag="expression", attrs={"number": str(cmper)}, text=text, fields={}))
     fonts = _font_names(rows)
