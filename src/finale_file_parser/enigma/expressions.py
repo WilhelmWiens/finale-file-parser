@@ -571,12 +571,12 @@ def _texts(document: EnigmaDocument) -> dict[int, _Text]:
             in_music_font=bool(_MUSIC_FONT.search(markup)),
             is_rehearsal=bool(_REHEARSAL.search(markup)),
             symbol=record.fields.get("symbol") == "1",
-            metronome=_read_metronome(record.fields.get("metronome")),
+            metronome=_read_metronome(str(record.fields.get("metronome") or "")),
         )
     return out
 
 
-def _read_metronome(field: str | None) -> MetronomeMark | None:
+def _read_metronome(field: str) -> MetronomeMark | None:
     """The `;`-joined mark `mus_document._metronome_field` stores in an expression record."""
     if not field:
         return None

@@ -1333,3 +1333,25 @@ def test_the_staff_scale_takes_the_last_placed_systems_reduction() -> None:
         return float(_tree(s).findtext("defaults/scaling/millimeters", ""))
 
     assert mm(scaled) > mm(full)
+
+
+def test_a_metronome_expression_is_a_printed_metronome_with_its_tempo() -> None:
+    from finale_file_parser.ir import MetronomeMark
+
+    mark = Expression(
+        text="q.=55", category="", metronome=MetronomeMark("quarter", 1, 55), tempo=83
+    )
+    root = _tree(_score(_note(), expressions=(mark,)))
+    direction = root.find("./part/measure/direction")
+    assert direction is not None
+    metronome = direction.find("./direction-type/metronome")
+    assert metronome is not None
+    assert metronome.get("print-object") is None
+    assert metronome.findtext("beat-unit") == "quarter"
+    assert metronome.find("beat-unit-dot") is not None
+    assert metronome.findtext("per-minute") == "55"
+    assert direction.find("./direction-type/words") is None
+    sound = direction.find("sound")
+    assert sound is not None
+    assert sound.get("tempo") == "83"
+    assert prints_as_words(mark) is False

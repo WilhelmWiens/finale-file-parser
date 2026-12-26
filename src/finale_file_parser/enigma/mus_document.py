@@ -63,6 +63,7 @@ from finale_file_parser.enigma.document import (
     TextsPool,
     field_int,
 )
+from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.mus_details import (
     TAG_ARTIC_ASSIGN,
@@ -91,7 +92,6 @@ from finale_file_parser.enigma.mus_others import (
     MusOther,
     read_mus_others,
 )
-from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, read_mus_streams
 from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows, read_mus_rows
 from finale_file_parser.enigma.music import duration_from_edu
@@ -1109,6 +1109,19 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
                 item = replace(item, fields={**item.fields, "metronome": _metronome_field(mark)})
                 marked.append(item)
                 continue
+            if glyph in _SFORZANDO_GLYPHS and item.attrs.get("number") in inline_numbers:
+                # Two or three Maestro letters (`sp`, `fsp`: a forzando piano), which NotePad
+                # exports as the dynamic it ends in (`sp` -> `<p/>`, 44 of 44 marks in 19 files)
+                # or not at all (`fsp`, 6 of 6).
+                if _in_symbol_font(item, fonts, inline_font):
+                    reduced = _SFORZANDO_GLYPHS[glyph]
+                    item = replace(
+                        item,
+                        text="^fontMus(0)" + reduced if reduced else item.text,
+                        fields={**item.fields, "symbol": "1"} if not reduced else item.fields,
+                    )
+                    marked.append(item)
+                    continue
             symbol = len(glyph) == 1 and _in_symbol_font(item, fonts, inline_font)
             if (
                 len(glyph) == 1
@@ -1120,6 +1133,10 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
                 item = replace(item, fields={**item.fields, "symbol": "1"})
         marked.append(item)
     return marked
+
+
+_SFORZANDO_GLYPHS = {"sp": "p", "fsp": ""}
+"""Maestro letter runs that stand for a dynamic: the glyph it is exported as, `""` for none."""
 
 
 def _metronome_field(mark: MetronomeMark) -> str:
