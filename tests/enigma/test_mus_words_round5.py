@@ -70,6 +70,15 @@ def test_text_in_font_zero_is_a_symbol_not_a_word() -> None:
     )
 
 
+def test_an_inline_text_in_any_symbol_font_is_a_symbol() -> None:
+    # The fermata `u` of a score that sets it in Petrucci, font 6 (not font 0).
+    fonts = {0: "Maestro", 2: "Times New Roman", 6: "Petrucci"}
+    assert _in_symbol_font(_text(7, "u"), fonts, {7: 6})
+    # A low byte that names no font, or a text font, does not make a symbol.
+    assert not _in_symbol_font(_text(7, "u"), fonts, {7: 99})
+    assert not _in_symbol_font(_text(7, "u"), fonts, {7: 2})
+
+
 def test_coda_byte_is_a_glyph_but_a_word_is_not() -> None:
     assert _is_glyph("\u00de")
     assert _is_glyph("%")
