@@ -289,12 +289,14 @@ def _over_the_music(
     from the systems the file fixes; unknown with fewer than two): of the long blocks past the
     floor in the 347 files whose credits fell, 38 of 42 above the foot were words, and 5 of 5
     below it were credits. A short block between the first system and 400 EVPU stays a credit
-    (`Satz: J.B.`, `Ganze Pause`: 21 files fell when it was dropped, 5 rose)."""
+    (`Satz: J.B.`, `Ganze Pause`: 21 files fell when it was dropped, 5 rose). An estimate past
+    the text area's limit is no estimate (a file whose pages the layout does not give: 25 systems
+    counted on one page; 5 of the 7 files that fell had such a one)."""
     if text.bottom or depth <= max(_TEXT_DEPTH, first_top or 0) or depth >= limit:
         return False
     if len(text.text.strip()) <= _TEXT_SHORT and len(text.text.split()) <= 2:
         return not _NOTE_LABEL.match(text.text.strip())
-    return page_one and music_bottom is not None and depth <= music_bottom
+    return page_one and music_bottom is not None and depth <= music_bottom < limit
 
 
 _ASCENT = 0.91
