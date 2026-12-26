@@ -4183,7 +4183,7 @@ def _rows_tuplets(rows: MusRows) -> list[Record]:
     The payload is the 2011 record's: four words `symbolicNum symbolicDur refNum refDur`
     (`_TUPLET_FIELDS`), then 22 bytes this reader does not use. Keyed by entry number as
     `(cmper1 << 16) | cmper2`, like the other entry details. Without these, every tuplet of a
-    3.x or 2000-2006 file sounded for its written length (DECISIONS 2026-12-27, "TP tuplets").
+    3.x or 2000-2006 file sounded for its written length (DECISIONS 2026-12-26, "TP tuplets").
     """
     out: list[Record] = []
     for (tag, cmper1, cmper2), record in rows.details.items():

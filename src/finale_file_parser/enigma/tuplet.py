@@ -175,7 +175,7 @@ def sounded_durations(
     last entry into the next frame's first, and a measure's last tuplet can be shorter than
     its span (two eighths of a 3:2 triplet before the barline): without this the leftover
     scaled the first rest of the next measure, which NotePad leaves unscaled (DECISIONS
-    2026-12-27, "tuplets stop at the frame").
+    2026-12-26, "tuplets stop at the frame").
     """
     active: list[tuple[Fraction, int]] = []  # (ratio, remaining written EDU)
     out: dict[int, Fraction] = {}

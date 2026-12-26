@@ -2119,7 +2119,7 @@ one copy per mark, we none and the pool numbering of ids > 45 matches neither cm
 `Der Name Jesus/- 011` (an Arial 6 text block, no record found that places it). Extras `cresc.`, `refrain`
 not examined.
 
-## 2026-12-27 — DECIDED: `TP` tuplet details of 3.x and 2000-2006 files, and tuplets end at their frame (round 9, exact events)
+## 2026-12-26 — DECIDED: `TP` tuplet details of 3.x and 2000-2006 files, and tuplets end at their frame (round 9, exact events)
 
 **Context.** `exact` (share of (measure, onset, pitch, duration) events found in both files) was 0.974 over
 the 7,375 comparable files, 542 of them under 0.9. In **389 of the 542** our export had no `<time-modification>`
