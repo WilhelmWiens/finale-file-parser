@@ -112,6 +112,15 @@ Established across all 139 documents:
 | `GF` frame hold | (staff, measure) | a frame per layer, four of them, from a base of **+4 in a 2001 file and +6 in a 2005 one** | 13,241 of 13,322 frames are named; the base the staff-spec shape predicts is the one that reaches most entries in 134 of 134 documents |
 | `XI` multi-measure rest | first measure number | `+0` width of the rest (360 in 265 of 277 records, and the stored `MS` width of that measure in 234), **`+2` the first measure after the rest**; two incidences | 500 of 500 sampled files (Finale 97, 98, 2000-2006; the 3.x ones read through the same rows): the measures NotePad exports with `width="0"` are exactly 2..N of each rest, `cmper + 1 .. +2 - 1`, and no others. A file without `XI` rows has none folded, whatever its measures hold. |
 
+
+**What NotePad writes for an `XI` row.** `<attributes><measure-style><multiple-rest>N</multiple-rest></measure-style></attributes>`
+on the rest's first bar, `N` = word `+2` minus the bar number (the count of bars, first one included), after
+`clef`/`transpose` (the schema's order, `measure-style` last). In a file of two or more parts only the first part has it
+(157 of 157 such NotePad exports; in the others' bars the same rests are written as plain measure rests). It never
+writes a closing `<measure-style>`: the rest ends where the next one starts or the count runs out. MuseScore 4 reads
+`multiple-rest` > 1 on any measure, turns on its score-wide style "create multimeasure rests", and breaks the multimeasure
+rest at that bar and at the first bar after the count (`importmxmlpass2.cpp`, `measureStyle`, v4.4.4; read in the source,
+not run).
 **`fullName` at +30 is worth pausing on.** That is the same offset the 2011-era investigation
 identified as the staff-name selector (`docs/formats/mus-staff-names.md`), and the spec confirms it
 independently. In 2001 files the value *is* the text-block number — 150 of 167 named staves resolve

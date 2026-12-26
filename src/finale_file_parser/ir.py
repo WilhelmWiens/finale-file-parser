@@ -371,6 +371,10 @@ class Measure:
     """MusicXML `clef-octave-change`: -1 for a clef with an 8 below. Written pitches already
     sit that octave lower, as NotePad exports them."""
 
+    multi_rest: int | None = None
+    """On the first bar of a multi-measure rest, the number of bars it covers (`XI` rows);
+    exported as `<measure-style><multiple-rest>`. Set only with a layout."""
+
     directions: tuple[str, ...] = ()
     """Words printed over this measure -- "Fine", "D.C. al Coda". Text only:
     what a jump *does* is not modelled, because Enigma's is not read; see

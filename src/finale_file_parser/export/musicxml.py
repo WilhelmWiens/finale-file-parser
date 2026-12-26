@@ -1123,7 +1123,13 @@ def _append_measure(
             )
     _append_barline(element, measure, "left")
     _append_attributes(
-        element, measure, divisions, emit_divisions=emit_divisions, transpose=transpose, lower=lower
+        element,
+        measure,
+        divisions,
+        emit_divisions=emit_divisions,
+        transpose=transpose,
+        lower=lower,
+        multi_rest=measure.multi_rest if unit is not None else None,
     )
     for words in measure.directions:
         # Before the notes: the marking applies to the measure, and a direction
@@ -1232,9 +1238,11 @@ def _append_attributes(
     emit_divisions: bool,
     transpose: tuple[int, int, int] | None = None,
     lower: Measure | None = None,
+    multi_rest: int | None = None,
 ) -> None:
     """`<attributes>`; with `lower` (a grand staff) the clefs carry staff numbers and the lower
-    staff's own key or time signature is written, numbered, only where it differs."""
+    staff's own key or time signature is written, numbered, only where it differs. `multi_rest`
+    is the bar count of a multi-measure rest that starts here, last in the schema's order."""
     # A second staff's key and time are written only where they differ from the first's.
     lower_key = (
         lower is not None
@@ -1252,6 +1260,7 @@ def _append_attributes(
         or lower_key
         or lower_time
         or lower_clef
+        or multi_rest is not None
     )
     if not needed:
         return
@@ -1291,6 +1300,9 @@ def _append_attributes(
         ET.SubElement(transposing, "chromatic").text = str(chromatic)
         if octave_change:
             ET.SubElement(transposing, "octave-change").text = str(octave_change)
+    if multi_rest is not None:
+        style = ET.SubElement(attributes, "measure-style")
+        ET.SubElement(style, "multiple-rest").text = str(multi_rest)
 
 
 def _append_event(

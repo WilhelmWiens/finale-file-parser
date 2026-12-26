@@ -23,6 +23,7 @@ from finale_file_parser.enigma.document import (
 from finale_file_parser.enigma.layout import (
     folded_bars,
     measure_widths,
+    multi_rests,
     read_layout,
     system_ranges,
 )
@@ -595,6 +596,15 @@ def test_an_xi_row_is_a_multi_measure_rest_from_its_bar_to_the_one_before_nextme
     records = [r for r in _rows_others(rows, {}) if r.tag == "multiMeasRest"]
     assert [(r.attrs["cmper"], r.fields["nextMeas"]) for r in records] == [("6", "14")]
     assert folded_bars(_document(*records)) == set(range(7, 14))
+
+
+def test_a_multi_measure_rest_counts_its_bars_from_the_first_to_the_next() -> None:
+    document = _document(
+        _rec("multiMeasRest", 6, nextMeas=14),
+        _rec("multiMeasRest", 20, nextMeas=21),  # one bar is no rest
+        _rec("multiMeasRest", 30, nextMeas=32),
+    )
+    assert multi_rests(document) == {6: 8, 30: 2}
 
 
 def test_bars_folded_into_a_multi_measure_rest_take_no_space_from_their_system() -> None:
