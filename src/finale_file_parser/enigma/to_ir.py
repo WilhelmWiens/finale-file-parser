@@ -132,7 +132,12 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     """
     location = locate_entries(document)
     chain = entry_chain(document)
-    sounded = sounded_durations(chain, tuplets_by_entry(document))
+    frames = {
+        entnum: (places[0].staff, places[0].measure, places[0].layer)
+        for entnum, places in location.items()
+        if places
+    }
+    sounded = sounded_durations(chain, tuplets_by_entry(document), frames)
     records = {int(r.attrs["entnum"]): r for r in document.entries.of_tag("entry")}
     transpositions = _transpositions(document)
     lyrics = _distinct_lyric_numbers(lyrics_by_entry(document))

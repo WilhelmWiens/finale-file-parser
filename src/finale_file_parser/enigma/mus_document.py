@@ -2392,6 +2392,7 @@ def _rows_details(
         )
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
+    out.extend(_rows_tuplets(rows))
     out.extend(_rows_chords(rows))
     out.extend(_rows_staff_expressions(rows))
     out.extend(_rows_measure_texts(rows))
@@ -4173,6 +4174,32 @@ def _rows_articulations(rows: MusRows) -> list[Record]:
                     fields={"articDef": str(definition)},
                 )
             )
+    return out
+
+
+def _rows_tuplets(rows: MusRows) -> list[Record]:
+    """`TP` entry details as `tupletDef` records (ETF `^TP(0,entry)`).
+
+    The payload is the 2011 record's: four words `symbolicNum symbolicDur refNum refDur`
+    (`_TUPLET_FIELDS`), then 22 bytes this reader does not use. Keyed by entry number as
+    `(cmper1 << 16) | cmper2`, like the other entry details. Without these, every tuplet of a
+    3.x or 2000-2006 file sounded for its written length (DECISIONS 2026-12-27, "TP tuplets").
+    """
+    out: list[Record] = []
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag != "TP" or len(record.payload) < 8:
+            continue
+        out.append(
+            Record(
+                tag="tupletDef",
+                attrs={"entnum": str((cmper1 << 16) | cmper2)},
+                text="",
+                fields={
+                    name: str(_u16(record.payload, offset, rows.byte_order))
+                    for name, offset in _TUPLET_FIELDS
+                },
+            )
+        )
     return out
 
 

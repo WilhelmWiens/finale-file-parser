@@ -171,3 +171,13 @@ def test_a_linked_part_tuplet_override_is_not_read_as_a_tuplet() -> None:
     by_entry = tuplets_by_entry(document)
     assert len(by_entry[1]) == 1
     assert by_entry[1][0].symbolic_number == 3
+
+
+def test_a_tuplet_cut_short_by_its_frame_does_not_scale_the_next_frame() -> None:
+    """Two eighths of a triplet before the barline: the next frame's first entry stays unscaled."""
+    chain = EntryChain(order=[1, 2, 3], written_edu={1: EIGHTH, 2: EIGHTH, 3: EIGHTH})
+    frames = {1: (1, 1, 1), 2: (1, 1, 1), 3: (1, 2, 1)}
+    got = sounded_durations(chain, {1: (triplet(),)}, frames)
+    assert got[1] == got[2] == Fraction(2 * EIGHTH, 3)
+    assert got[3] == EIGHTH
+    assert sounded_durations(chain, {1: (triplet(),)})[3] == Fraction(2 * EIGHTH, 3)
