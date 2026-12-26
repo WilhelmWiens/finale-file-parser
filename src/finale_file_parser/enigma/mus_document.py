@@ -1148,10 +1148,14 @@ def _in_symbol_font(item: Record, fonts: dict[int, str], inline_font: dict[int, 
     if numeric:
         number = sum((ord(c) - 1) << (4 * (3 - i)) for i, c in enumerate(numeric.group(1)))
         return is_symbol_font_name(fonts.get(number, ""))
-    # Only font 0 is trusted for an inline text: in some eras the low byte differs per definition
-    # of one file (`Der Meister bracht viel treue Schnitter 2`), so it is not a font number there.
+    # An inline text takes the low byte of its definition's first word as its font. In some eras
+    # that byte differs per definition of one file (`Der Meister bracht viel treue Schnitter 2`),
+    # so it counts only where it names a font of the file that is a symbol font: font 0, or the
+    # `Petrucci` of the fermata `u` (`Jerusalem-Chor.MUS`: font 6, 255 words over 31 files that
+    # NotePad leaves out).
     number = int(item.attrs.get("number") or 0)
-    return inline_font.get(number) == 0 and is_symbol_font_name(fonts.get(0, ""))
+    font = inline_font.get(number)
+    return font is not None and is_symbol_font_name(fonts.get(font, ""))
 
 
 @dataclass(frozen=True)
