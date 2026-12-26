@@ -40,6 +40,13 @@ def test_a_metric_modulation_has_two_beat_units() -> None:
     )
 
 
+def test_a_dot_on_the_second_unit_is_kept_and_a_spaced_one_is_not() -> None:
+    assert parse_metronome(bytes([0x71, 0xC8, 0x71, 0x6B])) == MetronomeMark(
+        "quarter", 0, None, "quarter", 1
+    )
+    assert parse_metronome(bytes([0x71, 0xC8, 0x71, 0x20, 0x20, 0x6B])) is None
+
+
 def test_other_music_font_text_is_not_a_metronome() -> None:
     for raw in (
         b"sp",

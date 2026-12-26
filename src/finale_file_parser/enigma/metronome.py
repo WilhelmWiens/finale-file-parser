@@ -52,8 +52,8 @@ def _unit(raw: bytes, at: int) -> tuple[str, int, int] | None:
     unit = _NOTES[raw[at]]
     at += 1
     dots = 0
-    while at < len(raw) and raw[at] in (_DOT, 0x20):
-        dots += raw[at] == _DOT
+    while at < len(raw) and raw[at] == _DOT:
+        dots += 1
         at += 1
     return unit, dots, at
 
@@ -89,9 +89,10 @@ def parse_metronome(raw: bytes) -> MetronomeMark | None:
     second = _unit(raw, at)
     if second is not None:
         unit2, dots2, at = second
-        if at != len(raw) or not dots or dots2:
-            # NotePad exports `q. = q` (the `ama`/`amazi` family, 23 files) and no other modulation: `q = q.`
-            # (`Kakoj Wastorg.MUS`, 6 marks) is neither a metronome nor words.
+        if at != len(raw):
+            # A dot set apart by spaces is not read (`q = q  k` in `Kakoj Wastorg.MUS`: 6 marks,
+            # NotePad exports neither a metronome nor words; `q = qk` in `Weit in der Fern`,
+            # exported with the dot on the second unit).
             return None
         return MetronomeMark(unit, dots, None, unit2, dots2, parentheses)
     number = 0
