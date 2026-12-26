@@ -500,3 +500,25 @@ dynamics alone lowered the score (see DECISIONS, round 9).
 
 An inline `DT` text (no font command) takes its font from the low byte of the first word: 0 = Maestro in the library
 definitions, but any number can name a symbol font (`Petrucci` = 6 for the fermata `u` in `Jerusalem-Chor.MUS`, key `0x1C06`).
+
+### Tempo marks in a music font are `<metronome>` (round 9)
+
+A tempo text set in Maestro or Petrucci is a run of music-font bytes (`enigma.metronome`): the note glyph `q` (0x71), `k`
+(0x6B) the dot, 0xC8 the equals sign and the number as Maestro digit codes (0xBC `0`, 0xC1 `1`, 0xAA `2`, 0xA3 `3`,
+0xA2 `4`, 0xB0 `5`, 0xA4 `6`, 0xA6 `7`, 0xA5 `8`, 0xBB `9`; ASCII digits after 0xF2, which is `q =` in one glyph). `71 c8 c1 c1 aa`
+is `q = 112`, `71 6b c8 b0 b0` is `q. = 55`, `71 6b c8 71` is `q. = q` (two beat units, no number), `28 71 c8 a6 aa 29` is
+`(q = 72)`. NotePad exports them as `<metronome>` (`<beat-unit>`, `<beat-unit-dot/>`, `<per-minute>`, `parentheses="yes"`)
+with `<sound tempo>` = the definition's playback word times the first unit in quarters (`q. = 55`, playback 55: `tempo="83"`;
+`q. = q` at 86: 129). Every one of the 25 files checked reads off the digits the export has.
+
+### `ED` incidences: bit 15 of the last word
+
+An entry expression is five words `[id, x, y, 0, flags]`. Flags `0x8000` was set on 293 of 296 incidences in the 140-file set;
+the clear ones are not drawn and NotePad does not export them (`Nicht im lauten Beten (1).MUS`: rehearsal letters A-E on notes,
+`0x8000` on five of nine, and those five are exactly the exported `<rehearsal>`s). A kind-8 definition with a lone letter or
+number is a rehearsal mark on an entry just as it is on a measure.
+
+### Maestro letter runs
+
+`sp` (0x73 0x70, playback 45) is exported as `<p/>` (`sound dynamics="50"`: 44 of 44 marks in 19 files); `fsp` as
+nothing (6 of 6).

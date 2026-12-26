@@ -2178,3 +2178,28 @@ ambiguous. Not merged.
 **Open.** What marks the rest of the expressions NotePad does not draw: no byte tested separates them (DT kind, flavour,
 level, key bytes, DY flag bits, ED flag word, staff byte `IS+23`, text-repeat flags: the most frequent classes below).
 So `read_score` has no `extra_words` option yet: an option needs a mark.
+
+## 2026-12-26 — DECIDED: extra words fixed as bugs, no option (round 9, words9)
+
+**Evidence.** Round 8's extra words (ours has them, NotePad's export does not) are not marked by any flag, so the user decided
+they are bugs, not a checkbox. Causes found in the bytes, in order of size:
+
+- **Tempo marks set in a music font** (`qИББЄ`, `ò112`, ...) are `<metronome>` in NotePad's export (126 files, 216 marks), never words.
+  `enigma.metronome` reads the bytes (digit codes, dot, `q. = q`, parentheses; `docs/formats/expressions-and-dynamics.md`). The
+  mark is printed (no `print-object="no"`), `<sound tempo>` is the playback word times the first unit in quarters, and the hidden
+  metronome of the Tempo tool is not repeated where a mark carries the same tempo. Units other than the quarter (`w h e x`) are
+  untested: no mark in the corpus uses one.
+- **Entry expressions with bit 15 of the `ED` flag word clear** are not drawn (see the formats file): this is what put the extra rehearsal
+  letters `a`-`e` in `Nicht im lauten Beten` and its family. Entry expressions of kind 0x08 with a lone letter/number are now
+  `<rehearsal>` as the measure ones are (they were words, in any case).
+- **`sp` / `fsp`** Maestro letter runs: `sp` -> `<p/>`, `fsp` -> nothing.
+
+**Not solved (left as it is, with the evidence).**
+- *Per-part copies of "every staff" marks* (`Iisus duschi spasitel`: 5 marks x 15 parts, NotePad prints them on part 1 only; the
+  single-part `Orgel` file prints none). Across 570 files the low byte 0 / flag 0 means "all parts" (1,982 marks against 42 'one'
+  and 47 'some' in 26 files); no byte tested (DT kind and key, `DC` lists, `IS` staff bytes) separates the exceptions.
+- *Text repeats not drawn (`Via dolorosa`, `RU` flags 0x3C41 and 0x3801)*: the flag word is not predictive (0x3C41 shown 12, not shown 15;
+  0x0001 238/330), so no rule was added.
+- *Wrong pool text for a definition* (`Tschjudni ßwet christowa`, `Waldhorn (F)`: `cresc.` for `animato`, `refrain` for `vers`;
+  ~600 of the remaining extras): the pool holds runs of copies and the key gaps do not line up; no rule that holds in the bytes was
+  found, the piecewise fit stays dropped.
