@@ -2186,7 +2186,7 @@ they are bugs, not a checkbox. Causes found in the bytes, in order of size:
 
 - **Tempo marks set in a music font** (`qИББЄ`, `ò112`, ...) are `<metronome>` in NotePad's export (126 files, 216 marks), never words.
   `enigma.metronome` reads the bytes (digit codes, dot, `q. = q`, parentheses; `docs/formats/expressions-and-dynamics.md`). The
-  mark is printed (no `print-object="no"`), `<sound tempo>` is the playback word times the first unit in quarters, and the hidden
+  mark is printed (no `print-object="no"`), a metric modulation only as `q. = q` (`q = q.` in `Kakoj Wastorg.MUS` is exported as nothing), `<sound tempo>` is the playback word times the first unit in quarters, and the hidden
   metronome of the Tempo tool is not repeated where a mark carries the same tempo. Units other than the quarter (`w h e x`) are
   untested: no mark in the corpus uses one.
 - **Entry expressions with bit 15 of the `ED` flag word clear** are not drawn (see the formats file): this is what put the extra rehearsal
@@ -2203,3 +2203,5 @@ they are bugs, not a checkbox. Causes found in the bytes, in order of size:
 - *Wrong pool text for a definition* (`Tschjudni ßwet christowa`, `Waldhorn (F)`: `cresc.` for `animato`, `refrain` for `vers`;
   ~600 of the remaining extras): the pool holds runs of copies and the key gaps do not line up; no rule that holds in the bytes was
   found, the piecewise fit stays dropped.
+- *Metronome on a grand staff* is repeated on the second staff like every other score-wide mark: NotePad writes it twice (both `<staff>1`) in
+  `ama_pno`, `001GP`, `A40E`. One exception seen, `21886~1`/`1-002G`/`11888` (DY flag word 1): once; dynamics 0.94 -> 0.89 etc. in those 3 files.

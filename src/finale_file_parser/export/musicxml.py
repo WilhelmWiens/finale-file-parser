@@ -1133,7 +1133,7 @@ def _append_measure(
         _append_backup(element, spent)
         # A once-only mark of the top part is NotePad's to repeat on a piano pair's second staff
         # (`111pno.MUS`: every `rit.`, `accel.` and tempo word twice in the one part).
-        repeated = tuple(e for e in measure.expressions if e.top_only and e.metronome is None)
+        repeated = tuple(e for e in measure.expressions if e.top_only)
         if repeated:
             lower = replace(lower, expressions=repeated + lower.expressions)
         _append_staff_body(element, lower, divisions, 2)

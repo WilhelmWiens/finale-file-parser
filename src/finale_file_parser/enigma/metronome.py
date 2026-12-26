@@ -89,7 +89,9 @@ def parse_metronome(raw: bytes) -> MetronomeMark | None:
     second = _unit(raw, at)
     if second is not None:
         unit2, dots2, at = second
-        if at != len(raw):
+        if at != len(raw) or not dots or dots2:
+            # NotePad exports `q. = q` (the `ama`/`amazi` family, 23 files) and no other modulation: `q = q.`
+            # (`Kakoj Wastorg.MUS`, 6 marks) is neither a metronome nor words.
             return None
         return MetronomeMark(unit, dots, None, unit2, dots2, parentheses)
     number = 0
