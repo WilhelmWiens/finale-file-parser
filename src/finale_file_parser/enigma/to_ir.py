@@ -35,7 +35,7 @@ from finale_file_parser.enigma.groups import has_staff_list, staff_groups, staff
 from finale_file_parser.enigma.hairpins import wedges_by_measure
 from finale_file_parser.enigma.jumps import jumps_by_measure
 from finale_file_parser.enigma.key import Mode, decode_key
-from finale_file_parser.enigma.layout import folded_bars, measure_widths, read_layout
+from finale_file_parser.enigma.layout import folded_bars, measure_widths, multi_rests, read_layout
 from finale_file_parser.enigma.location import effective_keys, locate_entries, unkeyed_staves
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
 from finale_file_parser.enigma.lyrics import LyricKind, lyrics_by_entry
@@ -367,20 +367,25 @@ def _fold_rest_runs(parts: list[Part], document: EnigmaDocument) -> list[Part]:
 
     The file stores each multi-measure rest (`XI` rows: first bar, and the first bar after it);
     its first bar keeps a width and the others have 0 (500 of 500 sampled NotePad exports list
-    exactly the bars the `XI` records cover, Finale 97 to 2006).
+    exactly the bars the `XI` records cover, Finale 97 to 2006). The first bar of the first part
+    also carries the count (`multi_rest`): NotePad writes `<multiple-rest>` in the first part only
+    (157 of 157 files with two or more parts).
     """
     zero = folded_bars(document)
     if not zero:
         return parts
+    firsts = multi_rests(document)
     return [
         replace(
             part,
             measures=tuple(
-                replace(measure, width=0) if measure.number in zero else measure
+                replace(measure, width=0)
+                if measure.number in zero
+                else replace(measure, multi_rest=firsts.get(measure.number) if index == 0 else None)
                 for measure in part.measures
             ),
         )
-        for part in parts
+        for index, part in enumerate(parts)
     ]
 
 

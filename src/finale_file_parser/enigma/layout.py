@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.ir import Layout, PageGeometry, PageText, SystemGeometry
 
-__all__ = ["folded_bars", "measure_widths", "read_layout", "system_ranges"]
+__all__ = ["folded_bars", "multi_rests", "measure_widths", "read_layout", "system_ranges"]
 
 _PERCENT = 100
 _UNSTRETCHED = 10_000
@@ -381,6 +381,16 @@ def folded_bars(document: EnigmaDocument) -> set[int]:
         if "part" not in record.attrs:
             out.update(range(_cmper(record) + 1, _int(record, "nextMeas")))
     return out
+
+
+def multi_rests(document: EnigmaDocument) -> dict[int, int]:
+    """First bar -> bar count of each multi-measure rest (`XI` rows), as NotePad writes
+    `<multiple-rest>` on the first bar."""
+    return {
+        _cmper(r): _int(r, "nextMeas") - _cmper(r)
+        for r in document.others.of_tag("multiMeasRest")
+        if "part" not in r.attrs and _int(r, "nextMeas") - _cmper(r) > 1
+    }
 
 
 def _measure_spaces(document: EnigmaDocument) -> dict[int, int]:

@@ -1364,3 +1364,37 @@ def test_the_staff_scale_takes_the_last_placed_systems_reduction() -> None:
         return float(_tree(s).findtext("defaults/scaling/millimeters", ""))
 
     assert mm(scaled) > mm(full)
+
+
+def _multi_rest_score() -> Score:
+    def part(name: str, count: int | None) -> Part:
+        bars = tuple(
+            Measure(
+                number=n,
+                voices=(Voice(number=1, events=(_note(),)),),
+                width=0 if n in (3, 4) else 300,
+                multi_rest=count if n == 2 else None,
+            )
+            for n in range(1, 6)
+        )
+        return Part(id=name, name=name, measures=bars)
+
+    return Score(parts=(part("P1", 3), part("P2", None)), layout=Layout())
+
+
+def test_a_multi_measure_rest_is_written_on_its_first_bar_as_notepad_does() -> None:
+    root = _tree(_multi_rest_score())
+    found = [
+        (m.get("number"), r.text)
+        for m in root.iterfind("part[1]/measure")
+        for r in m.iterfind("attributes/measure-style/multiple-rest")
+    ]
+    assert found == [("2", "3")]
+    assert root.find("part[2]//multiple-rest") is None
+    attributes = root.find("part[1]/measure[2]/attributes")
+    assert attributes is not None and [c.tag for c in attributes] == ["measure-style"]
+
+
+def test_the_multi_measure_rest_belongs_to_the_layout_option() -> None:
+    root = DET.fromstring(to_musicxml(_multi_rest_score(), layout=False).decode())
+    assert root.find(".//multiple-rest") is None
