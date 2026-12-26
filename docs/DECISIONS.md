@@ -10,6 +10,38 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-26 — DECIDED: page text between the systems is words; text blocks in a Russian-charset font are cp1251 (round 9, credits)
+
+**Baseline** (e794cc5, 7,279 files with credits): mean 0.980, 347 files under 0.9. Causes of those 347, by
+the texts left over after the folds (`work/credits9/*.py`):
+- **Page numbers on pages 2+ (about 88 files)**: ours has fewer pages than NotePad (84 of 88; psalm47 1 against 9).
+  Pagination, not text: layout9's area. Not touched.
+- **Blocks NotePad writes as words of a measure, we as credits (about 120 files)**: `Ich saß` (16 verse lines
+  set between the systems), the 14 `Freue dich Welt` part files (title, arranger, part name), `Allegretto`,
+  `a2`, `Solo`, part names. Rule below for the part the bytes explain.
+- **Text NotePad garbles that the tool's folds cannot undo (about 30 files)**: the keyboard-layout reading of a
+  Latin+Cyrillic line (`arr.: f lfdsltyrj`, 12 files), `i` for `і` (8), U+F0xx symbol-font Cyrillic with cut
+  text. Our text is the right one; not changed.
+- **Charset of the font (about 12 files)**: see below.
+- **Not explained**: `fьr` for `für` in 6 files with the same charset-1 font as 144 files that keep `für`
+  (checked: no header byte, no FN charset differs); 14 `Freue dich Welt` files (page reduced to 70 %, NotePad
+  `system-distance -92`: every block is words); `Herrlichen Sang` (`Allegretto` above the system, words).
+- **Lyrics (54 files under 0.9)**: 30 files with symbol-font Cyrillic verses, where NotePad writes a whole line as
+  one lyric and we one per syllable (ours is the musical one; kept), 9 with `ю ё э` (tool fold drops those
+  letters), 7 with our zero-width-space lyric that ends an extension line (decided in round 7; kept),
+  `Es ist schon lange` (NotePad writes two lyrics per note; one file; open).
+
+**Changed.**
+1. *A long block of page 1 between the first system and the foot of the last one is words*, as a short one
+   from 400 EVPU down always was. The foot is estimated from the systems the file fixes (first system's top,
+   `bottom` of each further one, one staff per part) and only used when it ends inside the text area.
+   A short block between the first system and 400 EVPU stays a credit: dropping it made 21 files fall and
+   5 rise (`Satz: J.B.`, `Ganze Pause`, `Arr.: J.B.`, but part names `Flöte` are words).
+2. *Text block fonts*: `^font(name,N)`, N's low byte is the Windows charset; 0xCC runs are read as cp1251
+   (`Ïñ. 134` -> `Пс. 134`, mixed blocks too). Of 7,397 files 661 have such a font; the heuristic had
+   left 8 files in Latin-1 mojibake. Blocks only (lyrics of those files already agree: 0.998).
+Results: see the round 9 report in `work/credits9`. Format notes: `docs/formats/page-text.md`.
+
 ## 2026-12-26 — DECIDED: the exported page margins are the document's default page (row 16), not a page spec (round 8)
 
 **Found** (NotePad exports of 7,387 files with a page; our `<page-margins>` matched in 5,009 before):

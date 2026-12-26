@@ -272,14 +272,31 @@ _TEXT_SHORT = 11
 _NOTE_LABEL = re.compile(r"^[A-Ga-g](?:is|es|s)?\d")
 
 
-def _over_the_music(text: PageText, depth: float, first_top: float, limit: float) -> bool:
-    """Whether NotePad drops this top-anchored block as words laid over the music."""
-    if text.bottom or depth <= max(_TEXT_DEPTH, first_top) or depth >= limit:
+def _over_the_music(
+    text: PageText,
+    depth: float,
+    first_top: float | None,
+    limit: float,
+    *,
+    page_one: bool = True,
+    music_bottom: float | None = None,
+) -> bool:
+    """Whether NotePad drops this top-anchored block as words laid over the music.
+
+    A short block from 400 EVPU down and below page 1's first system is words of a measure in
+    NotePad's export (`Solo`, `Allegretto`). So is a *long* one, a verse set between the systems
+    (`Ich saß`: 16 lines), when it lies above the last system's foot (`music_bottom`, estimated
+    from the systems the file fixes; unknown with fewer than two): of the long blocks past the
+    floor in the 347 files whose credits fell, 38 of 42 above the foot were words, and 5 of 5
+    below it were credits. A short block between the first system and 400 EVPU stays a credit
+    (`Satz: J.B.`, `Ganze Pause`: 21 files fell when it was dropped, 5 rose). An estimate past
+    the text area's limit is no estimate (a file whose pages the layout does not give: 25 systems
+    counted on one page; 5 of the 7 files that fell had such a one)."""
+    if text.bottom or depth <= max(_TEXT_DEPTH, first_top or 0) or depth >= limit:
         return False
-    words = text.text.split()
-    if len(text.text.strip()) > _TEXT_SHORT or len(words) > 2:
-        return False
-    return not _NOTE_LABEL.match(text.text.strip())
+    if len(text.text.strip()) <= _TEXT_SHORT and len(text.text.split()) <= 2:
+        return not _NOTE_LABEL.match(text.text.strip())
+    return page_one and music_bottom is not None and depth <= music_bottom < limit
 
 
 _ASCENT = 0.91
@@ -291,6 +308,20 @@ build took the 3.x bottom y as a distance *below* the margin plus 0.86 em: right
 
 _EVPU_PER_POINT = 4
 _JUSTIFY = {"left": "left", "center": "center", "right": "right"}
+
+
+def _music_bottom(layout: Layout, score: Score, reduction: float) -> float | None:
+    """EVPU below the top margin where page 1's last system ends, as far as the file says: the
+    first system's top, the room each further system takes (`bottom`), and one system's staves
+    (96 EVPU a staff, one staff a part when the file does not list them)."""
+    if len(layout.systems) < 2:
+        return None
+    starts = layout.page_starts[:1]
+    shown = [s for s in layout.systems if not starts or s.first_measure < starts[0]]
+    first = layout.systems[0]
+    stack = max(layout.staff_stack or 0, first.staff_height * len(score.parts))
+    gap = layout.systems[1].bottom
+    return (first.top + first.above + (len(shown) - 1) * gap + stack) * reduction
 
 
 def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
@@ -326,8 +357,11 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> None:
             if number == 1 and layout.systems:
                 first_top = (layout.systems[0].top + layout.systems[0].above) * reduction
             else:
-                first_top = 0
-            if _over_the_music(text, depth, first_top, limit):
+                first_top = None
+            music_bottom = _music_bottom(layout, score, reduction) if number == 1 else None
+            if _over_the_music(
+                text, depth, first_top, limit, page_one=number == 1, music_bottom=music_bottom
+            ):
                 continue
             edge = (
                 (-page.below_bottom if page.below_bottom else bottom)
