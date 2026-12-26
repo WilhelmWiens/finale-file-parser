@@ -1115,8 +1115,8 @@ def _append_measure(
     else:
         element = ET.SubElement(parent, "measure", number=str(measure.number))
     if unit is not None:
-        if measure.width:
-            element.set("width", _number(measure.width * unit + lead))
+        if measure.width is not None:
+            element.set("width", _number(measure.width * unit + lead if measure.width else 0))
         if measure.new_system or measure.new_page:
             ET.SubElement(
                 element, "print", {"new-page" if measure.new_page else "new-system": "yes"}

@@ -20,7 +20,12 @@ from finale_file_parser.enigma.document import (
     Record,
     TextsPool,
 )
-from finale_file_parser.enigma.layout import measure_widths, read_layout, system_ranges
+from finale_file_parser.enigma.layout import (
+    folded_bars,
+    measure_widths,
+    read_layout,
+    system_ranges,
+)
 from finale_file_parser.enigma.mus_document import (
     _page_or_system_spec,
     _rows_others,
@@ -455,7 +460,7 @@ def test_the_exported_top_margin_follows_the_right_margin(
     assert layout.page.shown_top == shown
 
 
-def test_a_system_with_no_stored_stretch_grows_each_measure_by_the_same_amount() -> None:
+def test_a_system_with_no_stored_stretch_is_scaled_to_fill_the_line() -> None:
     document = _document(
         _rec(
             "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
@@ -465,11 +470,11 @@ def test_a_system_with_no_stored_stretch_grows_each_measure_by_the_same_amount()
         _rec("measSpec", 2, width=300),
         _rec("measSpec", 3, width=600),
     )
-    # line 2093 EVPU, less 180 for the clef and key, less 1200 stored: 713 / 3 each
-    assert measure_widths(document, read_layout(document)) == {1: 538, 2: 538, 3: 838}
+    # line 2093 less 180 for the clef and key: 1913 over 1200 stored, 1.594 times each
+    assert measure_widths(document, read_layout(document)) == {1: 478, 2: 478, 3: 956}
 
 
-def test_a_system_with_no_stretch_whose_widths_overflow_shrinks_them_the_same_way() -> None:
+def test_a_system_with_no_stretch_whose_widths_overflow_shrinks_them_by_one_factor() -> None:
     document = _document(
         _rec(
             "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
@@ -478,8 +483,8 @@ def test_a_system_with_no_stretch_whose_widths_overflow_shrinks_them_the_same_wa
         _rec("measSpec", 1, width=1500),
         _rec("measSpec", 2, width=1500),
     )
-    # line 2093, less 180 for the clef and key, less 3000 stored: -1087 / 2 each
-    assert measure_widths(document, read_layout(document)) == {1: 956, 2: 956}
+    # line 2093, less 180 for the clef and key, less 3000 stored: 1913 / 3000 times each
+    assert measure_widths(document, read_layout(document)) == {1: 957, 2: 957}
 
 
 def test_a_3x_file_gets_the_pages_its_systems_need_from_the_staff_tops() -> None:
@@ -581,3 +586,42 @@ def test_the_default_page_margins_are_row_16_and_the_mirror_flag_is_row_02() -> 
     assert layout.page.default_margins == (144, 227, 72, 144)
     assert layout.page.default_bottom_sign == -1
     assert layout.page.mirrored
+
+
+def test_an_xi_row_is_a_multi_measure_rest_from_its_bar_to_the_one_before_nextmeas() -> None:
+    # ^XI(6): width 360, then the first bar after the rest (14): bars 7 to 13 are folded into it
+    payload = _words(360, 14, 0xFFF8, 1, 2, 9, 0x30, 0, 0, 0, 0, 0)
+    rows = MusRows(others={("XI", 6): MusRowRecord("XI", 6, payload=payload, incidences=2)})
+    records = [r for r in _rows_others(rows, {}) if r.tag == "multiMeasRest"]
+    assert [(r.attrs["cmper"], r.fields["nextMeas"]) for r in records] == [("6", "14")]
+    assert folded_bars(_document(*records)) == set(range(7, 14))
+
+
+def test_bars_folded_into_a_multi_measure_rest_take_no_space_from_their_system() -> None:
+    document = _document(
+        _rec(
+            "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
+        ),
+        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=6, horzPercent=10001, percent=100),
+        _rec("measSpec", 1, width=300),
+        _rec("measSpec", 2, width=360),
+        _rec("measSpec", 3, width=360),
+        _rec("measSpec", 4, width=360),
+        _rec("measSpec", 5, width=400),
+        _rec("multiMeasRest", 2, nextMeas=5),
+    )
+    # without the fold the 1780 stored EVPU overflow nothing here, but bars 3 and 4 must not count
+    assert measure_widths(document, read_layout(document)) == {1: 300, 2: 360, 5: 400}
+
+
+def test_the_last_system_runs_to_the_last_measure_and_fills_the_line() -> None:
+    document = _document(
+        _rec(
+            "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
+        ),
+        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=0, percent=100),
+        _rec("measSpec", 1, width=300),
+        _rec("measSpec", 2, width=300),
+        _rec("measSpec", 3, width=600),
+    )
+    assert measure_widths(document, read_layout(document)) == {1: 478, 2: 478, 3: 956}
