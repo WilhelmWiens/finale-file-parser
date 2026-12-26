@@ -2186,7 +2186,7 @@ they are bugs, not a checkbox. Causes found in the bytes, in order of size:
 
 - **Tempo marks set in a music font** (`qИББЄ`, `ò112`, ...) are `<metronome>` in NotePad's export (126 files, 216 marks), never words.
   `enigma.metronome` reads the bytes (digit codes, dot, `q. = q`, parentheses; `docs/formats/expressions-and-dynamics.md`). The
-  mark is printed (no `print-object="no"`), a dot set apart by spaces is not read (`q = q  k`, `Kakoj Wastorg.MUS`, exported as nothing; `q = qk` is a metronome with the dot on the second unit), `<sound tempo>` is the playback word times the first unit in quarters, and the hidden
+  mark is printed (no `print-object="no"`), a dot set apart by two spaces is not read (`q = q  k`, `Kakoj Wastorg.MUS`, exported as nothing; `q = qk` is a metronome with the dot on the second unit), `<sound tempo>` is the playback word times the first unit in quarters, and the hidden
   metronome of the Tempo tool is not repeated where a mark carries the same tempo. Units other than the quarter (`w h e x`) are
   untested: no mark in the corpus uses one.
 - **Entry expressions with bit 15 of the `ED` flag word clear** are not drawn (see the formats file): this is what put the extra rehearsal

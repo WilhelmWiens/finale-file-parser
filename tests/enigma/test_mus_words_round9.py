@@ -45,6 +45,10 @@ def test_a_dot_on_the_second_unit_is_kept_and_a_spaced_one_is_not() -> None:
         "quarter", 0, None, "quarter", 1
     )
     assert parse_metronome(bytes([0x71, 0xC8, 0x71, 0x20, 0x20, 0x6B])) is None
+    # one space between a note and its dot is allowed (`q k = q`)
+    assert parse_metronome(bytes([0x71, 0x20, 0x6B, 0xC8, 0x71])) == MetronomeMark(
+        "quarter", 1, None, "quarter", 0
+    )
 
 
 def test_other_music_font_text_is_not_a_metronome() -> None:

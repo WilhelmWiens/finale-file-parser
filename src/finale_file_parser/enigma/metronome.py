@@ -52,6 +52,8 @@ def _unit(raw: bytes, at: int) -> tuple[str, int, int] | None:
     unit = _NOTES[raw[at]]
     at += 1
     dots = 0
+    if raw[at : at + 2] == bytes([0x20, _DOT]):
+        at += 1  # one space may stand between a note and its dot (`q k = q`, `8AE4~1.MUS`)
     while at < len(raw) and raw[at] == _DOT:
         dots += 1
         at += 1
@@ -90,7 +92,7 @@ def parse_metronome(raw: bytes) -> MetronomeMark | None:
     if second is not None:
         unit2, dots2, at = second
         if at != len(raw):
-            # A dot set apart by spaces is not read (`q = q  k` in `Kakoj Wastorg.MUS`: 6 marks,
+            # A dot set apart by two spaces is not read (`q = q  k` in `Kakoj Wastorg.MUS`: 6 marks,
             # NotePad exports neither a metronome nor words; `q = qk` in `Weit in der Fern`,
             # exported with the dot on the second unit).
             return None
