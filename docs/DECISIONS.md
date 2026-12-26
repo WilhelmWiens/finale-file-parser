@@ -2235,3 +2235,22 @@ a per-file fact, 59 of 390 files in one folder have rests but no `XI`, and NoteP
 for a whole piece (`009gtr.MUS`, `Was wird die Ernte sein - Violine2.MUS`: NotePad re-flows and its widths include
 spacing the file does not hold); systems whose end the fill rule gets wrong (`Muß ich gehn mit lehren Händen.MUS`:
 3 bars per system, ours 4).
+
+## 2026-12-26 — DECIDED: `<multiple-rest>` is written, first part only, and belongs to the layout option (round 9)
+
+**Evidence.** NotePad writes `<attributes><measure-style><multiple-rest>N</multiple-rest></measure-style></attributes>` on
+the first bar of each multi-measure rest in 2,328 files, N = the bar count (`XI` word +2 minus the bar). In the 157
+exports with two or more parts it is in part 1 only (0 in the others, 157 of 157); it never writes a closing
+`<measure-style>`; it sits after `clef`/`transpose` (schema order). MuseScore 4.4's importer (`importmxmlpass2.cpp`,
+`measureStyle`) accepts a count above 1, switches on the score-wide style `createMultiMeasureRests`, and breaks the
+rest at that bar and at the bar after the count; with notes in the folded bars it still sets the style and the break.
+Not run in MuseScore here.
+
+**Decision.**
+1. `Measure.multi_rest` (first bar of the first part) is set from `XI` rows and written as NotePad does; bars
+   of the rest stay in the output with their rests and `width="0"`.
+2. It belongs to the **layout option**: in Finale the folding is a display setting of the score or part, and in
+   MuseScore it flips a score-wide style that changes every page. `--layout no` writes neither the widths nor the
+   `<multiple-rest>`, leaving the bars as plain measure rests.
+3. Where an `XI` row sits over bars that hold notes (`Näher mein Gott zu dir 2.MUS`: the first part plays bars
+   10-17, the second part rests), NotePad still writes it; so do we.
