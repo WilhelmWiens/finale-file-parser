@@ -1109,6 +1109,12 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
                 item = replace(item, fields={**item.fields, "metronome": _metronome_field(mark)})
                 marked.append(item)
                 continue
+            raw_text = inline_raw.get(item.attrs.get("number") or "", b"")
+            if _TEMPO_EQUALS in raw_text and _in_symbol_font(item, fonts, inline_font):
+                # A music-font tempo sign NotePad does not export in any form (`q = q.`: 6 marks
+                # in `Kakoj Wastorg.MUS`, no words and no metronome).
+                marked.append(replace(item, fields={**item.fields, "symbol": "1"}))
+                continue
             if glyph in _SFORZANDO_GLYPHS and item.attrs.get("number") in inline_numbers:
                 # Two or three Maestro letters (`sp`, `fsp`: a forzando piano), which NotePad
                 # exports as the dynamic it ends in (`sp` -> `<p/>`, 44 of 44 marks in 19 files)
@@ -1134,6 +1140,9 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
         marked.append(item)
     return marked
 
+
+_TEMPO_EQUALS = b"\xc8"
+"""The equals sign of a music-font tempo mark (`enigma.metronome`)."""
 
 _SFORZANDO_GLYPHS = {"sp": "p", "fsp": ""}
 """Maestro letter runs that stand for a dynamic: the glyph it is exported as, `""` for none."""

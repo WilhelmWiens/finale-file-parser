@@ -374,7 +374,8 @@ def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expr
                 )
             )
             continue
-        if (not found.printed or found.symbol) and marking is None:
+        mark = found.metronome
+        if (not found.printed or found.symbol) and marking is None and mark is None:
             continue
         out.setdefault(entry, []).append(
             Expression(
@@ -382,6 +383,8 @@ def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expr
                 category=category,
                 marking=marking,
                 velocity=field_int(definition.fields.get("value")),
+                tempo=_tempo_level(definition, False, mark) if mark is not None else None,
+                metronome=mark,
             )
         )
     return {entry: tuple(items) for entry, items in out.items()}
