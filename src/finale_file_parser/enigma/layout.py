@@ -154,6 +154,10 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
     # NotePad scales the whole score by the last page's reduction (Drausen scheint die Sonne:
     # 75, 75, 44 -> 44; 7 of the 7 files whose pages differ).
     percent = _int(pages[-1], "percent") or _int(first, "percent") or _PERCENT
+    defaults = next(iter(document.others.of_tag("pageDefaults")), None)
+    default_margins = _margins(defaults) if defaults is not None else None
+    default_sign = -1 if defaults is not None and _int(defaults, "bottom") < 0 else 1
+    mirrored = defaults is not None and _int(defaults, "mirrored") == 1
     if "top" not in first.fields:
         # A 3.x page spec stores no margins: its `PO` record (merged in as `po*`) holds them.
         # The staves are laid out between those, but NotePad exports half an inch each side
@@ -177,6 +181,9 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
             percent=percent,
             line=(po[1], po[3]) if "poTop" in first.fields else None,
             text_margins=po if "poTop" in first.fields else None,
+            default_margins=default_margins,
+            default_bottom_sign=default_sign,
+            mirrored=mirrored,
         )
     later = _margins(pages[1]) if len(pages) > 1 else None
     top, left, bottom, right = _margins(first)
@@ -194,6 +201,9 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
         percent=percent,
         later_margins=later,
         shown_top=shown_top,
+        default_margins=default_margins,
+        default_bottom_sign=default_sign,
+        mirrored=mirrored,
         below_bottom=max(0, -_int(pages[1] if len(pages) > 1 else first, "bottom")),
     )
 

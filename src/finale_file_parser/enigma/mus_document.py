@@ -1819,6 +1819,41 @@ def _default_page_spec(rows: MusRows) -> Record | None:
     )
 
 
+def _page_defaults(rows: MusRows) -> Record | None:
+    """The document's default page margins, which NotePad exports as the score's page margins.
+
+    Row `16` of list 65534 holds `[-top, left, bottom, -right]` (see `_default_page_spec`); row
+    `02` of the same list has a flag in word 4 that is 1 when the file's pages are mirrored
+    (even and odd pages with their own margins). NotePad's `<page-margins>` equal row `16` in
+    7,385 of 7,387 corpus files with a page, whatever the page specs say (a page spec's own
+    margins differ from it in about a third of the files); the signs are kept as stored."""
+    row = rows.others.get(("16", _DEFAULT_PAGE))
+    if row is None or len(row.payload) < 8:  # noqa: PLR2004
+        return None
+    top, left, bottom, right = (_i16(row.payload, 2 * i, rows.byte_order) for i in range(4))
+    flags = rows.others.get(("02", _DEFAULT_PAGE))
+    mirrored = (
+        flags is not None
+        and len(flags.payload) >= 10
+        and _i16(  # noqa: PLR2004
+            flags.payload, 8, rows.byte_order
+        )
+        == 1
+    )
+    return Record(
+        tag="pageDefaults",
+        attrs={"cmper": str(_DEFAULT_PAGE)},
+        text="",
+        fields={
+            "top": str(top),
+            "left": str(left),
+            "bottom": str(bottom),
+            "right": str(right),
+            "mirrored": "1" if mirrored else "0",
+        },
+    )
+
+
 def _rows_others(
     rows: MusRows, frames: dict[int, tuple[int, int, int | None]], legacy_3x: bool = False
 ) -> list[Record]:
@@ -1829,6 +1864,9 @@ def _rows_others(
         default_page = _default_page_spec(rows)
         if default_page is not None:
             out.append(default_page)
+    defaults = _page_defaults(rows)
+    if defaults is not None:
+        out.append(defaults)
     for (tag, cmper), record in rows.others.items():
         attrs = {"cmper": str(cmper)}
         if tag == "MS":

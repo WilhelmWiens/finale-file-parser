@@ -492,6 +492,18 @@ class PageGeometry:
     shown_top: int | None = None
     """The top margin NotePad exports, where it is not the stored one."""
 
+    default_margins: tuple[int, int, int, int] | None = None
+    """Top, left, bottom, right margins of the document's default page (as positive distances),
+    which NotePad exports as the score's page margins whatever the page specs say. The even
+    pages' when `mirrored`."""
+
+    default_bottom_sign: int = 1
+    """-1 where the file stores the default page's bottom margin negative (below the paper's
+    edge), which NotePad writes out negative as well; the exporter keeps it positive."""
+
+    mirrored: bool = False
+    """The file has separate margins for even and odd pages; the odd ones are the first page's."""
+
     below_bottom: int = 0
     """The distance the bottom margin lies *below* the paper's edge: the stored bottom margin when
     it is negative (0 otherwise). Page text set from the bottom counts from there."""
