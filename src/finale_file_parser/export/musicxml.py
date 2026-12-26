@@ -283,23 +283,18 @@ def _over_the_music(
 ) -> bool:
     """Whether NotePad drops this top-anchored block as words laid over the music.
 
-    Under page 1's first system such a block is words attached to a measure in NotePad's export
-    (a verse set between the systems, `Allegretto`, `Solo`), long or short. Over the 347 files
-    whose credits fell: of the short blocks below the first system, 27 of 31 were words; of the
-    long ones from 400 EVPU down and above the last system's foot (`music_bottom`, estimated),
-    38 of 42; below the foot, 5 of 5 were credits (the verses under the music of `Ich saß`)."""
-    # Without a known first system a short block counts from 400 EVPU down (the old floor).
-    floor = _TEXT_DEPTH if first_top is None or not page_one else first_top
-    if text.bottom or depth <= floor or depth >= limit:
+    A short block from 400 EVPU down and below page 1's first system is words of a measure in
+    NotePad's export (`Solo`, `Allegretto`). So is a *long* one, a verse set between the systems
+    (`Ich saß`: 16 lines), when it lies above the last system's foot (`music_bottom`, estimated
+    from the systems the file fixes; unknown with fewer than two): of the long blocks past the
+    floor in the 347 files whose credits fell, 38 of 42 above the foot were words, and 5 of 5
+    below it were credits. A short block between the first system and 400 EVPU stays a credit
+    (`Satz: J.B.`, `Ganze Pause`: 21 files fell when it was dropped, 5 rose)."""
+    if text.bottom or depth <= max(_TEXT_DEPTH, first_top or 0) or depth >= limit:
         return False
     if len(text.text.strip()) <= _TEXT_SHORT and len(text.text.split()) <= 2:
         return not _NOTE_LABEL.match(text.text.strip())
-    return (
-        page_one
-        and music_bottom is not None
-        and depth > max(_TEXT_DEPTH, first_top or 0)
-        and depth <= music_bottom
-    )
+    return page_one and music_bottom is not None and depth <= music_bottom
 
 
 _ASCENT = 0.91

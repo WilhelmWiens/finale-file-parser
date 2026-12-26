@@ -1334,14 +1334,9 @@ def test_a_line_between_the_systems_is_words_but_a_line_under_the_last_system_is
     ]
 
 
-def test_a_short_word_under_the_first_system_is_words_even_above_400_evpu() -> None:
-    word = PageText(text="Allegretto", x=0, y=-300, size=10, align="left")
-    assert _credits(_with_systems(word)) == []
-    # the old floor stays where the file says nothing of its systems
-    bare = _with_text(word, percent=100)
-    assert bare.layout is not None
-    bare = replace(bare, layout=replace(bare.layout, systems=(), system_starts=()))
-    assert _credits(bare) == [("1", "Allegretto")]
+def test_a_short_word_between_the_first_system_and_400_evpu_stays_a_credit() -> None:
+    credit = PageText(text="Satz: J.B.", x=0, y=-300, size=10, align="left")
+    assert _credits(_with_systems(credit)) == [("1", "Satz: J.B.")]
 
 
 def test_a_title_read_off_the_page_is_not_repeated_as_the_work_title() -> None:
