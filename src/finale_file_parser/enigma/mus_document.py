@@ -2015,6 +2015,17 @@ def _rows_others(
                     | _composite_time(rows, record.payload),
                 )
             )
+        elif tag == "XI" and len(record.payload) >= 4:
+            # A multi-measure rest: the record's measure number is its first bar, `+2` the
+            # first bar after it. See `docs/formats/mus-binary-notes.md`.
+            out.append(
+                Record(
+                    tag="multiMeasRest",
+                    attrs=attrs,
+                    text="",
+                    fields={"nextMeas": str(_u16(record.payload, 2, rows.byte_order))},
+                )
+            )
         elif tag in ("PS", "SS"):
             layout = _page_or_system_spec(tag, record.payload, rows.byte_order)
             if layout is not None:

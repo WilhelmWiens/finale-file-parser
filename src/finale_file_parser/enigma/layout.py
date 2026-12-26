@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.ir import Layout, PageGeometry, PageText, SystemGeometry
 
-__all__ = ["measure_widths", "read_layout", "system_ranges"]
+__all__ = ["folded_bars", "measure_widths", "read_layout", "system_ranges"]
 
 _PERCENT = 100
 _UNSTRETCHED = 10_000
@@ -373,9 +373,21 @@ def _page_stack(gaps: Sequence[Record], page: PageGeometry | None) -> int | None
     return _int(gaps[0], "stack") or None
 
 
+def folded_bars(document: EnigmaDocument) -> set[int]:
+    """The measure numbers drawn inside a multi-measure rest, bar 2 onward of each: NotePad lays
+    them out with width 0 (`XI` rows: the first bar, the first bar after the rest)."""
+    out: set[int] = set()
+    for record in document.others.of_tag("multiMeasRest"):
+        if "part" not in record.attrs:
+            out.update(range(_cmper(record) + 1, _int(record, "nextMeas")))
+    return out
+
+
 def _measure_spaces(document: EnigmaDocument) -> dict[int, int]:
+    """Stored measure space per bar; a bar folded into a multi-measure rest takes none."""
+    folded = folded_bars(document)
     return {
-        _cmper(r): _int(r, "width")
+        _cmper(r): 0 if _cmper(r) in folded else _int(r, "width")
         for r in document.others.of_tag("measSpec")
         if "part" not in r.attrs
     }

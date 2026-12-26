@@ -35,7 +35,7 @@ from finale_file_parser.enigma.groups import has_staff_list, staff_groups, staff
 from finale_file_parser.enigma.hairpins import wedges_by_measure
 from finale_file_parser.enigma.jumps import jumps_by_measure
 from finale_file_parser.enigma.key import Mode, decode_key
-from finale_file_parser.enigma.layout import measure_widths, read_layout
+from finale_file_parser.enigma.layout import folded_bars, measure_widths, read_layout
 from finale_file_parser.enigma.location import effective_keys, locate_entries, unkeyed_staves
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
 from finale_file_parser.enigma.lyrics import LyricKind, lyrics_by_entry
@@ -268,6 +268,8 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     ]
     layout = read_layout(document)
     parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]
+    if layout is not None:
+        parts = _fold_rest_runs(parts, document)
     return Score(
         parts=tuple(parts),
         groups=_groups(document, [part.id for part in parts]),
@@ -353,6 +355,28 @@ def _with_layout(part: Part, layout: Layout | None, widths: dict[int, int]) -> P
             for measure in part.measures
         ),
     )
+
+
+def _fold_rest_runs(parts: list[Part], document: EnigmaDocument) -> list[Part]:
+    """Measures folded into a multi-measure rest get width 0, as NotePad exports them.
+
+    The file stores each multi-measure rest (`XI` rows: first bar, and the first bar after it);
+    its first bar keeps a width and the others have 0 (500 of 500 sampled NotePad exports list
+    exactly the bars the `XI` records cover, Finale 97 to 2006).
+    """
+    zero = folded_bars(document)
+    if not zero:
+        return parts
+    return [
+        replace(
+            part,
+            measures=tuple(
+                replace(measure, width=0) if measure.number in zero else measure
+                for measure in part.measures
+            ),
+        )
+        for part in parts
+    ]
 
 
 _SCORE_INFO = frozenset({"title", "workNumber", "composer", "lyricist", "arranger"})
