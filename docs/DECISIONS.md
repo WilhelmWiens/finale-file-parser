@@ -2118,3 +2118,28 @@ shipped library (`Bleibend ist deine Treu/004`: ids 46-58 are per-staff copies w
 one copy per mark, we none and the pool numbering of ids > 45 matches neither cmper nor key). `a2` in
 `Der Name Jesus/- 011` (an Arial 6 text block, no record found that places it). Extras `cresc.`, `refrain`
 not examined.
+
+## 2026-12-26 — DECIDED: multi-measure rests (`XI`), scaled justification, justified last system (round 9, widths)
+
+**Evidence.** Baseline widths 0.790 (3,399 of 7,281 files under 0.9). Of the 66k measures that disagreed, 27.6k
+were measures NotePad exports with `width="0"` (2,262 files): the bars folded into a multi-measure rest
+(`<multiple-rest>` on the first bar). 26k more were measures we left without a width: systems whose stored
+widths "overflowed" the line because the folded bars' stored space was counted (124 of 150 sampled files).
+The folds are stored: row `XI` (cmper = first bar, word +2 = first bar after the rest, +0 = the rest's width,
+equal to that bar's `MS` width in 234 of 277). The bars `cmper+1 .. +2-1` equal NotePad's zero-width bars in
+500 of 500 sampled files, Finale 97 to 2006. (A guess from "every staff silent" fell over: whether a file folds is
+a per-file fact, 59 of 390 files in one folder have rests but no `XI`, and NotePad folds none there.)
+
+**Decision.**
+1. `XI` rows become `multiMeasRest` records; `folded_bars` gives the bars; they export `width="0"` and take no
+   space in `_measure_spaces` (this also corrects the fill rule that finds a system's end).
+2. A system with no stored stretch is *scaled* by one factor to fill the line, not grown by an equal amount
+   (`DERRUF*` 0.785 -> 1.000, `Erntedank` 0.933 -> 0.961, none worse). This replaces the "same amount" rule of
+   round 4, whose one example is also within 10 % either way.
+3. The last system (no stored end, no stretch) runs to the last measure and fills the line like the others: in 45
+   of 60 sampled files the exported widths of it sum to exactly the line.
+
+**Left alone (NotePad recomputes a layout the file does not store).** Files with no system records, or one record
+for a whole piece (`009gtr.MUS`, `Was wird die Ernte sein - Violine2.MUS`: NotePad re-flows and its widths include
+spacing the file does not hold); systems whose end the fill rule gets wrong (`Muß ich gehn mit lehren Händen.MUS`:
+3 bars per system, ours 4).

@@ -110,6 +110,7 @@ Established across all 139 documents:
 | `IS` staff spec | staff number | 3 incidences in a 2001 file, 6 in a 2005 one; `botLines` at +16, `transposition`, `fullName` at +30, `abbrvName` at +32 | the spec's worked example matches a corpus row verbatim; `fullName` resolves to a text block for 284 of 571 staves |
 | `FR` frame | frame number | `startEntry` and `endEntry` as u32 at +0 and +4 | 99.1% of both are real entry numbers, over 13,322 frames |
 | `GF` frame hold | (staff, measure) | a frame per layer, four of them, from a base of **+4 in a 2001 file and +6 in a 2005 one** | 13,241 of 13,322 frames are named; the base the staff-spec shape predicts is the one that reaches most entries in 134 of 134 documents |
+| `XI` multi-measure rest | first measure number | `+0` width of the rest (360 in 265 of 277 records, and the stored `MS` width of that measure in 234), **`+2` the first measure after the rest**; two incidences | 500 of 500 sampled files (Finale 97, 98, 2000-2006; the 3.x ones read through the same rows): the measures NotePad exports with `width="0"` are exactly 2..N of each rest, `cmper + 1 .. +2 - 1`, and no others. A file without `XI` rows has none folded, whatever its measures hold. |
 
 **`fullName` at +30 is worth pausing on.** That is the same offset the 2011-era investigation
 identified as the staff-name selector (`docs/formats/mus-staff-names.md`), and the spec confirms it

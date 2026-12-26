@@ -331,3 +331,7 @@ No `AC` (tempo) record was found in the surveyed 3.x files.
 `mus-staff-names.md`, `transposition-octave.md`, `expressions-and-dynamics.md`; `docs/DECISIONS.md` (the
 entries cited above); the code in `src/finale_file_parser/enigma/` (`mus_payload.py`, `mus_rows.py`,
 `mus_entries.py`, `mus_document.py`, `layout.py`) and `export/musicxml.py`.
+
+### 4.10 `XI` (multi-measure rest)
+Same as in 2000-2006 files (`mus-dcl-container.md`): key = first bar, word +2 = first bar after the rest. 47 of 47
+sampled 3.5, 8 of 8 3.7, 38 of 38 Finale 97 files list exactly the bars NotePad exports with width 0.

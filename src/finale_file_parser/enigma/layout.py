@@ -401,17 +401,17 @@ _LINE_START = 180
 def _justified(
     widths: dict[int, int], system: SystemGeometry, page: PageGeometry
 ) -> dict[int, int] | None:
-    """A system that stores no stretch (a 3.x file, or one left unjustified) with its measures'
-    stored widths each grown by the same amount until they fill the line, as NotePad lays it out
-    (DERRUFAK.MUS: stored 75, 75, 75, 106 give 247, 247, 247, 326 on a 1066-tenth line).
-    A system whose stored widths overflow the line shrinks the same way; None when a measure
-    would have no width left."""
+    """A system that stores no stretch (a 3.x file, or one left unjustified, or the last one) with
+    its measures' stored widths all scaled by one factor until they fill the line, as NotePad lays
+    it out. A factor fits better than adding one amount to each: on the 19 `DERRUF*` files widths
+    0.785 -> 1.000, on 390 `Erntedank` files 0.933 -> 0.961, none worse. A system whose stored
+    widths overflow the line shrinks the same way; None when a measure would have no width left."""
     area = _text_area(page, system)
     if area <= 0:
         return None
     scale = page.percent * system.percent * system.staff_height / (_PERCENT * _PERCENT * 96)
-    extra = (area / scale - _LINE_START - sum(widths.values())) / len(widths)
-    grown = {number: round(width + extra) for number, width in widths.items()}
+    factor = (area / scale - _LINE_START) / sum(widths.values())
+    grown = {number: round(width * factor) for number, width in widths.items()}
     return grown if min(grown.values()) > 0 else None
 
 
@@ -426,9 +426,19 @@ def measure_widths(document: EnigmaDocument, layout: Layout | None) -> dict[int,
         return {}
     out: dict[int, int] = {}
     page = layout.page
-    for system, (start, end) in zip(
-        layout.systems, system_ranges(layout.systems, spaces, page), strict=True
-    ):
+    ranges = system_ranges(layout.systems, spaces, page)
+    placed = [index for index, (start, _) in enumerate(ranges) if start]
+    for index, (system, (start, end)) in enumerate(zip(layout.systems, ranges, strict=True)):
+        if (
+            end is None
+            and start
+            and index == placed[-1]
+            and system.stretch == _UNSTRETCHED
+            and spaces
+        ):
+            # NotePad justifies the last system like the others: it runs to the last measure
+            # and its measures fill the line.
+            end = max(spaces) + 1
         if not start or end is None:
             continue
         widths = {
