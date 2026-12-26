@@ -483,3 +483,20 @@ byte order.
 A third, learned the expensive way here: **read the fields the record already
 has before reaching for an external source.** `descStr` named all ten dynamics
 and was sitting in a record this project had been parsing for weeks.
+
+### The key is the pool number plus an offset that grows (round 9)
+
+In the files whose texts are in the pool, a `DT` row's first word is the pool text's number plus an offset
+(5 in `Vater im Himmel (J05)`, 211 in the band template). The offset is not one constant for the file: it grows by the number of
+pool texts deleted below the key. In `Vater im Himmel (J05)` definitions 1-32 are 5 apart; the graded dynamics `f`, `P`, `p` of
+keys 94, 104, 114 are pool texts 51, 61, 71 (43 apart); keys 129-137 are texts 79-87 (50 apart), and the NotePad export
+reads definitions 61-64 as `ritenuto`, `tutti`, `a2`, `decresc.` (pool 84-87 = key - 50). One offset for the file
+(`enigma.mus_document._key_expression_texts`) gets the library and the first definitions right and the later ones wrong
+in some 330 files (593 of 13,233 single-mark measures checked against NotePad). Where the pool repeats the same texts
+as copies (`Du großer Gott`: one block of 14 words eleven times), the offset cannot be told from the words, and a fit by the
+dynamics alone lowered the score (see DECISIONS, round 9).
+
+### Symbol fonts
+
+An inline `DT` text (no font command) takes its font from the low byte of the first word: 0 = Maestro in the library
+definitions, but any number can name a symbol font (`Petrucci` = 6 for the fermata `u` in `Jerusalem-Chor.MUS`, key `0x1C06`).

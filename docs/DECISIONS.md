@@ -2118,3 +2118,26 @@ shipped library (`Bleibend ist deine Treu/004`: ids 46-58 are per-staff copies w
 one copy per mark, we none and the pool numbering of ids > 45 matches neither cmper nor key). `a2` in
 `Der Name Jesus/- 011` (an Arial 6 text block, no record found that places it). Extras `cresc.`, `refrain`
 not examined.
+
+## 2026-12-26 — DECIDED: an inline expression text in any symbol font of the file is a symbol (round 9, extra words)
+
+**Evidence.** Round 8's extra words (ours has them, NotePad's export does not: 2,832 over 623 files, all files) were
+split by cause. The biggest single group is `u` (255, 31 files): the fermata, a Maestro/Petrucci glyph. `Jerusalem-Chor.MUS`
+sets it in `Petrucci` (font 6: the low byte of the `DT` definition's first word, `0x1C06`) and the old rule trusted that
+byte only when it was 0 (Maestro). NotePad writes none of them as words. In the 89 files with a one-letter word in the
+list, 31 words scores rise and none falls.
+
+**Decision.** `_in_symbol_font`: an inline text takes the low byte of its definition's first word as its font number and
+is a symbol when the *file's own font of that number* is a symbol font. A byte that names no font, or a text font, does
+not count (the caution that made the rule font-0-only: `Der Meister bracht viel treue Schnitter 2` differs per
+definition).
+
+**Tried and dropped.** Piecewise key-to-pool offsets (the offset steps up with the keys, fixed by the dynamics along
+the way, so that `Vater im Himmel (J05)` reads `decresc.`, `ritenuto`, `tutti`, `a2` as NotePad does): right in that
+file, but on the 1,175 files that have an expression pool 2 rose and 17 fell (`Ich singe, weil in F Nr669` 1.00 ->
+0.25, `78 Stille Nacht, Heilige Nacht` 0.67 -> 0.00), because a long run of equal copies in the pool makes the offset
+ambiguous. Not merged.
+
+**Open.** What marks the rest of the expressions NotePad does not draw: no byte tested separates them (DT kind, flavour,
+level, key bytes, DY flag bits, ED flag word, staff byte `IS+23`, text-repeat flags: the most frequent classes below).
+So `read_score` has no `extra_words` option yet: an option needs a mark.
