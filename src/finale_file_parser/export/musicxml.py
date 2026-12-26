@@ -24,6 +24,7 @@ from finale_file_parser.ir import (
     Layout,
     Lyric,
     Measure,
+    MetronomeMark,
     PageText,
     Part,
     PartGroup,
@@ -922,6 +923,12 @@ def _append_expression_list(
             else:
                 ET.SubElement(dynamics, "other-dynamics").text = expression.marking
             _put_staff(direction, staff)
+        elif expression.metronome is not None:
+            direction = ET.SubElement(element, "direction", placement="above")
+            _put_metronome(ET.SubElement(direction, "direction-type"), expression.metronome)
+            _put_staff(direction, staff)
+            if expression.tempo:
+                ET.SubElement(direction, "sound", tempo=str(expression.tempo))
         elif prints_as_words(expression):
             direction = ET.SubElement(element, "direction", placement="above")
             words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
@@ -929,6 +936,21 @@ def _append_expression_list(
             _put_staff(direction, staff)
             if expression.tempo:
                 ET.SubElement(direction, "sound", tempo=str(expression.tempo))
+
+
+def _put_metronome(direction_type: ET.Element, mark: MetronomeMark) -> None:
+    """A printed `<metronome>`: `q. = 55`, or a metric modulation `q. = q`."""
+    attributes = {"parentheses": "yes"} if mark.parentheses else {}
+    metronome = ET.SubElement(direction_type, "metronome", attributes)
+    ET.SubElement(metronome, "beat-unit").text = mark.beat_unit
+    for _ in range(mark.dots):
+        ET.SubElement(metronome, "beat-unit-dot")
+    if mark.per_minute is not None:
+        ET.SubElement(metronome, "per-minute").text = str(mark.per_minute)
+    elif mark.beat_unit2 is not None:
+        ET.SubElement(metronome, "beat-unit").text = mark.beat_unit2
+        for _ in range(mark.dots2):
+            ET.SubElement(metronome, "beat-unit-dot")
 
 
 def _append_tempos(
@@ -939,7 +961,11 @@ def _append_tempos(
     The score does not print them (a printed `q = 60` is a text expression, exported as words),
     so the metronome is `print-object="no"`; `<offset>` places a change inside the measure.
     """
-    spoken = {e.tempo for e in measure.expressions if e.tempo and prints_as_words(e)}
+    spoken = {
+        e.tempo
+        for e in measure.expressions
+        if e.tempo and (prints_as_words(e) or e.metronome is not None)
+    }
     for tempo in measure.tempos:
         if not tempo.offset and round(tempo.bpm) in spoken:
             # A tempo word at the start of the measure already carries this tempo in its own
@@ -1051,7 +1077,12 @@ def prints_as_words(expression: Expression) -> bool:
     rule stated once is what makes that check mean anything. Whether the rule
     itself is right is pinned by the unit tests, not here.
     """
-    return not expression.is_rehearsal and not expression.marking and not _is_glyph(expression.text)
+    return (
+        not expression.is_rehearsal
+        and not expression.marking
+        and expression.metronome is None
+        and not _is_glyph(expression.text)
+    )
 
 
 def _is_glyph(text: str) -> bool:

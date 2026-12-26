@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 __all__ = [
+    "MetronomeMark",
     "Beam",
     "Ending",
     "Event",
@@ -241,6 +242,27 @@ class Ending:
     downward hook and `discontinue` if it just stops being drawn."""
 
 
+_BEAT_QUARTERS = {"whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5, "16th": 0.25}
+
+
+@dataclass(frozen=True)
+class MetronomeMark:
+    """One metronome mark: `beat_unit` (with `dots`) per minute, or equal to a second unit."""
+
+    beat_unit: str
+    dots: int
+    per_minute: int | None = None
+    beat_unit2: str | None = None
+    dots2: int = 0
+    parentheses: bool = False
+
+    @property
+    def quarters(self) -> float:
+        """The first beat unit in quarter notes (a dotted quarter is 1.5)."""
+        value = _BEAT_QUARTERS[self.beat_unit]
+        return value * (2 - 0.5**self.dots)
+
+
 @dataclass(frozen=True)
 class Expression:
     """A marking the score attaches to one measure of one staff.
@@ -292,6 +314,10 @@ class Expression:
     A `.mus` definition of kind 0x10 (`Moderato`, `Adagio  q = 40`) holds it in the playback
     word (`DT` +4: 120 for `Moderato`); the exporter writes it as `<sound tempo>` inside the
     words' direction, as Finale NotePad 2012 does (`005 Kornett (Bb) 1  2.MUS`)."""
+
+    metronome: MetronomeMark | None = None
+    """A tempo mark set in a music font (`q = 112`), which Finale NotePad 2012 exports as a
+    `<metronome>` and not as words (`enigma.metronome`)."""
 
     is_rehearsal: bool = False
     """A rehearsal mark, whose `text` this project computed rather than read.

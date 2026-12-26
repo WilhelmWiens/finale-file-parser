@@ -91,6 +91,7 @@ from finale_file_parser.enigma.mus_others import (
     MusOther,
     read_mus_others,
 )
+from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, read_mus_streams
 from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows, read_mus_rows
 from finale_file_parser.enigma.music import duration_from_edu
@@ -105,6 +106,7 @@ from finale_file_parser.enigma.text_fonts import (
     remap_cyrillic_fonts,
 )
 from finale_file_parser.formats.dynamics import DYNAMICS, dynamic_for
+from finale_file_parser.ir import MetronomeMark
 from finale_file_parser.version import mus as mus_header
 
 __all__ = ["UNTRANSLATED", "read_mus_document"]
@@ -1089,10 +1091,24 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
         for (tag, cmper), record in rows.others.items()
         if tag == "DT" and str(cmper) not in present and len(record.payload) > _ROWS_EXPR_SLOT
     }
+    inline_raw = {
+        str(cmper): record.payload[_ROWS_EXPR_SLOT:].split(b"\x00")[0]
+        for (tag, cmper), record in rows.others.items()
+        if tag == "DT" and str(cmper) in inline_numbers
+    }
     marked = []
     for item in out:
         if item.tag == "expression" and "fontMus" not in item.text:
             glyph = plain_text(item.text)
+            mark = (
+                parse_metronome(inline_raw.get(item.attrs.get("number") or "", b""))
+                if _in_symbol_font(item, fonts, inline_font)
+                else None
+            )
+            if mark is not None:
+                item = replace(item, fields={**item.fields, "metronome": _metronome_field(mark)})
+                marked.append(item)
+                continue
             symbol = len(glyph) == 1 and _in_symbol_font(item, fonts, inline_font)
             if (
                 len(glyph) == 1
@@ -1104,6 +1120,20 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
                 item = replace(item, fields={**item.fields, "symbol": "1"})
         marked.append(item)
     return marked
+
+
+def _metronome_field(mark: MetronomeMark) -> str:
+    """`MetronomeMark` as the text field of an expression record (`enigma.expressions` reads it)."""
+    return ";".join(
+        (
+            mark.beat_unit,
+            str(mark.dots),
+            "" if mark.per_minute is None else str(mark.per_minute),
+            mark.beat_unit2 or "",
+            str(mark.dots2),
+            "1" if mark.parentheses else "0",
+        )
+    )
 
 
 _NUMERIC_FONT_COMMAND = re.compile(r"^\^[^\x00-\x7f]([\x01-\x11]{4})")
@@ -4258,7 +4288,16 @@ def _rows_staff_expressions(rows: MusRows) -> list[Record]:
                         tag="staffExprAssign",
                         attrs={"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(index)},
                         text="",
-                        fields={"textExprID": str(expr_id)},
+                        fields={
+                            "textExprID": str(expr_id),
+                            "flags": str(
+                                _u16(
+                                    record.payload,
+                                    index * _ROWS_STAFF_EXPR + _ROWS_STAFF_EXPR - 2,
+                                    rows.byte_order,
+                                )
+                            ),
+                        },
                     )
                 )
     return out
