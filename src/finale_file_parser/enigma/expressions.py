@@ -124,7 +124,7 @@ from finale_file_parser.formats.dynamics import (
     described_dynamic,
     dynamic_for,
 )
-from finale_file_parser.ir import Expression
+from finale_file_parser.ir import Expression, MetronomeMark
 
 __all__ = [
     "EVERY_STAFF",
@@ -236,7 +236,14 @@ def expressions_by_measure(
                 description=str(definition.fields.get("descStr") or ""),
             )
         )
-        if marking is None and label is None and found is not None and found.symbol:
+        mark = found.metronome if found is not None and label is None else None
+        if (
+            marking is None
+            and label is None
+            and found is not None
+            and found.symbol
+            and mark is None
+        ):
             # One glyph in a music font that names no dynamic: the fermata `u`, the tempo-change
             # signs, the accent glyphs this project does not name (`S`, `§`). NotePad exports none
             # of them as words (`Meister, es toben die Winde.MUS`: 7 `S`, no words). A lone `S`
@@ -246,7 +253,7 @@ def expressions_by_measure(
         # expression with neither is not a marking -- 461 corpus assignments
         # resolve to a definition with no text record and no naming description,
         # and a rehearsal mark whose style is unreadable has no label to print.
-        if not text and marking is None:
+        if not text and marking is None and mark is None:
             continue
         out.setdefault((staff, measure), []).append(
             Expression(
@@ -254,7 +261,8 @@ def expressions_by_measure(
                 category=category,
                 marking=marking,
                 velocity=field_int(definition.fields.get("value")),
-                tempo=_tempo_level(definition, label is not None),
+                tempo=_tempo_level(definition, label is not None, mark),
+                metronome=mark,
                 score_wide=staff in (SCORE_WIDE_STAFF, EVERY_STAFF),
                 is_rehearsal=label is not None,
                 layer=field_int(record.fields.get("layer")),
@@ -275,7 +283,9 @@ _MUS_TEMPO_KIND = 0x10
 the tempo."""
 
 
-def _tempo_level(definition: Record, rehearsal: bool) -> int | None:
+def _tempo_level(
+    definition: Record, rehearsal: bool, mark: MetronomeMark | None = None
+) -> int | None:
     """The tempo a `.mus` tempo word carries: the definition's playback value.
 
     Only the 2001-2005 layout is read (its kind byte); a `.musx` tempo mark's beat unit is not
@@ -284,6 +294,10 @@ def _tempo_level(definition: Record, rehearsal: bool) -> int | None:
     value = field_int(definition.fields.get("value"))
     if rehearsal or kind is None or not kind & _MUS_TEMPO_KIND or value is None:
         return None
+    if mark is not None:
+        # The playback word counts the first beat unit per minute: a dotted quarter at 55 plays
+        # 83 quarters a minute (`Partitur III.MUS`, NotePad `<sound tempo="83"/>`).
+        value = round(value * mark.quarters)
     return value if 0 < value <= _MAX_TEMPO else None
 
 
@@ -309,6 +323,12 @@ def _is_music_font_letter(printed: str, kind: int | None) -> bool:
     return bool(kind and kind & 0xC0 == 0xC0 and printed in ("U", "u"))
 
 
+_ENTRY_SHOWN = 0x8000
+"""Bit 15 of a 2001-2005 `ED` incidence's last word: the expression is drawn. 293 of 296 incidences
+in the 140-file set have it; the clear ones are not exported (`Nicht im lauten Beten (1).MUS`: the
+four rehearsal letters with a clear bit are the four NotePad leaves out)."""
+
+
 def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expression, ...]]:
     """Staff expressions (ETF `ED`): markings attached to one entry, keyed by entry number.
 
@@ -328,6 +348,9 @@ def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expr
         expr_id = field_int(record.fields.get("textExprID"))
         if entry is None or expr_id is None:
             continue
+        flags = field_int(record.fields.get("flags"))
+        if flags is not None and not flags & _ENTRY_SHOWN:
+            continue
         definition = definitions.get(expr_id)
         found = texts.get(expr_id)
         if definition is None or found is None or found.is_rehearsal:
@@ -339,7 +362,20 @@ def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expr
             in_music_font=found.in_music_font,
             description=str(definition.fields.get("descStr") or ""),
         )
-        if (not found.printed or found.symbol) and marking is None:
+        kind = field_int(definition.fields.get("kind"))
+        if marking is None and _is_rehearsal_label(found.printed, kind):
+            # A kind-8 definition with a lone letter or number is a rehearsal mark here as well
+            # (`Nicht im lauten Beten (1).MUS`: A-E on notes; NotePad writes `<rehearsal>`).
+            out.setdefault(entry, []).append(
+                Expression(
+                    text=found.printed.upper(),
+                    category=category,
+                    is_rehearsal=True,
+                )
+            )
+            continue
+        mark = found.metronome
+        if (not found.printed or found.symbol) and marking is None and mark is None:
             continue
         out.setdefault(entry, []).append(
             Expression(
@@ -347,6 +383,8 @@ def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expr
                 category=category,
                 marking=marking,
                 velocity=field_int(definition.fields.get("value")),
+                tempo=_tempo_level(definition, False, mark) if mark is not None else None,
+                metronome=mark,
             )
         )
     return {entry: tuple(items) for entry, items in out.items()}
@@ -508,6 +546,9 @@ class _Text:
     is_rehearsal: bool
     """The text is the `^rehearsal()` insert, so the label has to be worked out."""
 
+    metronome: MetronomeMark | None = None
+    """A `.mus` tempo mark set in a music font (`enigma.metronome`)."""
+
     symbol: bool = False
     """A `.mus` text of one glyph set in a music-symbol font. One that names no dynamic (the
     fermata `u`, the tempo-change signs, the accent `S`) is a sign, not a word
@@ -533,5 +574,21 @@ def _texts(document: EnigmaDocument) -> dict[int, _Text]:
             in_music_font=bool(_MUSIC_FONT.search(markup)),
             is_rehearsal=bool(_REHEARSAL.search(markup)),
             symbol=record.fields.get("symbol") == "1",
+            metronome=_read_metronome(str(record.fields.get("metronome") or "")),
         )
     return out
+
+
+def _read_metronome(field: str) -> MetronomeMark | None:
+    """The `;`-joined mark `mus_document._metronome_field` stores in an expression record."""
+    if not field:
+        return None
+    unit, dots, per_minute, unit2, dots2, parentheses = field.split(";")
+    return MetronomeMark(
+        unit,
+        int(dots),
+        int(per_minute) if per_minute else None,
+        unit2 or None,
+        int(dots2),
+        parentheses == "1",
+    )

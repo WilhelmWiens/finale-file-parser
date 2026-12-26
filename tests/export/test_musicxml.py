@@ -1398,3 +1398,25 @@ def test_a_multi_measure_rest_is_written_on_its_first_bar_as_notepad_does() -> N
 def test_the_multi_measure_rest_belongs_to_the_layout_option() -> None:
     root = DET.fromstring(to_musicxml(_multi_rest_score(), layout=False).decode())
     assert root.find(".//multiple-rest") is None
+
+
+def test_a_metronome_expression_is_a_printed_metronome_with_its_tempo() -> None:
+    from finale_file_parser.ir import MetronomeMark
+
+    mark = Expression(
+        text="q.=55", category="", metronome=MetronomeMark("quarter", 1, 55), tempo=83
+    )
+    root = _tree(_score(_note(), expressions=(mark,)))
+    direction = root.find("./part/measure/direction")
+    assert direction is not None
+    metronome = direction.find("./direction-type/metronome")
+    assert metronome is not None
+    assert metronome.get("print-object") is None
+    assert metronome.findtext("beat-unit") == "quarter"
+    assert metronome.find("beat-unit-dot") is not None
+    assert metronome.findtext("per-minute") == "55"
+    assert direction.find("./direction-type/words") is None
+    sound = direction.find("sound")
+    assert sound is not None
+    assert sound.get("tempo") == "83"
+    assert prints_as_words(mark) is False
