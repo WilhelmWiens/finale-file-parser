@@ -1308,6 +1308,42 @@ def test_long_deep_blocks_and_note_labels_are_credits_over_the_music() -> None:
     assert _credits(score) == [("1", "Deutsch: P. Sawatzky"), ("1", "Dis1 1/8")]
 
 
+def _with_systems(*texts: PageText, systems: int = 3) -> Score:
+    """Page 1 of 3 systems, each 793 EVPU apart, the first at 207 below the top margin."""
+    score = _with_text(*texts, percent=100)
+    assert score.layout is not None
+    row = tuple(
+        SystemGeometry(first_measure=1 + i, top=207 if i == 0 else 0, bottom=793)
+        for i in range(systems)
+    )
+    return replace(score, layout=replace(score.layout, systems=row, page_starts=()))
+
+
+def test_a_line_between_the_systems_is_words_but_a_line_under_the_last_system_is_a_credit() -> None:
+    between = PageText(
+        text="Ich saß bei meiner Mutter, die mich liebt", x=0, y=-1100, size=10, align="left"
+    )
+    under = PageText(
+        text="ha - be mich ver - schul - det, ich ha - be", x=0, y=-2300, size=10, align="left"
+    )
+    title = PageText(text="Ich saß", x=0, y=100, size=24, align="center")
+    score = _with_systems(title, between, under)
+    assert _credits(score) == [
+        ("1", "Ich saß"),
+        ("1", "ha - be mich ver - schul - det, ich ha - be"),
+    ]
+
+
+def test_a_short_word_under_the_first_system_is_words_even_above_400_evpu() -> None:
+    word = PageText(text="Allegretto", x=0, y=-300, size=10, align="left")
+    assert _credits(_with_systems(word)) == []
+    # the old floor stays where the file says nothing of its systems
+    bare = _with_text(word, percent=100)
+    assert bare.layout is not None
+    bare = replace(bare, layout=replace(bare.layout, systems=(), system_starts=()))
+    assert _credits(bare) == [("1", "Allegretto")]
+
+
 def test_a_title_read_off_the_page_is_not_repeated_as_the_work_title() -> None:
     score = _with_text(PageText(text="Title", x=0, y=0, size=10, align="left"))
     derived = replace(score, title="Title", title_derived=True)

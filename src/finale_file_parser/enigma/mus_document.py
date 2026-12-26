@@ -4464,9 +4464,39 @@ def _texts_records(
             # the writer's business rather than something to fail a read over.
             continue
         seen.add(identity)
-        body = _decode_section(match.group(3), fallback, fonts)
+        if tag == "blockText":
+            body = _decode_block(match.group(3), fallback, fonts)
+        else:
+            body = _decode_section(match.group(3), fallback, fonts)
         out.append(Record(tag=tag, attrs=attrs, text=body, fields={}))
     return out
+
+
+_FONT_COMMAND = re.compile(rb"\^font\([^)]*\)")
+_FONT_CHARSET = re.compile(rb"\^font\([^,)]*,(\d+)\)")
+"""A named font command of a text block, `^font(Times New Roman,8396)`: the second number is the
+font's flags, and its low byte the Windows character set (0xCC = 204 `RUSSIAN_CHARSET`). Of 7,397
+files, 661 have a font tagged 0xCC (and 0x00, 0x01, 0x02, 0xC8, 0xEE, 0xFF besides)."""
+
+
+def _decode_block(raw: bytes, fallback: str, fonts: dict[int, str] | None) -> str:
+    """A text block's markup, where a run in a Russian-charset font is read as Windows-1251.
+
+    NotePad reads the words of such a font as cp1251 whatever else they look like: `Ïñ. 134` is
+    `Пс. 134`, `für` is `fьr`, and a block that mixes `àð.` and Cyrillic words reads both so
+    (checked on 8 files of the NotePad set, where the heuristic left them as Latin-1)."""
+    if not any(int(m.group(1)) & 0xFF == _CHARSET_CYRILLIC for m in _FONT_CHARSET.finditer(raw)):
+        return _decode_section(raw, fallback, fonts)
+    cuts = sorted({0, len(raw), *(m.start() for m in _FONT_COMMAND.finditer(raw))})
+    parts: list[str] = []
+    for begin, end in zip(cuts, cuts[1:], strict=False):
+        piece = raw[begin:end]
+        mark = _FONT_CHARSET.match(piece)
+        if mark is not None and int(mark.group(1)) & 0xFF == _CHARSET_CYRILLIC:
+            parts.append(piece.decode("cp1251", errors="replace"))
+        else:
+            parts.append(_decode_section(piece, fallback, fonts))
+    return "".join(parts)
 
 
 def _decode_section(raw: bytes, fallback: str, fonts: dict[int, str] | None) -> str:

@@ -1300,3 +1300,22 @@ def test_cp1251_words_among_latin_words_are_cyrillic() -> None:
     raw = b"nr. 111 " + "казнили христа".encode("cp1251")
     assert _decode(raw, "cp1252") == "nr. 111 казнили христа"
     assert _decode("Über Größe".encode("cp1252"), "cp1252") == "Über Größe"
+
+
+def test_a_block_run_in_a_russian_charset_font_is_cp1251_and_the_others_keep_their_reading() -> (
+    None
+):
+    # `^font(name,N)`: N's low byte is the character set; 0xCC reads as Windows-1251 (NotePad
+    # writes `Пс. 134` for `Ïñ. 134`, and `fьr` for `für`); a charset-0 run is left alone.
+    raw = (
+        b"^font(Times New Roman,8396)^size(14)^efx(plain)"
+        + "Пс. 134".encode("cp1251")
+        + b"^font(Times New Roman,8192)^size(12)Percussion "
+        + "Für".encode("cp1252")
+    )
+    text = adapter._decode_block(raw, "cp1252", None)
+    assert "Пс. 134" in text and text.endswith("Percussion Für")
+    german = b"^font(Times New Roman,8192)^size(12)" + "Für".encode("cp1252")
+    assert adapter._decode_block(german, "cp1252", None).endswith("Für")
+    named = b"^font(Times New Roman,8396)" + "für".encode("cp1252")
+    assert adapter._decode_block(named, "cp1252", None).endswith("fьr")
