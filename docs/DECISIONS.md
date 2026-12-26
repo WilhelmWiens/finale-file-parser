@@ -2096,3 +2096,25 @@ the raw pool kinds, so everything documented as "3.x" in the code and in
 `docs/formats/mus-3x-container.md` applies to Finale 97 as well. Finale 98 names its release the
 same way but belongs with 2000-2003 (`_frame_base`). In the full survey all 491 Finale 97 files
 convert.
+
+## 2026-12-26 — DECIDED: words drawn by articulation shapes, and Cyrillic-charset text (round 8, brass band)
+
+**Evidence.** NotePad 2012 exports of the brass-band folder (1,123 files). `a2` (957 missing) is in no pool of
+the file as text: `IM` (articulation, entry detail) names an `IX` whose word at +32 is a shape (`SD`); the
+shape's `SL` list is `os fs cd cd ts` and its `SB` data holds the font number and the characters (`a`, `2`).
+NotePad exports each such use as `<words>` on the entry (3 of 3 `a2` in `-003HO~1.MUS` at the `IM` entries;
+`Solo`, `Tutti`, `.` the same). Shapes of other instructions (lines, curves) and shapes in a symbol font
+(`Maestro`: `Ùi`) stay articulations.
+
+**Decision.** `_text_shape_articulations` reads text-only shapes in a non-symbol font; their `IM` incidences become
+staff expressions of made-up numbers (20000+IX). An `FN` row's first byte is the Windows charset: 0xCC (204) means
+Cyrillic, and an expression's inline text in such a font is read as cp1251 (`\xe02` -> `а2` in 8 of 8 files; charset 0 files
+keep `à2`). In a *shape* of such a font NotePad writes a character above 0x7F as `0` (`02` in 3 of 3 files).
+
+**Result.** Words in the folder 0.695 -> 0.771, 110 files up, none down.
+
+**Open.** `rit.` (228, 36 files), `fine`, `tempo 1`, `moderato`: band-template files whose `DY` ids exceed the
+shipped library (`Bleibend ist deine Treu/004`: ids 46-58 are per-staff copies with flags 0x04nn; NotePad shows
+one copy per mark, we none and the pool numbering of ids > 45 matches neither cmper nor key). `a2` in
+`Der Name Jesus/- 011` (an Arial 6 text block, no record found that places it). Extras `cresc.`, `refrain`
+not examined.

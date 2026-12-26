@@ -555,7 +555,13 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         rows, _texts_records(path, legacy_3x=legacy, fonts=_font_names(rows)), fallback
     )
 
+    shape_words = _text_shape_articulations(rows, fallback)
+    if shape_words:
+        gfholds, texts, extra = _shape_words_as_expressions(gfholds, texts, shape_words)
+    else:
+        extra = ()
     others = _lift_silent_top_staff_marks(rows, tuple(_rows_others(rows, frames, legacy)), gfholds)
+    others += extra
     others += _text_repeats(rows, fallback)
 
     def build(records: list[Record], credits: tuple[Record, ...] = ()) -> EnigmaDocument:
@@ -682,6 +688,131 @@ def _lift_silent_top_staff_marks(
         replace(record, fields={**record.fields, "staffAssign": "0"}) if lifted(record) else record
         for record in others
     )
+
+
+_SHAPE_WORD_BASE = 20000
+"""Expression numbers made up for the words an articulation shape draws
+(`_text_shape_articulations`); no `DT` of a file reaches them (the corpus maximum is 400)."""
+
+_SHAPE_TEXT_TAGS = frozenset({b"os", b"fs", b"cd", b"ts"})
+"""Shape instructions a text-only shape holds: start object, font, draw character, end object."""
+
+_CHARSET_CYRILLIC = 0xCC
+"""First byte of an `FN` row: the font's Windows character set (204, `RUSSIAN_CHARSET`).
+
+NotePad reads an expression's text in such a font as Windows-1251 (`\xe02` is `а2` with a
+Cyrillic а in 8 of 8 files whose font has it, `à2` in the 8 files whose font has charset 0)."""
+
+
+def _font_charsets(rows: MusRows) -> dict[int, int]:
+    return {
+        cmper: record.payload[0]
+        for (tag, cmper), record in rows.others.items()
+        if tag == "FN" and record.payload
+    }
+
+
+def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
+    """Articulation definitions (`IX`) that draw a word, by number: the word.
+
+    A band-template file defines `a2` (and `Solo`, `Tutti`, `.`) as an **articulation whose
+    shape is text**: `IX` +32 names a shape (`SD`), its instruction list (`SL`) is font + one
+    draw-character instruction per letter and its data (`SB`) holds the font number and the
+    characters. NotePad 2012 exports an entry's use of it (`IM`) as `<words>`, and no
+    articulation. Only a shape of those four instruction kinds in a text font counts: the
+    shapes in `Maestro` (`Ùi`) and the drawn ones (lines, curves) are marks.
+    """
+    names = _font_names(rows)
+    charsets = _font_charsets(rows)
+    out: dict[int, str] = {}
+    for (tag, number), record in rows.others.items():
+        if tag != "IX" or len(record.payload) < _IX_SHAPE_AT + 2:
+            continue
+        shape = rows.others.get(("SD", _u16(record.payload, _IX_SHAPE_AT, rows.byte_order)))
+        if shape is None or len(shape.payload) < 4:
+            continue
+        instructions = rows.others.get(("sL", _u16(shape.payload, 0, rows.byte_order)))
+        data = rows.others.get(("sb", _u16(shape.payload, 2, rows.byte_order)))
+        if instructions is None or data is None:
+            continue
+        values = [
+            int.from_bytes(data.payload[at : at + 4], rows.byte_order, signed=True)
+            for at in range(0, len(data.payload) - 3, 4)
+        ]
+        word, font, position, plain = [], None, 0, True
+        for at in range(0, len(instructions.payload) - 3, 4):
+            code = bytes(instructions.payload[at : at + 2])
+            if code == b"\0\0":
+                break
+            count = instructions.payload[at + 2]
+            if code not in _SHAPE_TEXT_TAGS or position + count > len(values):
+                plain = False
+                break
+            if code == b"fs":
+                font = values[position]
+            elif code == b"cd":
+                word.append(values[position] & 0xFF)
+            position += count
+        name = names.get(font, "") if font is not None else ""
+        if not plain or not word or not name or is_symbol_font_name(name):
+            continue
+        raw = bytes(word)
+        if font is not None and charsets.get(font) == _CHARSET_CYRILLIC:
+            # NotePad draws a character above 0x7F of such a font as `0` (`\xe0` + `2`: `02`).
+            text = "".join(chr(b) if b < 0x80 else "0" for b in raw)  # noqa: PLR2004
+        else:
+            text = _decode(raw, fallback)
+        if text.strip() and all(c.isprintable() for c in text):
+            out[number] = text
+    return out
+
+
+_IX_SHAPE_AT = 32
+"""Byte of an `IX` row that holds the number of the shape drawn for the articulation (its second
+copy is at +34); 0 on the articulations drawn from a character."""
+
+
+def _shape_words_as_expressions(
+    holds: list[Record], texts: list[Record], words: dict[int, str]
+) -> tuple[list[Record], list[Record], tuple[Record, ...]]:
+    """Details with the word-drawing articulations made staff expressions on their entry.
+
+    The articulation record goes (it would print an accent from the `IX` main character); a
+    `staffExprAssign` of a made-up expression number takes its place, with a definition and a
+    text of that number so that `enigma.expressions` prints it as words on the entry's note.
+    """
+    out: list[Record] = []
+    for record in holds:
+        definition = field_int(record.fields.get("articDef")) if record.tag == "articAssign" else 0
+        if record.tag == "articAssign" and definition in words:
+            entry = field_int(record.attrs.get("entnum")) or 0
+            out.append(
+                Record(
+                    tag="staffExprAssign",
+                    attrs={
+                        "cmper1": str(entry >> 16),
+                        "cmper2": str(entry & 0xFFFF),
+                        "inci": f"{record.attrs.get('inci', '0')}s",
+                    },
+                    text="",
+                    fields={"textExprID": str(_SHAPE_WORD_BASE + (definition or 0))},
+                )
+            )
+        else:
+            out.append(record)
+    added_texts = [
+        Record(
+            tag="expression", attrs={"number": str(_SHAPE_WORD_BASE + number)}, text=text, fields={}
+        )
+        for number, text in words.items()
+    ]
+    definitions = tuple(
+        Record(
+            tag="textExprDef", attrs={"cmper": str(_SHAPE_WORD_BASE + number)}, text="", fields={}
+        )
+        for number in words
+    )
+    return out, [*texts, *added_texts], definitions
 
 
 _PAGE_TEXT_BLOCK = 24
@@ -932,6 +1063,7 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
         rows, _shift_expression_texts(rows, texts), _key_expression_texts(rows, texts)
     )
     present = {r.attrs.get("number") for r in texts if r.tag == "expression"}
+    charsets = _font_charsets(rows)
     out = list(texts)
     for (tag, cmper), record in rows.others.items():
         if tag != "DT" or str(cmper) in present or len(record.payload) <= _ROWS_EXPR_SLOT:
@@ -939,7 +1071,11 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
         raw = record.payload[_ROWS_EXPR_SLOT:].split(b"\x00")[0]
         if not raw or raw[0] < 0x20:
             continue
-        text = _decode(raw, fallback).strip()
+        font = _u16(record.payload, 0, rows.byte_order) & 0xFF
+        if charsets.get(font) == _CHARSET_CYRILLIC and any(b >= 0x80 for b in raw):  # noqa: PLR2004
+            text = raw.decode("cp1251", errors="replace").strip()
+        else:
+            text = _decode(raw, fallback).strip()
         if text:
             out.append(Record(tag="expression", attrs={"number": str(cmper)}, text=text, fields={}))
     fonts = _font_names(rows)
