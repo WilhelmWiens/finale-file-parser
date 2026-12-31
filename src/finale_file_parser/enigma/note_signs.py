@@ -102,6 +102,7 @@ _ALT_IS_SHAPE = 0x04
 _ACROSS_THE_NOTE = 48
 """EVPU: two staff spaces. Of 438 signs nearer than that 427 stay on their side."""
 _DOWN_FORMS = {117: "inverted", 118: "down", 232: "down"}
+_UP_ACCENTS = frozenset({94, 172})
 
 
 @dataclass(frozen=True)
@@ -205,12 +206,17 @@ def _signs(definition: _Definition, stem: _Stem, offset: int) -> list[Sign]:
         if name == "fermata":
             form = _DOWN_FORMS.get(drawn & _LOW_BYTE, "upright")
         elif name == "strong-accent":
-            # Up or down follows the side; without one, the glyph.
-            down = placement == "below" or (not placement and drawn & _LOW_BYTE in _DOWN_FORMS)
-            form = "down" if down else "up"
+            form = _accent_form(drawn & _LOW_BYTE, placement)
         side = "" if kind in ("fermata", "arpeggiate") else placement
         out.append(Sign(kind=kind, name=name, placement=side, type=form, text=text))
     return out
+
+
+def _accent_form(glyph: int, placement: str) -> str:
+    """`up` for a drawn `^`, `down` for a `v`, wherever it stands; another glyph says nothing."""
+    if glyph in _UP_ACCENTS:
+        return "up"
+    return "down" if glyph in _DOWN_FORMS or placement == "below" else "up"
 
 
 def _names(character: int) -> set[str]:

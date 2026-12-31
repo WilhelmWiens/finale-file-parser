@@ -623,6 +623,9 @@ text font NotePad writes the letters as words, not as an articulation. Character
 | 44 `,` / 34 `"` | breath mark / caesura | 109 / 76 |
 | 102 `f`, 70 `F`, 112 `p`, 196, 185 | dynamics f, mf, p, ff, pp | 86, 76, 30, 20, at least 17 |
 
+A strong accent points as its character does, also where that is not its side: NotePad writes 878 `v` above
+the note as "down" and 1,085 `^` below as "up".
+
   A trill line is character 126 repeated. NotePad writes nothing for shapes and for
   the characters 92, 161, 42, 222 and 243.
 - **Tuplet:** from this entry, `symbolicNum` notes of `symbolicDur` last as long
@@ -682,6 +685,7 @@ of 400 files.
    It was set by hand and lies a little beside the beat; NotePad writes it, rounded to
    its divisions, as `<offset>`.
 9. What it plays: section 7.9.
+10. A `DO` is a drawing. Many are hairpins: section 7.4.2.
 
 The character `U` or `u` of a music font used as an expression is a fermata: NotePad
 puts one on the nearest note or rest in 772 of 781 such measures (next measure: 41 of
@@ -719,6 +723,34 @@ Then:
 (The byte 0x8D is a second sforzato whose abbreviation is not known.) Texts such as
 `cresc.`, `dolce` or `subito p` are words.
 
+#### 7.4.2 Drawn hairpins
+
+A `DO` names a drawing: `SD` gives the instruction list `sL` and the data list `sb`, and each
+instruction takes the next `dataCount` numbers. The two letters of an instruction are one word, so
+a little-endian file stores them the other way round. Those a hairpin needs:
+
+| instruction | data | meaning |
+|---|---|---|
+| `so` | x, y of the first point; left, top, right, bottom of the frame; scale x, scale y in thousandths; 3 more | start of an object |
+| `rm` | dx, dy | move without drawing |
+| `rl` | dx, dy | draw a line; times the scale |
+| `st` | | draw the lines so far |
+
+Others: `lw` line width, `sd` dash, `re` rectangle, `el` ellipse, `sf` font, `dc` character, `sg`
+gray, `fs` fill, `sr` / `er` a group. Objects with lines of length 0 only mark the origin.
+
+**Hairpin:** two strokes from one point (the tip) with nearly the same width and opposite heights,
+either one bent line (`rl 360,-36  rl -360,-36`) or two objects. Tip at the right: diminuendo;
+at the left: crescendo. The playback curve of the same `DO` (flag 0x2000, `XS`, whose shape
+rises or falls) agrees with this in 8,910 of 8,918 marks that have both; the other 8 are one mark in eight files.
+About 9,000 marks, nearly half without playback; 1,031 files get wedges from them. NotePad 2012 exports none.
+
+**Place:** the origin of the drawing stands at the marking's position (7.4, 8; on a note: at the
+note, moved by `ED` x). The hairpin runs from x + left to x + right in EVPU, counted along the
+system with the drawn widths of its measures, and each end is that share of the measure it
+falls in. Test: of about 4,550 hairpins 68 have a dynamic of the same staff inside them; moved by
+200 EVPU to the right 669, to the left 379.
+
 **Tremolo between two notes.** There is no record for it. Two notes of a short value (16th, 32nd)
 stand in a tuplet that stretches them to the length of the tremolo (`TP` 1 x 256 in the time of
 1 x 2048: two 32nds that sound a half), with other noteheads and with shortened beams. Each note
@@ -735,8 +767,9 @@ that number of strokes on all 53 such pairs (5 files).
    In compressed files (2001 to 2006) the **last measure** of the piece is drawn with
    a final barline (NotePad: light-heavy) although it usually stores the normal one
    (bar style 1) and has no backward repeat. In uncompressed files (3.x, 97, 98,
-   2000) it keeps the stored barline. (1,704 files end this way; the few exceptions,
-   about 50, are compressed files.)
+   2000) it keeps the stored barline. Option `09`, word 5 (offset 10) switches it: with 1
+   the bar is added (1,430 of 1,430 files that store a plain last bar), with 0 it stays
+   plain (47 of 47). Before 2001 the word has no effect (files of 98 have it too).
 3. Smart shapes: `Mx(m)` lists the `Sx` records of a measure. Measure-attached lines
    carry their own staff and measures. A slur names its two entries; those entries
    carry SMARTSHAPEDETAIL and an `Ex` record giving the `Sx` numbers, one per 10 bytes. A
@@ -1006,6 +1039,24 @@ its right end is at the barline (offset 18 below 30).
 NotePad writes the 1. Read the text (`ET`) where it is nothing but numbers and `EE` is 1 or
 missing: a player that follows `EE` never reaches such a second ending.
 
+### 7.11 Values a reader does not need and NotePad does
+
+Found by writing files (`mus-testset.md`) that NotePad 2012 opened but showed without the item. They say
+little about music, yet a file is only like Finale's with them.
+
+| record | value | without it |
+|---|---|---|
+| `DT`, 2004 on, words 6 to 17 | 3, 0, 0, 1, 0, 0, 2, 0, 3, 0, 0, 0 | the marking stands at the start of the measure, not at its place |
+| `IS`, 2003 on, words 17 to 22 | -517, 1536, 0, 0, 0, 9247 | beams are dropped, rests hidden |
+| `MS` offset 10, flag 0x0100 | set where `mt` has a record | the measure text is missing |
+| `Sx` types 25 and 26, words 38 to 40 | 1, 1 and 1 (glissando) or 3 (slide) | the line is missing |
+| `TX`, 2006, word 12 | 2004 for text blocks, 2006 for expressions | names and page texts are missing |
+| `FL`, 2000 on | 10 words, not 5 | the staff's own key is not read |
+| `Iu` list 65400, 2006 | a slot for staff 32767, then all staves | no instruments |
+| header 0x6C, 0x92 (4 bytes each) | version of the program | "Enigma error", the file is refused (together with the creator tags) |
+
+NotePad does not check the checksums of the pools.
+
 ## 8. Tags
 
 "o" records are in the others pool, "d" in the details pool. Status:
@@ -1016,6 +1067,18 @@ Where a record's layout differs by version, fields list their versions.
 <!-- tags:begin -->
 
 ### 8.1 Tags with known fields
+
+#### `09` (others): document option
+
+Bar line options; only the last word is known.
+
+Kind music, status partly. 7397 files. Record 12 bytes. Key: cmper = 65534 (document options). Versions: 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 23.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 10 | 2 | u16 | finalBar | 2001 on: 1 = the last measure gets a final barline where it stores a plain one, 0 = it stays plain; no effect before 2001 [not fully known] | NotePad light-heavy in 1,430 of 1,430 files with 1, in 0 of 47 with 0, 47 |
+
+2012 tag 23: layout changed, 2 word(s) followed by value (7368 files).
 
 #### `19` (others): time signature options
 
@@ -1057,7 +1120,7 @@ Kind music, status partly. 7397 files. Record 36 to 72 (usually 36) bytes. Key: 
 | 30 | 2 | u16 | fullName | text block number of the full name; 0 none | converter; ETF spec, 197 |
 | 32 | 2 | u16 | abbrvName | text block number of the abbreviated name; 0 none | converter; ETF spec |
 
-36 bytes up to 2003, 72 bytes in later files (bytes 36-71 unknown). botLines 4 with topLines 1 is a one-line staff (NotePad staff-lines 1: 76 of 77). 2012 tag 231: layout changed, 16 word(s) followed by value (7368 files).
+36 bytes up to 2002, 72 bytes from 2003 on (bytes 36-71 not known; words 17 to 22 are mostly -517, 1536, 0, 0, 0, 9247, and with zeros NotePad drops beams and hides rests). botLines 4 with topLines 1 is a one-line staff (NotePad staff-lines 1: 76 of 77). 2012 tag 231: layout changed, 16 word(s) followed by value (7368 files).
 
 #### `MS` (others): measure spec
 
@@ -1072,7 +1135,7 @@ Kind music, status partly. 7397 files. Record 12 to 36 (usually 24) bytes. Key: 
 | 4 | 2 | u16 | beats | beats per measure; with a composite signature the count of the first group | converter; ETF spec |
 | 6 | 2 | u16 | divbeat | length of one beat, EDU; with a composite signature the TL/TU number | converter; ETF spec |
 | 8 | 2 | u16 | auxflag | 0x0001 space by time signature (ETF); 0x0008 probably "always print the time signature" (4 files; NotePad does not follow it); 0x0010 a change of time signature is not printed here; 0x0040 composite time signature (TL/TU); 0x0400 measure spacing record MI here; 0x2000 smart shape Mx here; the other bits not known [not fully known] | converter; ETF spec; records present: MI 23,464 of 25,123, Mx 78,729 of 81,380; 0x0010: NotePad writes no time at 573 of 573 changes with it, and one at 11,302 of 11,319 without (the 17 follow a composite signature) |
-| 10 | 2 | u16 | meflag | 0x01 text repeat RU here; 0x02 ending (ES, EE, ET) here; 0x04 backward repeat BR here; 0x08 forward repeat; bits 4-7 right barline (0 none, 1 normal, 2 double, 3 dashed, 4 heavy, 5 final); 0x4000 expression DY here; the other bits not known. In 2001 to 2006 the last measure is drawn final where it stores 1 [not fully known] | records present: RU 1,443 of 1,443, BR 3,066 of 3,066, ES 3,506 of 3,506, DY 55,491 of 55,780; NotePad barlines: double 12,596 of 12,613, final 5,024 of 5,024, heavy 1,247 of 1,270 |
+| 10 | 2 | u16 | meflag | 0x01 text repeat RU here; 0x02 ending (ES, EE, ET) here; 0x04 backward repeat BR here; 0x08 forward repeat; 0x0100 measure text mt here (at 436 of 616 measures with a record and 353 of 77,352 without); bits 4-7 right barline (0 none, 1 normal, 2 double, 3 dashed, 4 heavy, 5 final); 0x4000 expression DY here; the other bits not known. In 2001 to 2006 the last measure is drawn final where it stores 1 [not fully known] | records present: RU 1,443 of 1,443, BR 3,066 of 3,066, ES 3,506 of 3,506, DY 55,491 of 55,780; NotePad barlines: double 12,596 of 12,613, final 5,024 of 5,024, heavy 1,247 of 1,270 |
 | 12 | 2 | u16 | dispBeats | beats of the printed time signature, used with 0x04 of `dispFlags`; with 0x0100 the number of a TU record [records of 24 bytes or more] | NotePad time: 11,302 of 11,302 printed changes; a pickup stored as 1/4 is printed 4/4 |
 | 14 | 2 | u16 | dispDivbeat | beat length of the printed time signature, EDU; with 0x0200 the number of a TL record | as dispBeats |
 | 16 | 2 | u16 | dispFlags | 0x04 the printed signature is the one at 12 and 14; 0x02 it is abbreviated (C, cut C); 0x0100 and 0x0200 (seen together) it is composite; 0x0010 to 0x0080 (0xF0 in most files) and 0x0800 not known [not fully known] | NotePad: symbol "common" or "cut" on 421 of 421 with 0x06, on 0 of 321 with 0x04 alone; composite 5 files |
@@ -1238,7 +1301,7 @@ Kind music, status partly. 7247 files. Record 12 bytes. Key: cmper = value of a 
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | shape | SD number that steers the playback | exists in SD: 79,606 of 79,817 |
+| 0 | 2 | u16 | shape | SD number of the curve that steers the playback; it rises for a crescendo and falls for a diminuendo | exists in SD: 79,606 of 79,817 |
 
 Words 1 to 3 vary and are not known. Words 1 to 3 (bytes 1, 1, 4, 13, 1 mostly) are not known. 2012 tag 136: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 7220 files).
 
@@ -3219,7 +3282,6 @@ Notes on single tags are in `mus-tags.json`.
 | `06` | others | document option | setting | setting | 7397 | 12 | 20 |
 | `07` | others | document option | setting | setting | 7397 | 12 | 21 |
 | `08` | others | document option | setting | setting | 7397 | 12 | 22 |
-| `09` | others | document option | setting | setting | 7397 | 12 | 23 |
 | `10` | others | document option | setting | setting | 7397 | 12 | 24 |
 | `11` | others | document option | setting | setting | 7397 | 12 | 25 |
 | `12` | others | document option | setting | setting | 7397 | 12 | 26 |
@@ -3366,15 +3428,15 @@ Notes on single tags are in `mus-tags.json`.
 
 | kind | decoded | partly | unknown | setting | total |
 |---|---|---|---|---|---|
-| music | 18 | 40 | 0 | 1 | 59 |
+| music | 18 | 41 | 0 | 1 | 60 |
 | layout | 7 | 79 | 5 | 0 | 91 |
-| setting | 0 | 3 | 0 | 79 | 82 |
+| setting | 0 | 3 | 0 | 78 | 81 |
 | unclear | 0 | 0 | 58 | 0 | 58 |
-| all | 25 | 122 | 63 | 80 | 290 |
+| all | 25 | 123 | 63 | 79 | 290 |
 
 **music, unknown** (pool o/d, files): none.
 
-**music, partly** (pool o/d, files): `IS` o (7397), `MS` o (7397), `OC` o (7397), `PL` o (7397), `GF` d (7390), `FR` o (7384), `DT` o (7361), `IX` o (7323), `DO` o (7256), `XS` o (7247), `IV` o (7222), `MP` o (6650), `DY` o (5298), `Mx` o (5218), `Sx` o (5218), `DC` o (4362), `De` o (3922), `dc` o (3773), `95` o (3593), `IM` d (3373), `BR` o (2438), `ES` o (1579), `TP` d (1512), `ED` d (1271), `LL` d (1203), `PD` o (1178), `Ch` d (758), `RU` o (654), `CP` o (505), `CH` d (401), `TU` o (389), `IO` o (283), `ME` d (277), `io` o (223), `AC` o (185), `CE` o (149), `FL` d (81), `ms` o (59), `TL` o (41), `Lx` d (40).
+**music, partly** (pool o/d, files): `09` o (7397), `IS` o (7397), `MS` o (7397), `OC` o (7397), `PL` o (7397), `GF` d (7390), `FR` o (7384), `DT` o (7361), `IX` o (7323), `DO` o (7256), `XS` o (7247), `IV` o (7222), `MP` o (6650), `DY` o (5298), `Mx` o (5218), `Sx` o (5218), `DC` o (4362), `De` o (3922), `dc` o (3773), `95` o (3593), `IM` d (3373), `BR` o (2438), `ES` o (1579), `TP` d (1512), `ED` d (1271), `LL` d (1203), `PD` o (1178), `Ch` d (758), `RU` o (654), `CP` o (505), `CH` d (401), `TU` o (389), `IO` o (283), `ME` d (277), `io` o (223), `AC` o (185), `CE` o (149), `FL` d (81), `ms` o (59), `TL` o (41), `Lx` d (40).
 
 **layout, unknown** (pool o/d, files): `ls` o (5881), `MI` d (1004), `Cx` d (903), `SM` o (302), `MI` o (169).
 
@@ -3439,9 +3501,9 @@ only where an assignment names them. Entry counts include entries no frame reach
 
 | class | rows |
 |---|---|
-| exported | 182 |
-| exported in part | 22 |
-| (a) no MusicXML form, or only a link between records | 24 |
+| exported | 183 |
+| exported in part | 23 |
+| (a) no MusicXML form, or only a link between records | 23 |
 | (b) meaning not known | 40 |
 | (c) playback detail MuseScore ignores | 27 |
 | (d) layout or look, goal 3 | 78 |
@@ -3456,6 +3518,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 
 | record | field | files | carried | MusicXML element, or why not |
 |---|---|---|---|---|
+| `09` (others) | finalBar (+10) | 1477 | yes | `bar-style` of the last measure |
 | `19` (others) | abbreviateCommon (+4) | 1355 | yes | `time symbol="common"` |
 | `19` (others) | abbreviateCut (+6) | 857 | yes | `time symbol="cut"` |
 | `IS` (others) | botBarlineOffset (+0) | 889 | d | placement or look |
@@ -3468,8 +3531,8 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `IS` (others) | flag2 (+10), bit 0x2000 | 127 | yes | percussion: `unpitched` |
 | `IS` (others) | defaultClef (+12) | 4423 | yes | `clef` |
 | `IS` (others) | clefAlt (+13) | 2049 | yes | `clef` |
-| `IS` (others) | topLines (+14) | 894 | part | one-line percussion staff: `staff-lines` |
-| `IS` (others) | botLines (+16) | 899 | part | one-line percussion staff: `staff-lines` |
+| `IS` (others) | topLines (+14) | 894 | part | one-line staff: `staff-lines` |
+| `IS` (others) | botLines (+16) | 899 | part | one-line staff: `staff-lines` |
 | `IS` (others) | topBarlineOffset (+18) | 889 | d | placement or look |
 | `IS` (others) | transposition (+20) | 3301 | yes | `transpose`, written pitch |
 | `IS` (others) | visibility (+22), bit 0x1 | 845 | yes | `key` (3.x) |
@@ -3572,7 +3635,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `IX` (others) | durationBottom (+42) | 806 | c | playback detail |
 | `IX` (others) | velocityTop (+44) | 867 | c | playback detail |
 | `IX` (others) | velocityBottom (+46) | 866 | c | playback detail |
-| `DO` (others) | shape (+0) | 1264 | a | the drawing of a shape marking; only its playback is written |
+| `DO` (others) | shape (+0) | 1264 | part | `wedge` where the drawing is a hairpin; other drawings are left out |
 | `DO` (others) | value (+4) | 1264 | part | `sound` for the playback types of 7.9 |
 | `DO` (others) | flags (+10), bits 0x1 (16), 0x2 (623), 0x20 (13), 0x40 (13), 0x80 (13), 0x2000 (434) | 623 | part | playback type and shape flag: `sound` |
 | `DO` (others) | flags (+10), bits 0x100 (5), 0x400 (1), 0x1000 (3) | 5 | b | meaning not known |

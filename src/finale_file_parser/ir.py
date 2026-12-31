@@ -21,6 +21,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 __all__ = [
+    "DrawnHairpin",
     "MetronomeMark",
     "Beam",
     "Ending",
@@ -487,6 +488,18 @@ class MetronomeMark:
 
 
 @dataclass(frozen=True)
+class DrawnHairpin:
+    """A hairpin that is a drawing. Its ends are lengths on the page from where it is attached."""
+
+    kind: str
+    """``crescendo`` or ``diminuendo``."""
+
+    left: int
+    right: int
+    """How far it reaches from its place, in EVPU (288 to an inch); `left` is mostly negative."""
+
+
+@dataclass(frozen=True)
 class Expression:
     """A marking the score attaches to one measure of one staff.
 
@@ -584,6 +597,10 @@ class Expression:
 
     literal: bool = False
     """Punctuation in a text font (`#`, `.`, `(`): written as `<words>`, not dropped as a glyph."""
+
+    hairpin: DrawnHairpin | None = None
+    """A drawn hairpin. `enigma.drawn_hairpins` turns it into `Measure.wedges`, so a finished score
+    has none."""
 
     score_wide: bool = False
     """The file attached this to a **staff list** rather than to one staff.

@@ -98,6 +98,10 @@ def test_strong_accent_up_and_down() -> None:
     assert signs(94, alt=118, side=BELOW)[0].type == "down"
 
 
+def test_a_strong_accent_points_as_it_is_drawn_not_to_its_side() -> None:
+    assert (signs(94, alt=94, side=BELOW)[0].type, signs(118, side=ABOVE)[0].type) == ("up", "down")
+
+
 def test_combined_character_gives_both_signs() -> None:
     assert [s.name for s in signs(249)] == ["accent", "staccato"]
 

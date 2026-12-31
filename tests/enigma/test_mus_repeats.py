@@ -247,3 +247,17 @@ def test_every_stored_barline_is_read_and_the_last_one_is_final_from_2001_on() -
     for year, last in ((2000, "normal"), (2001, "final"), (None, "normal")):
         found = adapter._with_row_barlines(rows, others, year)
         assert [r.fields["barline"] for r in found if r.tag == "measSpec"] == [*shown, last]
+
+
+def test_option_09_switches_the_added_final_barline_off() -> None:
+    entries = {("MS", 1): _words(WIDTH, 0, 4, 1024, 0, 1 << 4)}
+    for option, last in ((1, "final"), (0, "normal")):
+        payloads = {**entries, ("09", 65534): _words(228, 197, 168, 244, 183, option)}
+        rows = MusRows(
+            others={
+                key: MusRowRecord(tag=key[0], cmper=key[1], payload=payload, incidences=1)
+                for key, payload in payloads.items()
+            }
+        )
+        found = adapter._with_row_barlines(rows, tuple(adapter._rows_others(rows, {})), 2004)
+        assert [r.fields["barline"] for r in found if r.tag == "measSpec"] == [last]

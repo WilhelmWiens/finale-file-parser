@@ -10,6 +10,15 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-31 — DECIDED: strong accents point as drawn, and any one-line staff says so
+
+Both were found with the generated files (`scripts/mus_testset`).
+
+- `<strong-accent type>` is `up` for a drawn `^` and `down` for a `v`, wherever the sign stands. The side decided
+  before; NotePad 2012 writes "above, down" 878 times and "below, up" 1,085 times, and we never did.
+- `IS` topLines 1 with botLines 4 gives `<staff-lines>1</staff-lines>` on every staff. It was read on percussion
+  staves only; NotePad writes it on 20 files more.
+
 ## 2026-12-31 — DECIDED: expressions of playback type 0xC0 change the program
 
 `<sound><midi-instrument><midi-program>` in the marking's direction, as NotePad 2012 has it; the id is
@@ -3060,3 +3069,21 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Secondary beam breaks** (`sB`, 10 bytes): where the first word is not zero, every beam from the second on restarts
   at that note. Three payloads exist (13 files); which byte stands for which beam level cannot be told from them, so
   no level is picked. A record with a zero first word is left alone (one case, without effect).
+
+## 2026-12-31 — DECIDED: option 09 decides whether the last measure gets a final barline
+
+- Word 5 of option `09`: from 2001 on, 1 adds a final barline to a last measure that stores a plain one (1,430 of 1,430 files in
+  NotePad 2012), 0 leaves it plain (47 of 47). These 47 were the unexplained exceptions; ours drew a final barline there.
+- Found with a generated file (`scripts/mus_testset`, case `no-final-barline`), not by the comparison, which leaves the final barline out.
+
+## 2026-12-31 — DECIDED: hairpins that are drawings are exported as wedges
+
+- A shape expression whose drawing is two strokes from one tip is a hairpin (spec 7.4.2). NotePad 2012 leaves them all out, so it is
+  no witness here. The two in the file are the drawing and the playback curve, and they agree in 8,910 of 8,918 marks.
+  Where they do not, or where there is no curve, the drawing counts: it is what the reader of the page sees.
+- **Ends:** from the drawn length and the widths of the measures. They are rounded to a 32nd and not moved to a note. A place past the
+  end of the measure goes on into the next ones; counting it in beats instead of widths gives the same result (3 of 196 against 3 of 194
+  have a dynamic inside). A hairpin does not leave the system it starts in.
+- **Not written twice:** one that overlaps a hairpin of the same kind on the same staff, drawn or smart shape, is left out.
+- **Playback:** the reader of the MusicXML plays the wedge; the curve itself is not written.
+- **Cost:** the `wedges` column falls against NotePad in these files, because it lacks them.

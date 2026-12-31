@@ -64,7 +64,8 @@ from finale_file_parser.enigma.document import (
     TextsPool,
     field_int,
 )
-from finale_file_parser.enigma.drum_staves import drum_records
+from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin
+from finale_file_parser.enigma.drum_staves import drum_records, has_one_line
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.mus_details import (
@@ -716,6 +717,9 @@ def _repeat_jump(
 _ROW_BARLINES = {0: "none", 2: "double", 3: "dashed", 4: "heavy", 5: "final"}
 """Bits 4-7 of the last word of an `MS` row: the right barline; 1 is the ordinary one."""
 _ADDED_FINAL_YEAR = 2001
+_FINAL_BAR_OPTION = 10
+"""Option 09, byte 10: 1 where the program adds the final barline itself (2001 on). NotePad 2012
+draws it in all 1,430 files with 1 that store a plain last bar, in none of the 47 with 0."""
 
 
 def _with_row_barlines(
@@ -723,8 +727,15 @@ def _with_row_barlines(
 ) -> tuple[Record, ...]:
     """`others` with the right barline of every measure (spec, `MS` and 7.5).
 
-    From 2001 on the last measure is drawn with a final barline where it stores the ordinary one.
+    From 2001 on the last measure is drawn with a final barline where it stores the ordinary one,
+    unless document option 09 switches that off.
     """
+    option = rows.others.get(("09", _DEFAULT_PAGE))
+    adds_final = (year or 0) >= _ADDED_FINAL_YEAR and (
+        option is None
+        or len(option.payload) < _FINAL_BAR_OPTION + 2
+        or _u16(option.payload, _FINAL_BAR_OPTION, rows.byte_order) != 0
+    )
     last = max((number for tag, number in rows.others if tag == "MS"), default=0)
     out: list[Record] = []
     for record in others:
@@ -735,7 +746,7 @@ def _with_row_barlines(
             continue
         style = _u16(spec.payload, _MEAS_FLAGS, rows.byte_order) >> 4 & 0xF
         name = _ROW_BARLINES.get(style, "normal")
-        if style == 1 and measure == last and (year or 0) >= _ADDED_FINAL_YEAR:
+        if style == 1 and measure == last and adds_final:
             name = "final"
         out.append(replace(record, fields={**record.fields, "barline": name}))
     return tuple(out)
@@ -2302,6 +2313,8 @@ def _rows_others(
                 and _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order) & _INSTFLAG_NO_KEY
             ):
                 staff_fields["noKey"] = "1"  # see `_INSTFLAG_NO_KEY`
+            if has_one_line(record.payload, rows.byte_order):
+                staff_fields["oneLine"] = "1"
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
         elif tag in _ROWS_REPEAT_TAGS:
             repeat = _little_words(record.payload, rows.byte_order)
@@ -3121,7 +3134,40 @@ def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRe
             flags = _u16(frame.payload, 10, order)
             shapes = _ENCLOSURES.get(flags & 0xF, ("", ""))
             fields["enclosure"] = shapes[bool(flags & _DE_EQUAL_SIDES)] if drawn else ""
+    if tag == "shapeExprDef":
+        found = drawn_hairpin(_shape_drawing(rows, _u16(record.payload, 0, order)))
+        if found is not None:
+            fields["hairpin"] = found.kind
+            fields["hairpinLeft"], fields["hairpinRight"] = str(found.left), str(found.right)
     return Record(tag=tag, attrs={"cmper": str(cmper)}, text="", fields=fields)
+
+
+def _shape_drawing(rows: MusRows, number: int) -> list[tuple[str, tuple[int, ...]]]:
+    """The instructions of shape `number` with their data: `SD` names an `sL` and an `sb`."""
+    shape = rows.others.get(("SD", number))
+    if shape is None or len(shape.payload) < 4:  # noqa: PLR2004
+        return []
+    order = rows.byte_order
+    steps = rows.others.get(("sL", _u16(shape.payload, 0, order)))
+    data = rows.others.get(("sb", _u16(shape.payload, 2, order)))
+    if steps is None or data is None:
+        return []
+    values = [
+        int.from_bytes(data.payload[at : at + 4], order, signed=True)
+        for at in range(0, len(data.payload) - 3, 4)
+    ]
+    out: list[tuple[str, tuple[int, ...]]] = []
+    position = 0
+    for at in range(0, len(steps.payload) - 3, 4):
+        code = bytes(steps.payload[at : at + 2])
+        if code == b"\0\0":
+            break
+        count = steps.payload[at + 2]
+        # The two letters are one word, so a little-endian file has them the other way round.
+        name = (code[::-1] if order == "little" else code).decode("latin-1")
+        out.append((name, tuple(values[position : position + count])))
+        position += count
+    return out
 
 
 def _rows_score_expressions(
@@ -3159,6 +3205,8 @@ def _rows_score_expressions(
             moved = shifts.get((only if part and not target else target, own), 0) if own else 0
             if position + moved > 0:
                 fields["position"] = str(position + moved)
+            elif shape and position < 0:
+                fields["shift"] = str(position)
             yield Record(
                 tag="measExprAssign",
                 # One row per staff of the list; the identity needs a distinct `inci`.
@@ -3360,7 +3408,10 @@ def _rows_staff_expressions(rows: MusRows) -> list[Record]:
                         tag="staffExprAssign",
                         attrs={"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(index)},
                         text="",
-                        fields={"textExprID" if text else "shapeExprID": str(expr_id)},
+                        fields={
+                            "textExprID" if text else "shapeExprID": str(expr_id),
+                            "shift": str(_i16(record.payload, at + 2, rows.byte_order)),
+                        },
                     )
                 )
     return out

@@ -126,7 +126,7 @@ from finale_file_parser.formats.dynamics import (
     described_dynamic,
     dynamic_for,
 )
-from finale_file_parser.ir import Expression, MetronomeMark
+from finale_file_parser.ir import DrawnHairpin, Expression, MetronomeMark
 
 __all__ = [
     "EVERY_STAFF",
@@ -212,11 +212,13 @@ def expressions_by_measure(
         if measure is None or staff is None or (expr_id is None and shape_id is None):
             continue
         if expr_id is None or "playsOnly" in record.fields:
-            # A drawn shape or a hidden text: nothing to print here, but it can play something.
-            played = _playback(
-                shapes.get(shape_id or 0) if expr_id is None else definitions.get(expr_id)
-            )
-            if played is not None and _plays(played):
+            # A drawn shape or a hidden text: of drawings only hairpins are printed, but either can
+            # play something.
+            shape = shapes.get(shape_id or 0) if expr_id is None else None
+            played = _playback(shape if expr_id is None else definitions.get(expr_id))
+            if played is not None and "playsOnly" not in record.fields:
+                played = replace(played, hairpin=_hairpin(shape, record))
+            if played is not None and (_plays(played) or played.hairpin is not None):
                 out.setdefault((staff, measure), []).append(_placed(played, record))
             continue
         definition = definitions.get(expr_id)
@@ -343,6 +345,17 @@ def _playback(definition: Record | None) -> Expression | None:
     return Expression(text="", category="")
 
 
+def _hairpin(definition: Record | None, record: Record) -> DrawnHairpin | None:
+    """The hairpin a shape expression draws, with the shift of this use of it."""
+    if definition is None or "hairpin" not in definition.fields:
+        return None
+    shift = field_int(record.fields.get("shift")) or 0
+    left, right = (
+        field_int(definition.fields.get(name)) or 0 for name in ("hairpinLeft", "hairpinRight")
+    )
+    return DrawnHairpin(str(definition.fields["hairpin"]), left + shift, right + shift)
+
+
 def _plays(expression: Expression) -> bool:
     return bool(expression.tempo or expression.plays_velocity or expression.program is not None)
 
@@ -418,9 +431,12 @@ def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expr
         if entry is None:
             continue
         if expr_id is None:
-            played = _playback(shapes.get(field_int(record.fields.get("shapeExprID")) or 0))
-            if played is not None and _plays(played):
-                out.setdefault(entry, []).append(played)
+            shape = shapes.get(field_int(record.fields.get("shapeExprID")) or 0)
+            played = _playback(shape)
+            if played is not None:
+                played = replace(played, hairpin=_hairpin(shape, record))
+                if _plays(played) or played.hairpin is not None:
+                    out.setdefault(entry, []).append(played)
             continue
         definition = definitions.get(expr_id)
         found = texts.get(expr_id)

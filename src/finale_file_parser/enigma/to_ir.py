@@ -27,6 +27,7 @@ from finale_file_parser.enigma.clef import (
 )
 from finale_file_parser.enigma.cross_staff import cross_staff_by_entry
 from finale_file_parser.enigma.document import EnigmaDocument, Record
+from finale_file_parser.enigma.drawn_hairpins import with_drawn_hairpins
 from finale_file_parser.enigma.drum_staves import DrumStaff, drum_staves
 from finale_file_parser.enigma.expressions import (
     EVERY_STAFF,
@@ -38,7 +39,13 @@ from finale_file_parser.enigma.groups import has_staff_list, staff_groups, staff
 from finale_file_parser.enigma.hairpins import wedges_by_measure
 from finale_file_parser.enigma.jumps import jumps_by_measure
 from finale_file_parser.enigma.key import KeySignature, Mode, decode_key
-from finale_file_parser.enigma.layout import folded_bars, measure_widths, multi_rests, read_layout
+from finale_file_parser.enigma.layout import (
+    folded_bars,
+    measure_spaces,
+    measure_widths,
+    multi_rests,
+    read_layout,
+)
 from finale_file_parser.enigma.lines import lines_by_measure
 from finale_file_parser.enigma.location import effective_keys, locate_entries, unkeyed_staves
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
@@ -455,8 +462,18 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         for staff in staves
     ]
     parts = with_instruments(parts, staves, document, drums)
+    one_line = {
+        int(r.attrs["cmper"])
+        for r in document.others.of_tag("staffSpec")
+        if "part" not in r.attrs and "oneLine" in r.fields
+    }
+    parts = [
+        replace(part, staff_lines=1) if staff in one_line else part
+        for staff, part in zip(staves, parts, strict=True)
+    ]
     layout = read_layout(document)
     parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]
+    parts = [with_drawn_hairpins(part, measure_spaces(document)) for part in parts]
     if layout is not None:
         parts = _fold_rest_runs(parts, document)
     return Score(
