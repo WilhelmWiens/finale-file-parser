@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
 
 from finale_file_parser.enigma.stems import stems_up, with_drawn_sides
@@ -44,6 +45,14 @@ def test_a_beam_group_has_one_direction() -> None:
         _note("D5"),
     )
     assert _ups(group) == [True, True, False]
+
+
+def test_a_rest_shown_in_the_other_layer_is_enough() -> None:
+    rest = Event(QUARTER, QUARTER, pitches=())
+    measure = Measure(1, voices=(Voice(1, (_note("D5"),)), Voice(2, (rest,))))
+    unseen = replace(measure, voices=(measure.voices[0], Voice(2, (replace(rest, hidden=True),))))
+    assert list(stems_up(measure, MIDDLE_G).values()) == [True]
+    assert list(stems_up(unseen, MIDDLE_G).values()) == [False]
 
 
 def test_two_layers_point_away_from_each_other() -> None:

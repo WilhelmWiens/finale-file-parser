@@ -2906,9 +2906,9 @@ with no entries, the only such case in the collection; Finale's file does hold t
 ## 2026-12-31 — DECIDED: signs follow the stem that is drawn (goal 2, lyrics 3)
 
 - `IX` puts a sign on the notehead or stem side. The stem bit stored with an entry is only true where it is frozen, so the
-  direction is worked out as Finale draws it: layers with visible notes beside each other up and down, voice 2 down, grace
-  notes up, else by the note of the beam group farthest from the middle line. Of 20,250 notes in 40 files 37
-  differ from the stems NotePad writes.
+  direction is worked out as Finale draws it: layers with visible notes or rests beside each other up and down, voice 2 down, grace
+  notes up, else by the note of the beam group farthest from the middle line. In 260 files
+  99.7 % of about 130,500 notes agree with the stems NotePad writes.
 - **Across the note:** a stored distance of -48 EVPU or less puts a sign on the other side. Measured on staccato, accent and
   tenuto with the notehead rule: from -1 to -47, 427 of 438 stay; at -72 or less, 929 of 995 cross; between, 104 of 157 cross. Before,
   every negative distance crossed.

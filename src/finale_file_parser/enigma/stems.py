@@ -5,7 +5,8 @@ the notes: only a frozen stem has to follow it. A sign whose side goes by the st
 1) needs the direction that is drawn:
 
 1. a frozen stem follows its bit;
-2. where another layer has notes in the measure, layers 1 and 3 have stems up, 2 and 4 down;
+2. where another layer shows notes or rests in the measure, layers 1 and 3 have stems up, 2 and 4
+   down;
 3. in a second voice run the first voice is up, the second down;
 4. a grace note is up;
 5. else the note farthest from the middle line decides, for a whole beam group together; a tie, and
@@ -85,7 +86,7 @@ def stems_up(measure: Measure, middle: int) -> dict[int, bool]:
     layers = {
         voice.layer or voice.number
         for voice in measure.voices
-        if any(event.pitches and not event.hidden for event in voice.events)
+        if any(not event.hidden for event in voice.events)
     }
     out: dict[int, bool] = {}
     for voice in measure.voices:
