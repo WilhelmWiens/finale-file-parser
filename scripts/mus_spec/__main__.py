@@ -29,8 +29,10 @@ def main(argv: list[str] | None = None) -> int:
 
     tags = json.loads(args.tags.read_text(encoding="utf-8"))
     if args.command == "render":
+        beside = args.tags.with_name("mus-export-entries.json")
+        entries = json.loads(beside.read_text(encoding="utf-8")) if beside.exists() else None
         args.spec.write_text(
-            render_into(args.spec.read_text(encoding="utf-8"), tags), encoding="utf-8"
+            render_into(args.spec.read_text(encoding="utf-8"), tags, entries), encoding="utf-8"
         )
         return 0
     census = json.loads(args.census.read_text(encoding="utf-8"))

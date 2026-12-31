@@ -8,7 +8,7 @@ from typing import Any
 
 from mus_spec.__main__ import main
 from mus_spec.check import check, offsets
-from mus_spec.render import render_into
+from mus_spec.render import render_export, render_into
 
 
 def _field(offset: int, size: int, name: str, **extra: Any) -> dict[str, Any]:
@@ -91,3 +91,26 @@ def test_render_and_check_commands(tmp_path: Path) -> None:
     assert "synthetic record" in written and "old" not in written
     assert render_into(written, json.loads(tags.read_text(encoding="utf-8"))) == written
     assert main(["--tags", str(tags), "check", str(census)]) == 0
+
+
+def test_the_export_table_lists_what_is_missing_first() -> None:
+    carried = _field(0, 2, "word", export=[["", 4, "yes", "`key`"], ["bit 0x1", 9, "e", "lost"]])
+    out = render_export([_entry(carried)], [["entry flag", "SPLITBIT", 20, "e", "split stem"]])
+    missing = out.split("### All fields")[0]
+    assert missing.index("SPLITBIT") < missing.index("word (+0), bit 0x1")
+    assert "`key`" not in missing
+    assert "| (e) MISSING | 2 |" in out
+
+
+def test_every_music_field_says_what_the_export_carries() -> None:
+    tags = json.loads(
+        (Path(__file__).parents[2] / "docs" / "formats" / "mus-tags.json").read_text("utf-8")
+    )
+    bare = [
+        (entry["tag"], field["name"])
+        for entry in tags
+        if entry["kind"] == "music"
+        for field in entry["fields"]
+        if "export" not in field
+    ]
+    assert not bare

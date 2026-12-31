@@ -1136,6 +1136,7 @@ def _append_part(
             lower=lower.measures[index] if lower is not None else None,
         )
         first = False
+    _cross_staves(element, {} if lower is None else {part.id: "1", lower.id: "2"})
     _renumber_voices(element)
     for number, each in ((None if lower is None else "1", part), ("2", lower)):
         if each is not None and each.staff_lines is not None:
@@ -1157,14 +1158,32 @@ def _append_staff_lines(part: ET.Element, lines: int, number: str | None) -> Non
     attributes.insert(at, details)
 
 
+_ON_PART = "on-part"
+_HOME = "home-staff"
+"""Attributes a `<note>` carries only while its part is being written."""
+
+
+def _cross_staves(part: ET.Element, staves: dict[str, str]) -> None:
+    """Move cross-staff notes to their `<staff>`. `staves` maps the `Part.id` of each staff of a
+    grand staff to its number. A note sent to a staff of another part has no MusicXML form and
+    stays where it is."""
+    for note in part.iter("note"):
+        target = staves.get(note.attrib.pop(_ON_PART, ""))
+        staff = note.find("staff")
+        if target is not None and staff is not None and staff.text != target:
+            note.set(_HOME, staff.text or "1")
+            staff.text = target
+
+
 def _renumber_voices(part: ET.Element) -> None:
     """Number the voices a part uses from 1 without gaps, staff by staff, as Finale NotePad does.
 
     A `<voice>` is only a label within its part: layers 1 and 3 are written as voices 1 and 2,
     and the lower staff of a grand staff counts on from the upper's last voice.
     """
+    # A cross-staff note keeps the voice of the staff it belongs to.
     used = [
-        ((note.findtext("staff", "1"), int(voice.text or "1")), voice)
+        ((note.attrib.pop(_HOME, note.findtext("staff", "1")), int(voice.text or "1")), voice)
         for note in part.iter("note")
         for voice in note.findall("voice")
     ]
@@ -1693,6 +1712,14 @@ def _ending_text(ending: Ending) -> str:
     return ", ".join(f"{number}." for number in ending.numbers)
 
 
+def _append_key(attributes: ET.Element, measure: Measure, number: str | None = None) -> None:
+    key = ET.SubElement(attributes, "key", {"number": number} if number else {})
+    if measure.key_hidden:
+        key.set("print-object", "no")
+    ET.SubElement(key, "fifths").text = str(measure.key_fifths)
+    ET.SubElement(key, "mode").text = "minor" if measure.is_minor else "major"
+
+
 def _append_attributes(
     element: ET.Element,
     measure: Measure,
@@ -1710,7 +1737,8 @@ def _append_attributes(
     lower_key = (
         lower is not None
         and lower.key_fifths is not None
-        and (lower.key_fifths != measure.key_fifths or lower.is_minor != measure.is_minor)
+        and (lower.key_fifths, lower.is_minor, lower.key_hidden)
+        != (measure.key_fifths, measure.is_minor, measure.key_hidden)
     )
     lower_time = lower is not None and lower.time is not None and lower.time != measure.time
     lower_clef = lower is not None and lower.clef_sign is not None
@@ -1732,13 +1760,9 @@ def _append_attributes(
     if emit_divisions:
         ET.SubElement(attributes, "divisions").text = str(divisions)
     if measure.key_fifths is not None:
-        key = ET.SubElement(attributes, "key")
-        ET.SubElement(key, "fifths").text = str(measure.key_fifths)
-        ET.SubElement(key, "mode").text = "minor" if measure.is_minor else "major"
+        _append_key(attributes, measure)
     if lower is not None and lower_key:
-        key = ET.SubElement(attributes, "key", number="2")
-        ET.SubElement(key, "fifths").text = str(lower.key_fifths)
-        ET.SubElement(key, "mode").text = "minor" if lower.is_minor else "major"
+        _append_key(attributes, lower, number="2")
     if measure.time is not None:
         _append_time(attributes, measure.time)
     if lower is not None and lower_time and lower.time is not None:
@@ -1939,6 +1963,8 @@ def _append_note(
             head.set("filled", "yes" if pitch.notehead_filled else "no")
     # <staff> follows the notehead elements and precedes <beam>.
     _put_staff(note, staff)
+    if pitch is not None and pitch.on_part:
+        note.set(_ON_PART, pitch.on_part)  # resolved and removed by `_cross_staves`
     # Schema order puts <beam> after <time-modification> and before
     # <notations>. Only on a chord's principal note: the beam belongs to the
     # stem, and the schema allows at most eight per note.
@@ -1964,7 +1990,9 @@ def _append_note(
         if tie_end:
             ET.SubElement(notations, "tied", type="stop")
         if tie_start:
-            ET.SubElement(notations, "tied", type="start")
+            tied = ET.SubElement(notations, "tied", type="start")
+            if event.tie_side:
+                tied.set("orientation", event.tie_side)
         for end in slurs:
             slur = ET.SubElement(notations, "slur", type=end.role, number=str(end.number))
             if end.dashed:

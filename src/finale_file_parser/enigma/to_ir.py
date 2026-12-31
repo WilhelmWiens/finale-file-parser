@@ -25,6 +25,7 @@ from finale_file_parser.enigma.clef import (
     default_clefs,
     mid_measure_clefs,
 )
+from finale_file_parser.enigma.cross_staff import cross_staff_by_entry
 from finale_file_parser.enigma.document import EnigmaDocument, Record
 from finale_file_parser.enigma.drum_staves import DrumStaff, drum_staves
 from finale_file_parser.enigma.expressions import (
@@ -217,6 +218,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     # rather than document order.
     drums = drum_staves(document)
     heads = noteheads_by_entry(document)
+    crosses = cross_staff_by_entry(document)
     cells: dict[tuple[int, int], _Cell] = {}
     # Per (staff, measure, layer): the second-voice state in this frame, the onset a V2 launch
     # set (waiting for its run) or the key of the run being filled.
@@ -281,6 +283,11 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     tuplets=_tuplet_marks(placed_tuplets, entnum),
                     drums=drums.get(here.staff),
                     heads=heads.get(entnum, {}),
+                    crosses={
+                        note: staff
+                        for note, staff in crosses.get(entnum, {}).items()
+                        if staff != here.staff
+                    },
                     harmonies=tuple(
                         harmony_in_key(chord, _written_key(here.key_signature, transposition))
                         for chord in chords.get(entnum, ())
@@ -343,6 +350,11 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         for r in document.others.of_tag("staffSpec")
         if "part" not in r.attrs and r.fields.get("hideTime") == "1"
     }
+    no_key_print = {
+        int(r.attrs["cmper"])
+        for r in document.others.of_tag("staffSpec")
+        if "part" not in r.attrs and r.fields.get("hideKey") == "1"
+    }
     quiet = {
         int(r.attrs["cmper"])
         for r in document.others.of_tag("staffSpec")
@@ -402,6 +414,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     ),
                     printed_times=_of_staff(printed_times, own_times, staff),
                     time_hidden=staff in no_time,
+                    key_hidden=staff in no_key_print,
                     label=labels.get(number, (None, True)),
                     clef_table=clef_table,
                     clef_at=clef_at,
@@ -1286,6 +1299,7 @@ def _event(
     tuplets: tuple[TupletMark, ...] = (),
     drums: DrumStaff | None = None,
     heads: Mapping[int, int] = MappingProxyType({}),
+    crosses: Mapping[int, int] = MappingProxyType({}),
 ) -> Event:
     entry = read_entry(record)
     key = decode_key(key_raw)
@@ -1308,6 +1322,13 @@ def _event(
         font = drums.font if drums is not None else MUSIC_FONT
         pitches = tuple(
             _with_head(pitch, heads.get(note.note_id), font, hollow=written >= _OPEN_HEAD)
+            for note, pitch in zip(entry.notes, pitches, strict=True)
+        )
+    if crosses:
+        pitches = tuple(
+            replace(pitch, on_part=f"P{crosses[note.note_id]}")
+            if note.note_id in crosses
+            else pitch
             for note, pitch in zip(entry.notes, pitches, strict=True)
         )
     if sizes is not None:
@@ -1353,6 +1374,7 @@ def _event(
         fingerings=sign_names(signs)[1],
         signs=signs,
         stem=_stem(record) if pitches and written < 1 else "",
+        tie_side=_tie_side(record),
         harmonies=harmonies,
         expressions=tuple(item for item in expressions if not item.fermata),
         fermatas=tuple(item.fermata for item in expressions if item.fermata),
@@ -1397,6 +1419,13 @@ def _stem(record: Record) -> str:
     if "freezeStem" not in record.fields:
         return ""
     return "up" if "upStem" in record.fields else "down"
+
+
+def _tie_side(record: Record) -> str:
+    """Where the file fixes the ties of an entry (flag FLIPTIE): the side its stem bit names."""
+    if "flipTie" not in record.fields:
+        return ""
+    return "over" if "upStem" in record.fields else "under"
 
 
 _OPEN_HEAD = Fraction(1, 2)
@@ -1548,6 +1577,7 @@ def _measure(
     signatures: dict[int, EnigmaTimeSignature],
     printed_times: dict[int, PrintedTime] | None = None,
     time_hidden: bool = False,
+    key_hidden: bool = False,
     label: tuple[str | None, bool] = (None, True),
     clef_table: dict[int, Clef],
     clef_at: dict[tuple[int, int], int],
@@ -1607,6 +1637,7 @@ def _measure(
         # A transposing staff prints its written key, not the concert key.
         key_fifths=_written_fifths(key.fifths, transposition) if key_changed else None,
         is_minor=key.mode is Mode.MINOR,
+        key_hidden=key_hidden,
         time=_printed_time(
             (printed_times or {}).get(number),
             (printed_times or {}).get(previous) if previous is not None else None,

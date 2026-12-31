@@ -88,6 +88,9 @@ class Pitch:
     silent: bool = False
     """The note is written but not played."""
 
+    on_part: str = ""
+    """`Part.id` of the staff the note is drawn on, where that is not its own (cross staff)."""
+
 
 @dataclass(frozen=True)
 class TimeSignature:
@@ -378,6 +381,10 @@ class Event:
 
     stem: str = ""
     """`up`, `down` or `double` where the file fixes it; "" where the program chooses."""
+
+    tie_side: str = ""
+    """`over` or `under` where the file fixes the side of the ties that start here; "" where the
+    program chooses."""
 
     signs: tuple[Sign, ...] = ()
     """Signs with their side and form. Where there are any, they say everything `articulations`
@@ -676,6 +683,9 @@ class Measure:
     changes, so an exporter emits an attribute only when it must."""
 
     is_minor: bool = False
+    key_hidden: bool = False
+    """The staff keeps its key but prints no key signature."""
+
     time: TimeSignature | None = None
     """The signature as *printed*, where one is. The measure can be shorter: a pickup of one
     quarter is printed 4/4. Its real length is that of its voices."""

@@ -137,6 +137,45 @@ def render_status(tags: list[Entry]) -> str:
     return "\n".join(out)
 
 
+CARRIED = {
+    "yes": "exported",
+    "part": "exported in part",
+    "a": "(a) no MusicXML form, or only a link between records",
+    "b": "(b) meaning not known",
+    "c": "(c) playback detail MuseScore ignores",
+    "d": "(d) layout or look, goal 3",
+    "e": "(e) MISSING",
+}
+
+
+def render_export(tags: list[Entry], entry_rows: list[list[Any]]) -> str:
+    """Section 10: what of every music field and entry flag reaches the MusicXML.
+
+    A field's `export` rows are `[bits, files, class, element or reason]`; `entry_rows` are
+    `[record, field, files, class, element or reason]`.
+    """
+    rows: list[tuple[str, str, Any, str, str]] = []
+    for entry in sorted((e for e in tags if e["kind"] == "music"), key=_by_files):
+        for item in entry["fields"]:
+            for part, files, carried, where in item.get("export", []):
+                label = f"{item['name']} (+{item['offset']})" + (f", {part}" if part else "")
+                record = f"{_tag_name(entry['tag'])} ({entry['pool']})"
+                rows.append((record, label, files, carried, where))
+    rows += [(record, field, files, c, w) for record, field, files, c, w in entry_rows]
+    head = "| record | field | files | carried | MusicXML element, or why not |"
+    rule = "|---|---|---|---|---|"
+    out = ["| class | rows |", "|---|---|"]
+    counts = Counter(row[3] for row in rows)
+    out += [f"| {text} | {counts[key]} |" for key, text in CARRIED.items()]
+    missing = sorted((row for row in rows if row[3] == "e"), key=lambda row: -(row[2] or 0))
+    for title, chosen in (("Missing, by number of files", missing), ("All fields", rows)):
+        out += ["", f"### {title}", "", head, rule]
+        for record, field, files, carried, where in chosen:
+            cells = (record, field, files, "yes" if carried == "yes" else carried, where)
+            out.append("| " + " | ".join(_cell(c) for c in cells) + " |")
+    return "\n".join(out)
+
+
 def _replace(text: str, name: str, body: str) -> str:
     begin, end = f"<!-- {name}:begin -->", f"<!-- {name}:end -->"
     head, found, rest = text.partition(begin)
@@ -146,6 +185,9 @@ def _replace(text: str, name: str, body: str) -> str:
     return f"{head}{begin}\n\n{body}\n\n{end}{tail}"
 
 
-def render_into(text: str, tags: list[Entry]) -> str:
-    """`text` with both generated blocks rewritten."""
-    return _replace(_replace(text, "tags", render_tags(tags)), "status", render_status(tags))
+def render_into(text: str, tags: list[Entry], entry_rows: list[list[Any]] | None = None) -> str:
+    """`text` with the generated blocks rewritten; the export block only with `entry_rows`."""
+    out = _replace(_replace(text, "tags", render_tags(tags)), "status", render_status(tags))
+    if entry_rows is None:
+        return out
+    return _replace(out, "export", render_export(tags, entry_rows))

@@ -2980,3 +2980,19 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **3.x layers named by `LL`:** see "the frames of 3.x files are read, never inferred". Reading them first failed here only
   because the guesses were still in place after them; without the guesses the rows are right.
 - **A text that is only `#`** prints the playback value of its definition, as NotePad writes it (2 files).
+
+## Audit 17: what the export carries
+
+- **Tie side fixed by the entry flag FLIPTIE** (0x2000): written as `orientation` of
+  `<tied type="start">`, stem bit set = over. The only judgement is the meaning of the bit
+  (spec 5.1: NotePad states that side on 73 of 77 such ties); where the flag is clear nothing
+  is written and the reader chooses, also where NotePad states a side it computed itself.
+- **Cross-staff notes (`CD`)** were not exported at all. A note drawn on the other staff of a
+  grand staff is now written with that `<staff>` and keeps the voice of its own staff, as
+  NotePad does (1,034 of 1,034 moved notes of the 53 files). A note sent to a staff of another
+  part has no MusicXML form and stays on its own staff.
+- **Hidden key signature** (`IS` +22 bit 0x20): the key stays (pitches are unchanged) and is
+  written with `print-object="no"`, as NotePad does.
+- **The export table** (spec 10) is generated from `export` rows in `mus-tags.json` and from
+  `mus-export-entries.json`. A field counts as exported when changing its bytes changes the
+  MusicXML; classes (a) to (d) are judgements for the rest.

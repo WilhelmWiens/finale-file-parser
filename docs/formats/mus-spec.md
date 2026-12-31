@@ -3406,3 +3406,420 @@ Notes on single tags are in `mus-tags.json`.
 - **Macintosh (big-endian) files:** none of the 7,397 files is one. Repeat, group and smart
   shape records are 16- and 32-bit words and are read in the file's byte order, but only
   generated data has shown it.
+
+## 10. What the export carries
+
+For every field of the records of kind "music" and every entry and note flag: does the
+file's content reach the MusicXML? This is about content, not about agreement with NotePad.
+
+**How it was tested.** The converter was run on a file, then again with the field's bytes
+changed in memory (every record of that tag in the file which something uses; a flag word
+bit by bit), and the two MusicXML files compared. Up to 8 files a field that hold a value
+other than the usual one were tried. "exported" means a change showed; the few rows where no
+change showed but the reading code and a hand test say it is read are also "exported" (`CD`,
+`DF`, `DN`, `DS`, `FL`, option 19). A class (a) to (d) is a judgement where no change showed.
+
+**files** counts the files of 7,395 that hold a value other than the usual one (for a flag:
+the other state) in a record that is used: library records such as `DT`, `IX` or `IV` count
+only where an assignment names them. Entry counts include entries no frame reaches.
+
+<!-- export:begin -->
+
+| class | rows |
+|---|---|
+| exported | 179 |
+| exported in part | 22 |
+| (a) no MusicXML form, or only a link between records | 24 |
+| (b) meaning not known | 40 |
+| (c) playback detail MuseScore ignores | 27 |
+| (d) layout or look, goal 3 | 78 |
+| (e) MISSING | 3 |
+
+### Missing, by number of files
+
+| record | field | files | carried | MusicXML element, or why not |
+|---|---|---|---|---|
+| entry flag | SPLITBIT | 119 | e | split stem: MusicXML has only `double` |
+| note flag | UPSPBIT | 60 | e | half of a split stem |
+| entry flag | SECBEAMBIT | 13 | e | secondary beam break (`sB`) |
+
+### All fields
+
+| record | field | files | carried | MusicXML element, or why not |
+|---|---|---|---|---|
+| `19` (others) | abbreviateCommon (+4) | 1355 | yes | `time symbol="common"` |
+| `19` (others) | abbreviateCut (+6) | 857 | yes | `time symbol="cut"` |
+| `IS` (others) | botBarlineOffset (+0) | 889 | d | placement or look |
+| `IS` (others) | baseyoff (+2) | 5 | d | placement or look |
+| `IS` (others) | flags2 (+4), bits 0x100 (1521), 0x200 (1521), 0x400 (1521), 0x1000 (540), 0x2000 (3339), 0x4000 (3339) | 3339 | b | meaning not known |
+| `IS` (others) | noteheadFont (+6) | 47 | d | which heads a font has |
+| `IS` (others) | flag (+8), bits 0x2 (1), 0x100 (197), 0x200 (219), 0x400 (222), 0x800 (2398), 0x1000 (2188) | 2398 | b | staff flags |
+| `IS` (others) | flag2 (+10), bits 0x1 (11), 0x100 (98), 0x200 (6), 0x1000 (1), 0x4000 (6) | 98 | b | meaning not known |
+| `IS` (others) | flag2 (+10), bit 0x20 | 42 | d | own notehead font |
+| `IS` (others) | flag2 (+10), bit 0x2000 | 127 | yes | percussion: `unpitched` |
+| `IS` (others) | defaultClef (+12) | 4423 | yes | `clef` |
+| `IS` (others) | clefAlt (+13) | 2049 | yes | `clef` |
+| `IS` (others) | topLines (+14) | 894 | part | one-line percussion staff: `staff-lines` |
+| `IS` (others) | botLines (+16) | 899 | part | one-line percussion staff: `staff-lines` |
+| `IS` (others) | topBarlineOffset (+18) | 889 | d | placement or look |
+| `IS` (others) | transposition (+20) | 3301 | yes | `transpose`, written pitch |
+| `IS` (others) | visibility (+22), bit 0x1 | 845 | yes | `key` (3.x) |
+| `IS` (others) | visibility (+22), bits 0x4 (33), 0x8 (795), 0x40 (759), 0x80 (18), 0x1000 (568), 0x2000 (909) | 909 | b | 0x8 and 0x80 are guesses: hidden clef, hidden barlines |
+| `IS` (others) | visibility (+22), bit 0x10 | 44 | yes | no `time` |
+| `IS` (others) | visibility (+22), bit 0x20 | 884 | yes | `key print-object="no"`; only 19 files have it on a staff that holds music and a key |
+| `IS` (others) | visibility (+22), bit 0x100 | 2635 | yes | `part-name print-object="no"` |
+| `IS` (others) | visibility (+22), bit 0x200 | 2179 | yes | no text repeats |
+| `IS` (others) | visibility (+22), bit 0x400 | 4644 | d | no measure numbers |
+| `IS` (others) | visibility (+22), bit 0x800 | 110 | yes | no score-wide marks |
+| `IS` (others) | visibility (+22), bits 0x4000 (21), 0x8000 (24) | 24 | yes | the staff may have its own key / time (`FL`) |
+| `IS` (others) | dwRest (+24) | 889 | d | rest position |
+| `IS` (others) | otherRest (+26) | 0 | d | rest position |
+| `IS` (others) | stemReversal (+28) | 0 | d | stem direction the reader chooses |
+| `IS` (others) | fullName (+30) | 5516 | yes | `part-name` |
+| `IS` (others) | abbrvName (+32) | 4753 | yes | `part-abbreviation` |
+| `MS` (others) | width (+0) | 7115 | yes | `measure width` (layout) |
+| `MS` (others) | key (+2) | 6542 | yes | `key` |
+| `MS` (others) | beats (+4) | 3851 | yes | `time/beats` |
+| `MS` (others) | divbeat (+6) | 2625 | yes | `time/beat-type` |
+| `MS` (others) | auxflag (+8), bit 0x1 | 23 | d | spacing by time signature |
+| `MS` (others) | auxflag (+8), bits 0x2 (2965), 0x4 (23), 0x8 (62), 0x20 (2), 0x40 (26), 0x80 (25), 0x100 (299), 0x400 (1130), 0x800 (112), 0x1000 (5262), 0x2000 (5254), 0x4000 (39), 0x8000 (938) | 5262 | b | meaning not known |
+| `MS` (others) | auxflag (+8), bit 0x10 | 164 | yes | no new `time` printed |
+| `MS` (others) | meflag (+10), bit 0x1 | 654 | yes | text repeat here (the `RU` record is read anyway) |
+| `MS` (others) | meflag (+10), bit 0x2 | 1587 | yes | `ending` here |
+| `MS` (others) | meflag (+10), bit 0x4 | 2396 | yes | backward `repeat` |
+| `MS` (others) | meflag (+10), bit 0x8 | 2068 | yes | forward `repeat` |
+| `MS` (others) | meflag (+10), bits 0x10 (4767), 0x20 (4587), 0x40 (5092), 0x80 (28) | 5092 | yes | `barline/bar-style` |
+| `MS` (others) | meflag (+10), bits 0x100 (1378), 0x200 (77), 0x400 (5), 0x1000 (3), 0x2000 (6304), 0x4000 (5314), 0x8000 (9) | 6304 | b | meaning not known |
+| `MS` (others) | dispBeats (+12) | 2137 | yes | printed `time` |
+| `MS` (others) | dispDivbeat (+14) | 2029 | yes | printed `time` |
+| `MS` (others) | dispFlags (+16), bits 0x2 (539), 0x4 (1119), 0x100 (5), 0x200 (5) | 1119 | yes | printed `time`: displayed, abbreviated, composite |
+| `MS` (others) | dispFlags (+16), bits 0x10 (63), 0x20 (93), 0x40 (125), 0x80 (142), 0x800 (6) | 142 | b | meaning not known |
+| `OC` (others) | channel (+0), bits 0x1 (5896), 0x2 (5653), 0x4 (5355), 0x8 (3423), 0x10 (35), 0x20 (3), 0x8000 (760) | 5896 | yes | `midi-channel`, where the program is |
+| `OC` (others) | channel (+0), bit 0x4000 | 254 | b | meaning not known |
+| `OC` (others) | program (+2) | 744 | yes | `midi-program` |
+| `PL` (others) | layer1 (+0) | 5516 | yes | `midi-instrument`, `score-instrument` |
+| `PL` (others) | layer2 (+2) | 5514 | yes | `midi-instrument`, `score-instrument` |
+| `PL` (others) | layer3 (+4) | 5441 | yes | `midi-instrument`, `score-instrument` |
+| `PL` (others) | layer4 (+6) | 5438 | yes | `midi-instrument`, `score-instrument` |
+| `PL` (others) | other1 (+8) | 5437 | c | instrument of chords / expressions |
+| `PL` (others) | other2 (+10) | 5429 | c | instrument of chords / expressions |
+| `PL` (others) | play (+12), bits 0x1 (1178), 0x2 (273), 0x4 (1188), 0x8 (273), 0x10 (1199), 0x20 (271), 0x40 (1190), 0x80 (271), 0x1000 (1367), 0x2000 (270), 0x4000 (1197), 0x8000 (271) | 1367 | c | play, mute, solo |
+| `PL` (others) | instrument (+0) | 657 | yes | `midi-instrument`, `score-instrument` |
+| `PL` (others) | play (+6), bits 0x1 (111), 0x2 (20) | 111 | c | play, mute, solo |
+| `oc` (others) | name (+0) | 7395 | yes | `instrument-name` |
+| `GF` (details) | frame1 (+0) | 1425 | yes | the notes of layer 1 |
+| `GF` (details) | clef (+0) | 3126 | yes | `clef` |
+| `GF` (details) | clef (+2) | 702 | yes | `clef` |
+| `GF` (details) | flags (+2), bits 0x1 (20), 0x10 (3), 0x20 (8), 0x40 (2) | 20 | b | meaning not known |
+| `GF` (details) | flags (+2), bit 0x400 | 50 | yes | clef list `CE` |
+| `GF` (details) | clefPercent (+4) | 10 | d | clef size |
+| `GF` (details) | frame1 (+4) | 4786 | yes | the notes of layer 1 |
+| `GF` (details) | frame1 (+6) | 1177 | yes | the notes of layer 1 |
+| `GF` (details) | madeNumber (+6) | 734 | yes | finds the later layers (`LL`) |
+| `GF` (details) | frame2 (+6) | 2151 | yes | layer 2 |
+| `GF` (details) | frame2 (+8) | 515 | yes | layer 2 |
+| `GF` (details) | flags (+8), bits 0x2 (11), 0x4 (11), 0x40 (3), 0x200 (734) | 734 | b | meaning not known |
+| `GF` (details) | flags (+8), bit 0x400 | 11 | yes | clef list `CE` |
+| `GF` (details) | frame3 (+8) | 201 | yes | layer 3 |
+| `GF` (details) | frame3 (+10) | 21 | yes | layer 3 |
+| `GF` (details) | frame4 (+10) | 155 | yes | layer 4 |
+| `GF` (details) | frame4 (+12) | 16 | yes | layer 4 |
+| `FR` (others) | startEntry (+0) | 7381 | yes | the notes of the measure |
+| `FR` (others) | startTime (+0) | 1412 | b | a change does not reach the output; the two measures compared stand as NotePad has them |
+| `FR` (others) | endEntry (+4) | 7382 | yes | the notes of the measure |
+| `FR` (others) | startEntry (+12) | 1250 | yes | the notes of the measure |
+| `FR` (others) | endEntry (+16) | 1748 | yes | the notes of the measure |
+| `DT` (others) | fontNumber (+0) | 4464 | part | decides words / dynamic / sign; the font itself is layout |
+| `DT` (others) | fontSize (+1) | 4492 | d | text size |
+| `DT` (others) | text (+0) | 896 | yes | `words`, `dynamics`, `rehearsal` |
+| `DT` (others) | style (+2) | 3612 | d | bold, italic |
+| `DT` (others) | value (+4) | 3882 | part | `sound` for the playback types of 7.9 |
+| `DT` (others) | aux (+6) | 2873 | yes | `sound tempo` |
+| `DT` (others) | playType (+10) | 3524 | part | `sound`; controller, pressure, wheel not written (c) |
+| `DT` (others) | flags (+11), bits 0x1 (21), 0x2 (23), 0x4 (3), 0x10 (2259), 0x40 (2286), 0x80 (2283) | 2286 | b | meaning not known |
+| `DT` (others) | flags (+11), bit 0x8 | 948 | yes | enclosure: `rehearsal` |
+| `DT` (others) | flags (+11), bit 0x20 | 1738 | yes | playback by a shape |
+| `DT` (others) | text (+12) | 4720 | yes | `words`, `dynamics`, `rehearsal` |
+| `IX` (others) | charMain (+0) | 2766 | yes | `articulations`, `ornaments`, `technical`, `fermata` |
+| `IX` (others) | fontMain (+2) | 691 | part | tells signs from words |
+| `IX` (others) | flags (+10), bits 0x1 (687), 0x2 (1814), 0x2000 (21) | 1814 | yes | side of the sign |
+| `IX` (others) | flags (+10), bits 0x8 (606), 0x10 (831) | 831 | d | centred, default height |
+| `IX` (others) | flags (+10), bits 0x20 (44), 0x40 (293), 0x80 (33), 0x200 (475), 0x1000 (1774), 0x4000 (2276) | 2276 | b | meaning not known |
+| `IX` (others) | charAlt (+12) | 2803 | yes | the same, sign below |
+| `IX` (others) | fontAlt (+14) | 691 | part | tells signs from words |
+| `IX` (others) | xMain (+16) | 546 | d | placement or look |
+| `IX` (others) | yMain (+18) | 1906 | d | placement or look |
+| `IX` (others) | yDefault (+20) | 2870 | d | placement or look |
+| `IX` (others) | playFlags (+22), bit 0x1 | 1406 | b | meaning not known |
+| `IX` (others) | playFlags (+22), bits 0x2 (251), 0x4 (260) | 260 | yes | the sign is a shape |
+| `IX` (others) | playFlags (+22), bits 0x8 (463), 0x10 (11), 0x20 (1329), 0x40 (1866) | 1866 | c | what the other playback words mean |
+| `IX` (others) | xAlt (+28) | 355 | d | placement or look |
+| `IX` (others) | yAlt (+30) | 1316 | d | placement or look |
+| `IX` (others) | shape (+32) | 235 | part | shapes that draw a word; other drawings have no element |
+| `IX` (others) | shapeAlt (+34) | 241 | part | as shape |
+| `IX` (others) | startTop (+36) | 18 | c | playback detail |
+| `IX` (others) | startBottom (+38) | 262 | c | playback detail |
+| `IX` (others) | durationTop (+40) | 1337 | c | playback detail |
+| `IX` (others) | durationBottom (+42) | 806 | c | playback detail |
+| `IX` (others) | velocityTop (+44) | 867 | c | playback detail |
+| `IX` (others) | velocityBottom (+46) | 866 | c | playback detail |
+| `DO` (others) | shape (+0) | 1264 | a | the drawing of a shape marking; only its playback is written |
+| `DO` (others) | value (+4) | 1264 | part | `sound` for the playback types of 7.9 |
+| `DO` (others) | flags (+10), bits 0x1 (16), 0x2 (623), 0x20 (13), 0x40 (13), 0x80 (13), 0x2000 (434) | 623 | part | playback type and shape flag: `sound` |
+| `DO` (others) | flags (+10), bits 0x100 (5), 0x400 (1), 0x1000 (3) | 5 | b | meaning not known |
+| `XS` (others) | shape (+0) | 2029 | c | playback curve |
+| `RT` (others) | text (+0) | 647 | yes | `words`, `segno`, `coda` |
+| `IV` (others) | char (+0) | 956 | yes | `harmony/kind` |
+| `IV` (others) | x (+2) | 517 | d | placement or look |
+| `IV` (others) | y (+4) | 357 | d | placement or look |
+| `IV` (others) | fontSize (+6) | 796 | d | text size |
+| `IV` (others) | flags (+10), bits 0x40 (2), 0x80 (7) | 7 | b | meaning not known |
+| `IV` (others) | flags (+10), bit 0x800 | 812 | yes | the character is a number |
+| `IK` (others) | note (+0) | 1022 | yes | `harmony/kind` |
+| `DF` (details) | playbackNote (+0) | 125 | yes | `midi-unpitched` |
+| `DF` (details) | staffPosition (+2) | 125 | yes | `display-step`, `display-octave` |
+| `DF` (details) | closedHead (+4) | 111 | yes | `notehead` |
+| `DF` (details) | openHead (+6) | 111 | yes | `notehead` |
+| `DL` (others) | name (+0) | 125 | a | name of a percussion map |
+| `DN` (details) | name (+0) | 125 | yes | `instrument-name` |
+| `MP` (others) | program (+0) | 6305 | yes | `midi-program` |
+| `MP` (others) | program (+0) | 6305 | yes | `midi-program` |
+| `MP` (others) | bank (+2) | 1 | yes | `midi-bank` |
+| `DY` (others) | expression (+0) | 5256 | yes | `direction` |
+| `DY` (others) | position (+2) | 5233 | yes | `direction/offset` |
+| `DY` (others) | y (+4) | 5268 | d | placement or look |
+| `DY` (others) | separate (+6) | 1505 | yes | `direction/offset` of one staff |
+| `DY` (others) | staff (+10) | 3908 | yes | the parts that get the `direction` |
+| `DY` (others) | flags (+11), bits 0x1 (169), 0x2 (236), 0x4 (1610) | 1610 | b | no effect on where it is shown |
+| `DY` (others) | flags (+11), bit 0x8 | 1490 | yes | separate placements |
+| `DY` (others) | flags (+11), bit 0x10 | 2896 | yes | staff or staff list |
+| `DY` (others) | flags (+11), bit 0x20 | 1397 | yes | shape marking |
+| `DY` (others) | flags (+11), bit 0x80 | 21 | yes | not shown, still plays |
+| `Mx` (others) | shape (+0) | 5204 | a | link; the `Sx` records are read directly |
+| `Sx` (others) | type (+0) | 2148 | yes | `slur`, `wedge`, `bracket`, `glissando`, `octave-shift` ... |
+| `Sx` (others) | flags (+2), bits 0x1 (2240), 0x8 (4), 0x20 (6), 0x400 (831) | 2240 | b | meaning not known |
+| `Sx` (others) | attach (+4) | 1703 | part | entry-bound or measure-bound shape |
+| `Sx` (others) | startStaff (+6) | 4634 | yes | the staff of the line |
+| `Sx` (others) | startMeasure (+8) | 5208 | yes | where it starts |
+| `Sx` (others) | start (+10) | 5196 | yes | where it starts |
+| `Sx` (others) | startX (+14) | 2146 | d | placement or look |
+| `Sx` (others) | startY (+16) | 2731 | part | side of a line |
+| `Sx` (others) | startConnect (+18) | 2738 | d | placement or look |
+| `Sx` (others) | startCurve (+20) | 2083 | d | curve shape |
+| `Sx` (others) | endStaff (+36) | 4633 | a | a line is written on its start staff |
+| `Sx` (others) | endMeasure (+38) | 5182 | yes | where it ends |
+| `Sx` (others) | end (+40) | 5212 | yes | where it ends |
+| `Sx` (others) | endX (+44) | 2115 | d | placement or look |
+| `Sx` (others) | endY (+46) | 2831 | d | placement or look |
+| `Sx` (others) | endConnect (+48) | 2844 | d | placement or look |
+| `Sx` (others) | endCurve (+50) | 2088 | d | curve shape |
+| `Ex` (details) | shape (+0) | 5037 | yes | `slur` |
+| `DC` (others) | staff (+0) | 2442 | yes | which parts show a `direction` |
+| `Dc` (others) | name (+0) | 2359 | a | name of a staff list |
+| `De` (others) | x (+0) | 4 | d | placement or look |
+| `De` (others) | y (+2) | 65 | d | placement or look |
+| `De` (others) | width (+4) | 118 | d | placement or look |
+| `De` (others) | height (+6) | 148 | d | placement or look |
+| `De` (others) | lineWidth (+8) | 313 | part | 0 = no frame |
+| `De` (others) | flags (+10), bits 0x1 (88), 0x2 (87), 0x4000 (49) | 88 | yes | `enclosure` shape |
+| `De` (others) | flags (+10), bits 0x100 (1), 0x800 (23), 0x1000 (50), 0x8000 (60) | 60 | b | meaning not known |
+| `dc` (others) | staff (+0) | 2513 | yes | which parts show a `direction` |
+| `95` (others) | adjust (+0) | 3591 | yes | `clef/line` |
+| `95` (others) | clefChar (+2) | 3591 | yes | `clef/sign`, `clef-octave-change` |
+| `95` (others) | clefYDisp (+4) | 3591 | d | placement or look |
+| `95` (others) | shapeID (+8) | 1241 | yes | `clef/sign` |
+| `IM` (details) | definition (+0) | 2962 | yes | the sign of `IX` |
+| `IM` (details) | x (+2) | 3294 | d | placement or look |
+| `IM` (details) | xLength (+4) | 66 | d | length of a wavy sign |
+| `IM` (details) | y (+6) | 3163 | part | the side of the sign; else placement |
+| `IM` (details) | yLength (+8) | 288 | d | length of an arpeggio |
+| `BR` (others) | oldCount (+0) | 1196 | b | leftover counter |
+| `BR` (others) | totalPasses (+2) | 667 | yes | `repeat times` |
+| `BR` (others) | target (+4) | 1425 | a | a backward `repeat` names no target |
+| `BR` (others) | x1 (+6) | 655 | d | placement or look |
+| `BR` (others) | y1 (+8) | 637 | d | placement or look |
+| `BR` (others) | flags (+10), bits 0x1 (124), 0x4 (23), 0x10 (70), 0x40 (523), 0x80 (366), 0x100 (157), 0x400 (242), 0x800 (820), 0x1000 (112) | 820 | b | jump action and trigger of a backward repeat: no element |
+| `BR` (others) | x2 (+18) | 773 | d | placement or look |
+| `BR` (others) | y2 (+20) | 906 | d | placement or look |
+| `EE` (others) | pass (+0) | 317 | yes | `ending number` |
+| `ve` (details) | number (+0) | 1654 | yes | `lyric` |
+| `ve` (details) | syllable (+2) | 1788 | yes | `lyric/text` |
+| `ve` (details) | x (+4) | 699 | d | placement or look |
+| `ve` (details) | y (+6) | 351 | d | placement or look |
+| `ve` (details) | wext (+8) | 152 | yes | `lyric/extend` |
+| `ES` (others) | staffList (+0) | 939 | part | staves that show the ending |
+| `ES` (others) | target (+2) | 753 | yes | `ending` stop or discontinue |
+| `ES` (others) | x1 (+4) | 1120 | d | placement or look |
+| `ES` (others) | x2 (+6) | 948 | d | placement or look |
+| `ES` (others) | hookY (+8) | 984 | d | placement or look |
+| `ES` (others) | flags (+10), bits 0x1 (125), 0x8 (112), 0x1000 (510), 0x2000 (404) | 510 | b | meaning not known |
+| `ES` (others) | flags (+10), bits 0x10 (178), 0x20 (32), 0x40 (152), 0x400 (494), 0x800 (2) | 494 | part | jump action and trigger: form of the `ending` |
+| `ES` (others) | rightHookY (+14) | 1010 | yes | `ending type` |
+| `ES` (others) | p2 (+16) | 1188 | d | placement or look |
+| `ES` (others) | rightEnd (+18) | 1147 | yes | `ending type` |
+| `ES` (others) | y (+20) | 1159 | d | placement or look |
+| `ET` (others) | text (+0) | 1565 | yes | `ending` text |
+| `TP` (details) | symbolicNum (+0) | 96 | yes | `time-modification` |
+| `TP` (details) | symbolicDur (+2) | 297 | yes | `time-modification` |
+| `TP` (details) | refNum (+4) | 122 | yes | `time-modification` |
+| `TP` (details) | refDur (+6) | 319 | yes | `time-modification` |
+| `TP` (details) | lastEntry (+8) | 1482 | yes | end of the tuplet |
+| `TP` (details) | numberX (+10) | 313 | d | placement or look |
+| `TP` (details) | numberY (+12) | 902 | d | placement or look |
+| `TP` (details) | bracketX (+14) | 79 | d | placement or look |
+| `TP` (details) | bracketY (+16) | 744 | d | placement or look |
+| `TP` (details) | flags (+18), bits 0x1 (18), 0x1000 (37), 0x2000 (105), 0x8000 (611) | 611 | yes | `tuplet` bracket, number |
+| `TP` (details) | flags (+18), bits 0x10 (74), 0x80 (131), 0x100 (44), 0x200 (13), 0x400 (53), 0x800 (7), 0x4000 (42) | 131 | b | look of the tuplet |
+| `TP` (details) | hookLeft (+20) | 666 | d | placement or look |
+| `TP` (details) | hookRight (+24) | 666 | d | placement or look |
+| `ED` (details) | expression (+0) | 1252 | yes | `direction` at the note |
+| `ED` (details) | x (+2) | 1262 | d | placement or look |
+| `ED` (details) | y (+4) | 1209 | d | placement or look |
+| `ED` (details) | flags (+8), bits 0x10 (16), 0x20 (14), 0x40 (14), 0x80 (14), 0x100 (77), 0x800 (7) | 77 | b | meaning not known |
+| `ED` (details) | flags (+8), bit 0x8000 | 90 | yes | text or shape marking |
+| `LL` (details) | frame (+0) | 1160 | yes | layers 2 to 4 of 3.x |
+| `LL` (details) | madeNumber (+6) | 1203 | a | link |
+| `LL` (details) | flag (+8), bits 0x2 (9), 0x4 (9), 0x40 (23), 0x200 (1203), 0x400 (1) | 1203 | b | meaning not known |
+| `PD` (others) | midi (+0) | 42 | c | MIDI dump |
+| `DS` (others) | map (+0) | 125 | yes | `unpitched`, `score-instrument` |
+| `DS` (others) | inputs (+2) | 31 | yes | `unpitched`, `score-instrument` |
+| `Ch` (details) | root (+0), bits 0x1 (740), 0x2 (716), 0x4 (745), 0x8 (1), 0x100 (121), 0x200 (45), 0x400 (45), 0x800 (45) | 745 | yes | `root`, `bass` step and alter |
+| `Ch` (details) | root (+0), bit 0x20 | 95 | c | played |
+| `Ch` (details) | root (+0), bit 0x40 | 13 | yes | shown |
+| `Ch` (details) | root (+0), bit 0x80 | 100 | b | meaning not known |
+| `Ch` (details) | root (+0), bits 0x1000 (2), 0x2000 (405), 0x4000 (29), 0x8000 (72) | 405 | part | suffix bits that change `kind`; others not known |
+| `Ch` (details) | bass (+2), bits 0x1 (90), 0x2 (104), 0x4 (130), 0x100 (139), 0x200 (131), 0x400 (131), 0x800 (131) | 139 | yes | `root`, `bass` step and alter |
+| `Ch` (details) | bass (+2), bit 0x20 | 43 | c | played |
+| `Ch` (details) | bass (+2), bit 0x40 | 119 | yes | shown |
+| `Ch` (details) | bass (+2), bit 0x80 | 27 | b | meaning not known |
+| `Ch` (details) | bass (+2), bits 0x4000 (1), 0x8000 (6) | 6 | part | suffix bits that change `kind`; others not known |
+| `Ch` (details) | suffix (+4) | 662 | yes | `harmony/kind` |
+| `Ch` (details) | x (+6) | 458 | d | placement or look |
+| `Ch` (details) | y (+8) | 155 | d | placement or look |
+| `IN` (others) | name (+0) | 698 | yes | `part-name` |
+| `RU` (others) | x (+0) | 145 | d | placement or look |
+| `RU` (others) | pass (+2) | 260 | yes | `sound` of the jump |
+| `RU` (others) | target (+4) | 282 | yes | `sound` of the jump |
+| `RU` (others) | repeatNumber (+6) | 578 | yes | `direction` |
+| `RU` (others) | y (+8) | 47 | d | placement or look |
+| `RU` (others) | flags (+10), bits 0x1 (323), 0x4 (10), 0x80 (39), 0x100 (4), 0x1000 (117), 0x2000 (128), 0x4000 (31) | 323 | b | meaning not known |
+| `RU` (others) | flags (+10), bits 0x8 (16), 0x10 (45), 0x20 (5), 0x40 (133), 0x200 (66), 0x400 (297), 0x800 (142) | 297 | yes | jump action and trigger: `sound`, `words` |
+| `in` (others) | name (+0) | 524 | yes | `part-abbreviation` |
+| `CP` (others) | volume (+0) | 226 | yes | `midi-instrument/volume` |
+| `CP` (others) | pan (+4) | 374 | yes | `midi-instrument/pan` |
+| `CH` (details) | root (+0), bits 0x1 (393), 0x2 (382), 0x4 (396), 0x8 (2), 0x10 (1), 0x100 (56), 0x200 (14), 0x400 (14), 0x800 (14) | 396 | yes | `root`, `bass` step and alter |
+| `CH` (details) | root (+0), bit 0x20 | 26 | c | played |
+| `CH` (details) | root (+0), bit 0x40 | 7 | yes | shown |
+| `CH` (details) | root (+0), bit 0x80 | 24 | b | meaning not known |
+| `CH` (details) | root (+0), bits 0x1000 (7), 0x2000 (118), 0x4000 (7), 0x8000 (21) | 118 | part | suffix bits that change `kind`; others not known |
+| `CH` (details) | bass (+2), bits 0x1 (32), 0x2 (38), 0x4 (54), 0x100 (19), 0x200 (16), 0x400 (16), 0x800 (16) | 54 | yes | `root`, `bass` step and alter |
+| `CH` (details) | bass (+2), bit 0x20 | 17 | c | played |
+| `CH` (details) | bass (+2), bit 0x40 | 75 | yes | shown |
+| `CH` (details) | bass (+2), bit 0x80 | 61 | b | meaning not known |
+| `CH` (details) | bass (+2), bits 0x1000 (1), 0x2000 (1), 0x4000 (1), 0x8000 (1) | 1 | part | suffix bits that change `kind`; others not known |
+| `CH` (details) | suffix (+4) | 377 | yes | `harmony/kind` |
+| `CH` (details) | x (+6) | 160 | d | placement or look |
+| `CH` (details) | y (+8) | 144 | d | placement or look |
+| `TU` (others) | count (+0) | 387 | yes | composite `time` |
+| `ch` (details) | number (+0) | 123 | yes | `lyric` |
+| `ch` (details) | syllable (+2) | 312 | yes | `lyric/text` |
+| `ch` (details) | x (+4) | 60 | d | placement or look |
+| `ch` (details) | y (+6) | 31 | d | placement or look |
+| `ch` (details) | wext (+8) | 59 | yes | `lyric/extend` |
+| `ac` (details) | noteId (+0) | 161 | c | performance data |
+| `ac` (details) | startDelta (+2) | 129 | c | performance data |
+| `ac` (details) | endDelta (+4) | 256 | c | performance data |
+| `ac` (details) | keyDelta (+6) | 101 | c | performance data |
+| `ac` (details) | velocity (+8) | 264 | c | performance data |
+| `IO` (others) | staff (+0) | 1 | b | which marking uses the list |
+| `ME` (details) | position (+0) | 186 | c | continuous MIDI data |
+| `ME` (details) | status (+4) | 172 | c | continuous MIDI data |
+| `ME` (details) | controller (+6) | 191 | c | continuous MIDI data |
+| `ME` (details) | value (+8) | 203 | c | continuous MIDI data |
+| `io` (others) | staff (+0) | 9 | b | which marking uses the list |
+| `AC` (others) | position (+0) | 36 | yes | `direction/offset` |
+| `AC` (others) | ratio (+4) | 142 | yes | `sound tempo`, hidden `metronome` |
+| `AC` (others) | unit (+8) | 0 | yes | `sound tempo` (one value in all files) |
+| `AC` (others) | flags (+10), bit 0x1 | 95 | yes | relative or absolute tempo |
+| `AC` (others) | flags (+10), bit 0x8000 | 8 | b | meaning not known |
+| `CE` (others) | clef (+0) | 149 | yes | mid-measure `clef` |
+| `CE` (others) | position (+2) | 149 | yes | place of the mid-measure `clef` |
+| `CE` (others) | yOffset (+4) | 23 | d | placement or look |
+| `CE` (others) | percent (+6) | 0 | d | clef size |
+| `FL` (details) | key (+0) | 50 | yes | `key` of one staff |
+| `FL` (details) | beats (+2) | 41 | yes | `time` of one staff |
+| `FL` (details) | beatLength (+4) | 41 | yes | `time` of one staff |
+| `FL` (details) | flags (+8), bits 0x400 (40), 0x800 (21) | 40 | yes | own time / own key of a staff |
+| `se` (details) | number (+0) | 51 | yes | `lyric` |
+| `se` (details) | syllable (+2) | 74 | yes | `lyric/text` |
+| `se` (details) | x (+4) | 17 | d | placement or look |
+| `se` (details) | y (+6) | 9 | d | placement or look |
+| `se` (details) | wext (+8) | 15 | yes | `lyric/extend` |
+| `ms` (others) | dispBeats (+4) | 16 | yes | printed `time` |
+| `ms` (others) | dispDivbeat (+6) | 14 | yes | printed `time` |
+| `ms` (others) | flags (+8), bit 0x2 | 16 | yes | `time symbol` |
+| `CD` (details) | noteId (+0) | 16 | yes | `note/staff` (grand staff) |
+| `CD` (details) | staff (+2) | 39 | yes | `note/staff` (grand staff) |
+| `TL` (others) | unit (+0) | 26 | yes | composite `time` |
+| `TL` (others) | one (+2) | 0 | b | always 1 |
+| `Lx` (details) | shape (+0) | 38 | a | link; the `Sx` record is what is read |
+| entry | duration | 7352 | yes | `duration`, `type`, `dot` |
+| entry | manual position (+16) | 4117 | d | placement or look |
+| entry flag | SETBIT | 0 | a | slot is valid |
+| entry flag | NOTEBIT | 6665 | yes | note or `rest` |
+| entry flag | CNTLRBIT | 111 | yes | second `voice` starts |
+| entry flag | CNTLBIT | 111 | yes | `voice` |
+| entry flag | 0x08000000 | 11 | b | 32 hidden notes in 2 compared files take no space |
+| entry flag | CHORDBIT | 1252 | a | link to `CH` |
+| entry flag | 0x02000000 | 25 | b | 34 of 59 are notes with an ornament sign that do not play |
+| entry flag | FLOATREST | 6621 | yes | rest without a place |
+| entry flag | GRACENOTE | 371 | yes | `grace` |
+| entry flag | NOTEDTAIL | 872 | a | link to note details |
+| entry flag | IMRKDTAIL | 3460 | a | link to `IM` |
+| entry flag | TEXTDTAIL | 1823 | a | link to lyrics |
+| entry flag | TUPLSTART | 1512 | a | link to `TP` |
+| entry flag | PRFMDATA | 303 | c | link to `ac` |
+| entry flag | IGNOREBIT | 1172 | yes | `print-object="no"` |
+| entry flag | BMEXTDTAIL | 55 | d | beam extension |
+| entry flag | FLIPTIE | 1576 | yes | `tied orientation` |
+| entry flag | SPECIALALTS | 601 | d | shape of ties and dots (`Ts`, `Te`, `do`) |
+| entry flag | BEATBIT | 6979 | yes | `beam` |
+| entry flag | SECBEAMBIT | 13 | e | secondary beam break (`sB`) |
+| entry flag | FREEZSTEM | 2017 | yes | `stem` |
+| entry flag | STEMDTAIL | 674 | d | link to stem and beam records |
+| entry flag | CROSUPBIT | 54 | a | link to `CD` |
+| entry flag | REVUPSTEMBIT | 38 | d | reverses a stem the reader chooses |
+| entry flag | REVDWSTEMBIT | 46 | d | reverses a stem the reader chooses |
+| entry flag | DBLSTEMBIT | 56 | yes | `stem` double |
+| entry flag | SPLITBIT | 119 | e | split stem: MusicXML has only `double` |
+| entry flag | UPSTEMBIT | 7127 | part | `stem` where frozen or a tie side is fixed; else the reader chooses |
+| extended entry flag | 0x0001 | 1271 | a | link to `ED` |
+| extended entry flag | 0x0004 | 623 | a | recompute accidentals: no effect seen |
+| extended entry flag | 0x0008 | 1080 | a | tuplet member, repeats `TP` |
+| extended entry flag | 0x0010 | 1508 | b | rest that fills the measure (inferred) |
+| extended entry flag | 0x0020 | 4844 | a | link to `Ex` |
+| extended entry flag | 0x0040 | 2 | a | no ledger lines: no element |
+| extended entry flag | 0x0080 | 2363 | a | order of the notes |
+| extended entry flag | 0x0100 | 54 | yes | `grace slash` |
+| extended entry flag | 0x0200 | 50 | b | meaning not known |
+| extended entry flag | 0x0400 | 699 | yes | `cue` |
+| extended entry flag | 0x0800 | 110 | d | takes no space (`print-spacing`) |
+| extended entry flag | 0x1000 | 780 | a | beaming by hand; `BEATBIT` says the result |
+| note | tone steps | 7376 | yes | `pitch/step`, `octave` |
+| note | alteration | 6163 | yes | `pitch/alter`, `accidental` |
+| note flag | TSBIT | 3038 | yes | `tie`, `tied` |
+| note flag | TEBIT | 3004 | yes | `tie`, `tied` |
+| note flag | CROSSBIT | 53 | yes | `note/staff` (with `CD`) |
+| note flag | UPSECBIT | 1848 | d | side of a second |
+| note flag | DWSECBIT | 1848 | d | side of a second |
+| note flag | UPSPBIT | 60 | e | half of a split stem |
+| note flag | ACCIBIT | 6154 | yes | `accidental` |
+| note flag | PARENACCI | 407 | yes | `accidental parentheses` |
+| note flag | 0x00400000 | 12 | yes | `cue` |
+| note flag | 0x00200000 | 99 | b | all on hidden entries |
+| note flag | note ID (0x001F0000) | 3873 | a | link to note details |
+| note flag | 0x00000080 | 11 | b | with 0x00400000 and an ornament sign |
+| note flag | FREEZEACCI | 276 | a | `ACCIBIT` then holds as it is |
+
+<!-- export:end -->
+

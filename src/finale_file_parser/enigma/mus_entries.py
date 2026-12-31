@@ -97,6 +97,8 @@ _IGNOREBIT = 0x00008000
 _FREEZSTEM = 0x00000100
 """The stem direction is frozen to UPSTEMBIT (spec 5.1)."""
 _DBLSTEMBIT = 0x00000004
+_FLIPTIE = 0x00002000
+"""The side of the entry's ties is fixed to the stem bit: up is over, down is under."""
 _X_GRACE_SLASH = 0x0100
 """Extended flag: this grace note has a slash (spec 5.2)."""
 _X_SILENT = 0x0400
@@ -418,6 +420,8 @@ def _entry_record(stream: bytes, offset: int, stored_count: int, order: ByteOrde
         fields["freezeStem"] = ""
     if flag & _DBLSTEMBIT:
         fields["dblStem"] = ""
+    if flag & _FLIPTIE:
+        fields["flipTie"] = ""
     if flag & _IGNOREBIT:
         # EnigmaXML's `<isHidden/>`.
         fields["isHidden"] = ""
