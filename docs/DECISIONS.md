@@ -2742,7 +2742,8 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Between voices and staves.** A slur into another layer, or into the other staff of a grand staff, is written where it
   belongs, as NotePad does (301 of 301 and 271 of 275). Numbers are given over both staves together, and a stop may stand
   before its start in the file, as MusicXML allows. Between two parts it cannot be written (10 slurs).
-- **On one note.** A slur from a note to itself has its start and its stop there (NotePad 239 of 239). MuseScore 4.7 ignores it.
+- **On one note.** A slur from a note to itself has its start and its stop there (NotePad 239 of 239). MuseScore 4.7 draws a
+  short curve behind the note, but drops it when the score is saved.
 - A slur backwards in time is not written (NotePad writes 9).
 
 ## 2026-12-31 — DECIDED: a lyric line reaches the notes that begin before its stored end (goal 2, lines 4)
@@ -2775,6 +2776,7 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - Type 39 names the last note of a word extension. Where such a shape exists the lyric line ends there, and the estimate
   from the length is not used (the length is only 1 in those files).
 - User-made line styles (word 40) are not read.
+- MuseScore 4.7 draws the hook of `line-end="down"` upwards. The value is NotePad's and is kept.
 
 ## 2026-12-31 — DECIDED: small notes and notes that are not played (goal 2, lines 7)
 
@@ -2795,4 +2797,5 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - A tremolo sign stored twice on one note is written once; NotePad repeats it.
 - **Ties:** a stored tie end also counts where a tie on that pitch is still open in the layer, although another note stands
   between or the end is in the other voice. This brings back the 8 ends the rule of music 1 had lost.
-- **Not needed:** no file has a fermata of another shape or a stem `none` in NotePad's export (0 of 7,395).
+- **Not needed:** no file has a fermata of another shape or a stem `none` in NotePad's export (0 of 7,395). The 40 entries whose stem is
+  replaced by an empty shape (`SU`/`sl` 0) are the whole notes of tremolos, which have no stem anyway.
