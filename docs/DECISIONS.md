@@ -2712,3 +2712,11 @@ with no entries, the only such case in the collection; Finale's file does hold t
 
 - Bits 4-7 of the last `MS` word: none, double, dashed, heavy and final barlines, until now only double. In files
   from 2001 on the last measure gets the final barline where it stores the ordinary one, as Finale draws it.
+
+## 2026-12-31 — DECIDED: a hairpin stands where the file puts it (goal 2, lines 1)
+
+- The ends of a `<wedge>` are the stored positions, rounded to the score's divisions, no longer snapped to notes (this
+  replaces the snapping of 2026-12-14, which was taken from a few re-entries). NotePad writes the stored position in 22,574 of 22,589 ends
+  that can be paired one to one; the 15 others lie past the end of their measure or are stale. A position past the
+  measure is the measure's end.
+- `<offset>` keeps a position between two notes; a reader that knows only notes takes the nearest one.

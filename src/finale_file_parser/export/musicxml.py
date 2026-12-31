@@ -1180,60 +1180,19 @@ def _append_tempos(
 
 
 def _wedge_positions(measure: Measure, divisions: int) -> list[tuple[Wedge, int, bool]]:
-    """Each wedge end as `(wedge, position in divisions, at the measure's end)`.
+    """Each wedge end as `(wedge, position in divisions, at the measure's end)`, in stored order.
 
-    The source places a hairpin end by a graphical position that falls between notes, and a
-    MuseScore re-entry of the same pieces puts it on a note: a start goes to the last note start
-    at or before its position and a stop to the first note start at or after it, else to the end
-    of the measure (6 hairpins in one 3/4 piece, ends at 0.0 and 3.0 quarters against source
-    positions 0.0-0.55 and 2.2-2.9; "nearest note" got 2 of the 6 stops wrong). Only notes count,
-    not rests. A stop in its start's measure is moved past the start. The first voice gives the note
-    starts and the measure's length.
+    The stored position is written as it is, on a note or between two: Finale NotePad 2012 does
+    so (22,574 of 22,589 ends within a 64th of it). A position past the end of
+    the measure is the measure's end. Two ends that fall on one division keep the order the file
+    gives them, a stop before a start where even that is equal.
     """
-    onsets: list[int] = []
-    cursor = 0
-    if measure.voices:
-        for event in measure.voices[0].events:
-            if event.pitches:
-                onsets.append(cursor)
-            cursor += _duration_in_divisions(event.duration, divisions)
-    total = cursor
-    spots: list[tuple[Wedge, int]] = []
-    for wedge in measure.wedges:
-        target = wedge.offset * 4 * divisions
-        if wedge.kind == "stop":
-            at = next((onset for onset in onsets if onset >= target), total)
-        else:
-            at = max((onset for onset in onsets if onset <= target), default=0)
-        spots.append((wedge, at))
-    # A start never moves before a stop that precedes it in the source: a diminuendo that begins
-    # where a crescendo ends would otherwise snap back past that end on a long note. Not when
-    # that would push it to the measure's end (one note held through both): it then shares the
-    # note with the hairpin before it, as the re-entries draw it, under its own number.
-    bounded: list[tuple[Wedge, int]] = []
-    for wedge, at in spots:
-        if wedge.kind != "stop":
-            floor = max(
-                [a for s, a in spots if s.kind == "stop" and s.offset <= wedge.offset] or [0]
-            )
-            if at < floor < total:
-                at = floor
-        bounded.append((wedge, at))
-    spots = bounded
-    out: list[tuple[Wedge, int]] = []
-    for wedge, at in spots:
-        if wedge.kind == "stop":
-            # A start of this number placed earlier in the measure opens the hairpin this stop ends.
-            starts = [
-                a
-                for s, a in spots
-                if s.kind != "stop" and s.number == wedge.number and s.offset < wedge.offset
-            ]
-            if starts and at <= max(starts):
-                at = next((onset for onset in onsets if onset > max(starts)), total)
-        out.append((wedge, at))
-    ordered = sorted(out, key=lambda end: (end[1], end[0].kind != "stop"))
-    return [(wedge, at, at >= total and wedge.kind == "stop") for wedge, at in ordered]
+    total = _voice_length(measure.voices[0], divisions) if measure.voices else 0
+    out: list[tuple[Wedge, int, bool]] = []
+    for wedge in sorted(measure.wedges, key=lambda end: (end.offset, end.kind != "stop")):
+        at = min(round(wedge.offset * 4 * divisions), total)
+        out.append((wedge, at, at >= total and wedge.kind == "stop"))
+    return out
 
 
 def _append_wedges(

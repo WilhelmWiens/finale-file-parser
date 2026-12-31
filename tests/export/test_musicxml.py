@@ -900,16 +900,16 @@ def test_the_work_number_precedes_the_work_title() -> None:
     assert [(c.tag, c.text) for c in work] == [("work-number", "Nr. 8"), ("work-title", "Song")]
 
 
-def test_wedge_ends_snap_to_notes_and_a_final_stop_follows_the_notes() -> None:
+def test_wedge_ends_stay_where_they_are_stored_and_a_final_stop_follows_the_notes() -> None:
     from finale_file_parser.ir import Wedge
 
-    notes = [_note() for _ in range(4)]
+    notes = [_note(duration=Fraction(1, 8), written_duration=Fraction(1, 8)) for _ in range(8)]
     measure = Measure(
         number=1,
         voices=(Voice(number=1, events=tuple(notes)),),
         wedges=(
-            Wedge("crescendo", 1, Fraction(422, 4096)),  # just after the first note: snaps to it
-            Wedge("stop", 1, Fraction(3900, 4096)),  # past the last note: the measure's end
+            Wedge("crescendo", 1, Fraction(1024 + 512, 4096)),  # between two notes
+            Wedge("stop", 1, Fraction(4500, 4096)),  # past the measure: its end
         ),
     )
     root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
@@ -918,7 +918,7 @@ def test_wedge_ends_snap_to_notes_and_a_final_stop_follows_the_notes() -> None:
     assert [w.get("type") for w in wedges] == ["crescendo", "stop"]
     assert children.index("direction") < children.index("note")
     assert children[-1] == "direction"  # the stop comes after the notes
-    assert all(d.find("offset") is None for d in root.iter("direction"))
+    assert [d.findtext("offset") for d in root.iter("direction")] == ["3", None]
 
 
 def test_overlapping_wedges_on_one_staff_get_different_numbers() -> None:
@@ -956,8 +956,8 @@ def test_overlapping_wedges_on_one_staff_get_different_numbers() -> None:
     assert [(w.kind, w.number) for w in wedges[(1, 2)]] == [("crescendo", 2)]
 
 
-def test_a_wedge_start_never_moves_before_the_stop_it_follows() -> None:
-    """Dotted halves: a diminuendo from 1.4 quarters would floor to 0, before the stop at 1.5."""
+def test_wedge_ends_on_one_division_keep_their_stored_order() -> None:
+    """Dotted halves, two divisions to a quarter: the stop at 1.37 and the start at 1.42 meet."""
     from finale_file_parser.ir import Wedge
 
     long = _note(duration=Fraction(3, 8), written_duration=Fraction(3, 8), dots=1)
