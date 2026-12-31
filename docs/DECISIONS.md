@@ -3056,7 +3056,7 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Split stems** (`SPLITBIT`, `UPSPBIT`) are decided per note, not written as `double` throughout. A single note has
   both stems (`double`); in a chord a note with `UPSPBIT` is `up`, another `down`. This is what the bits say, and
   NotePad writes it so on 4,743 of 4,743 notes of the 119 files. The stem is per `<note>` in MusicXML; a reader that
-  draws one stem per chord (MuseScore) takes one of them.
+  draws one stem per chord takes one of them. MuseScore 4.7.5 takes the first note's and ignores `double`.
 - **Secondary beam breaks** (`sB`, 10 bytes): where the first word is not zero, every beam from the second on restarts
   at that note. Three payloads exist (13 files); which byte stands for which beam level cannot be told from them, so
   no level is picked. A record with a zero first word is left alone (one case, without effect).
