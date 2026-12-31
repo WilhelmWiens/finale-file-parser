@@ -33,6 +33,7 @@ from finale_file_parser.ir import (
     Pitch,
     Score,
     Sign,
+    SlideEnd,
     SlurEnd,
     TimeSignature,
     TupletMark,
@@ -81,8 +82,8 @@ _LOWER_VOICE_BASE = 4
 """Voice numbers of a grand staff's lower staff start after the upper's four layers."""
 
 _LOWER_NUMBER_BASE = 8
-"""Wedge and octave line numbers of the lower staff start here, so the two staves of one part never
-share a number while both have one open."""
+"""Numbers of wedges and drawn lines on the lower staff start here, so the two staves of one part
+never share a number while both have one open."""
 
 
 @dataclass(frozen=True)
@@ -706,7 +707,11 @@ _INVISIBLE_TEXT = "\u200b"
 """A zero-width space: text for a lyric that exists only to end the line before it."""
 
 
-def _with_extension_roles(part: Part, slurs: dict[int, tuple[SlurEnd, ...]]) -> Part:
+def _with_extension_roles(
+    part: Part,
+    slurs: dict[int, tuple[SlurEnd, ...]],
+    slides: dict[int, tuple[SlideEnd, ...]] | None = None,
+) -> Part:
     """`part` with its slurs numbered and each lyric extension given its extent: start, continue,
     stop.
 
@@ -747,7 +752,9 @@ def _with_extension_roles(part: Part, slurs: dict[int, tuple[SlurEnd, ...]]) -> 
             for lyric in event.lyrics:
                 if not lyric.extend or event.is_rest:
                     continue
-                limit = _reached(places[voice_number], position, lyric.extend_length)
+                limit = lyric.extend_events or _reached(
+                    places[voice_number], position, lyric.extend_length
+                )
                 held: list[Event] = []
                 ended_at: int | None = None
                 for index in range(position + 1, len(stream)):
@@ -782,7 +789,7 @@ def _with_extension_roles(part: Part, slurs: dict[int, tuple[SlurEnd, ...]]) -> 
                         Lyric(number=lyric.number, text=_INVISIBLE_TEXT, hidden=True),
                     )
     _offset_verse_numbers(streams, replaced)
-    if not replaced and not slurs:
+    if not replaced and not slurs and not slides:
         return part
     return replace(
         part,
@@ -792,7 +799,9 @@ def _with_extension_roles(part: Part, slurs: dict[int, tuple[SlurEnd, ...]]) -> 
                 voices=tuple(
                     replace(
                         voice,
-                        events=tuple(_rebuilt(event, replaced, slurs) for event in voice.events),
+                        events=tuple(
+                            _rebuilt(event, replaced, slurs, slides or {}) for event in voice.events
+                        ),
                     )
                     for voice in measure.voices
                 ),
@@ -806,12 +815,15 @@ def _rebuilt(
     event: Event,
     lyrics: dict[int, tuple[Lyric, ...]],
     slurs: dict[int, tuple[SlurEnd, ...]],
+    slides: dict[int, tuple[SlideEnd, ...]],
 ) -> Event:
     changes: dict[str, object] = {}
     if id(event) in lyrics:
         changes["lyrics"] = lyrics[id(event)]
     if id(event) in slurs:
         changes["slurs"] = slurs[id(event)]
+    if id(event) in slides:
+        changes["slides"] = slides[id(event)]
     return replace(event, **changes) if changes else event  # type: ignore[arg-type]
 
 
@@ -825,17 +837,17 @@ _Moment = tuple[int, Fraction]
 
 @dataclass(frozen=True)
 class _SlurPlace:
-    """One stored slur end: when it is, in which voice, and where in writing order."""
+    """One stored end of a slur or slide: when it is, in which voice, and where in writing order."""
 
-    end: SlurEnd
+    end: SlurEnd | SlideEnd
     moment: _Moment
     voice: tuple[int, int]
     written: int
     event: int
 
 
-def _slur_places(parts: tuple[Part, ...]) -> list[_SlurPlace]:
-    """Every slur end of one output part, in writing order."""
+def _slur_places(parts: tuple[Part, ...], slides: bool) -> list[_SlurPlace]:
+    """Every slur end of one output part, or every slide end, in writing order."""
     out: list[_SlurPlace] = []
     for index in range(max((len(part.measures) for part in parts), default=0)):
         for staff, part in enumerate(parts):
@@ -844,7 +856,7 @@ def _slur_places(parts: tuple[Part, ...]) -> list[_SlurPlace]:
             for voice in part.measures[index].voices:
                 onset = voice.offset
                 for event in voice.events:
-                    for end in event.slurs:
+                    for end in event.slides if slides else event.slurs:
                         moment = (index, onset)
                         line = (staff, voice.number)
                         out.append(_SlurPlace(end, moment, line, len(out), id(event)))
@@ -861,12 +873,11 @@ def _slur_spans(places: list[_SlurPlace]) -> list[tuple[_SlurPlace, _SlurPlace]]
     spans: list[tuple[_SlurPlace, _SlurPlace]] = []
     for ends in by_shape.values():
         start: _SlurPlace | None = None
-        for place in sorted(ends, key=lambda p: (p.moment, p.written)):
+        for place in sorted(ends, key=lambda p: (p.moment, p.end.role != "start", p.written)):
             if place.end.role == "start":
                 start = place
             elif start is not None:
-                if start.moment < place.moment or start.voice == place.voice:
-                    spans.append((start, place))
+                spans.append((start, place))
                 start = None
     return spans
 
@@ -879,13 +890,27 @@ def _number_slurs(*parts: Part) -> dict[int, tuple[SlurEnd, ...]]:
     slur into an earlier voice has its stop written before its start, and a part with no overlap
     uses 1 throughout. A slur that finds all 16 taken is dropped.
     """
-    places = _slur_places(parts)
+    return {
+        event: tuple(end for end in ends if isinstance(end, SlurEnd))
+        for event, ends in _numbered(_slur_places(parts, slides=False)).items()
+    }
+
+
+def _number_slides(*parts: Part) -> dict[int, tuple[SlideEnd, ...]]:
+    """As `_number_slurs`, for the glissando and slide lines."""
+    return {
+        event: tuple(end for end in ends if isinstance(end, SlideEnd))
+        for event, ends in _numbered(_slur_places(parts, slides=True)).items()
+    }
+
+
+def _numbered(places: list[_SlurPlace]) -> dict[int, tuple[SlurEnd | SlideEnd, ...]]:
     spans = _slur_spans(places)
     busy_until: dict[int, int] = {}
     order: dict[int, int] = {}
     for place in places:
         order.setdefault(place.event, len(order))
-    out: dict[int, list[SlurEnd]] = {event: [] for event in order}
+    out: dict[int, list[SlurEnd | SlideEnd]] = {event: [] for event in order}
 
     def reach(span: tuple[_SlurPlace, _SlurPlace]) -> tuple[int, int]:
         # Two steps to an event: its stops are written before its starts.
@@ -1038,10 +1063,11 @@ def _append_part(
 ) -> None:
     """One `<part>`; with `lower`, a grand staff: `part` is staff 1 and `lower` staff 2."""
     element = ET.SubElement(root, "part", id=part.id)
-    slurs = _number_slurs(part) if lower is None else _number_slurs(part, lower)
-    part = _with_extension_roles(part, slurs)
+    staves = (part,) if lower is None else (part, lower)
+    slurs, slides = _number_slurs(*staves), _number_slides(*staves)
+    part = _with_extension_roles(part, slurs, slides)
     if lower is not None:
-        lower = _with_extension_roles(lower, slurs)
+        lower = _with_extension_roles(lower, slurs, slides)
     divisions = _divisions_for(part, lower)
     pickup = _is_pickup(part)
     first = True
@@ -1304,6 +1330,38 @@ def _append_wedges(
         _put_staff(direction, staff)
 
 
+def _append_lines(
+    element: ET.Element,
+    measure: Measure,
+    divisions: int,
+    *,
+    late: bool,
+    staff: int | None = None,
+) -> None:
+    """Emit this staff's drawn line ends: `<dashes>` for a dashed line without hooks, else
+    `<bracket>`, both as Finale NotePad 2012 writes them. Placed like a hairpin's ends."""
+    total = _music_end(measure, divisions)
+    for line in sorted(measure.lines, key=lambda end: (end.offset, end.role != "stop")):
+        at = min(round(line.offset * 4 * divisions), total)
+        at_end = at >= total and line.role == "stop"
+        if at_end != late:
+            continue
+        direction = ET.SubElement(
+            element, "direction", placement="above" if line.above else "below"
+        )
+        kind = ET.SubElement(direction, "direction-type")
+        mark = ET.SubElement(kind, "dashes" if line.plain else "bracket", type=line.role)
+        mark.set("number", str(line.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))
+        if not line.plain:
+            mark.set("line-end", line.hook or "none")
+            if line.role == "start":
+                mark.set("line-type", "dashed" if line.dashed else "solid")
+        moved = at - _cursor_after(measure, divisions) if at_end else at
+        if moved:
+            ET.SubElement(direction, "offset").text = str(moved)
+        _put_staff(direction, staff)
+
+
 def _append_octave_shifts(
     element: ET.Element,
     measure: Measure,
@@ -1493,6 +1551,7 @@ def _append_staff_body(
     if tempos:
         _append_tempos(element, measure, divisions, staff)
     _append_wedges(element, measure, divisions, late=False, staff=staff)
+    _append_lines(element, measure, divisions, late=False, staff=staff)
     _append_octave_shifts(element, measure, divisions, late=False, staff=staff)
     clefs = list(measure.mid_clefs)
     for index, voice in enumerate(measure.voices):
@@ -1516,6 +1575,7 @@ def _append_staff_body(
         while not index and clefs:
             _append_mid_clef(element, clefs.pop(0), staff)
     _append_wedges(element, measure, divisions, late=True, staff=staff)
+    _append_lines(element, measure, divisions, late=True, staff=staff)
     _append_octave_shifts(element, measure, divisions, late=True, staff=staff)
 
 
@@ -1788,12 +1848,13 @@ def _append_note(
     # An arpeggio runs through the chord, so each of its notes says so.
     arpeggio = pitch is not None and any(s.kind == "arpeggiate" for s in event.signs)
     slurs = () if chord else event.slurs
+    slides = [end for end in event.slides if pitch is not None and _is_note(event, end, pitch)]
     ornaments = () if chord else event.ornaments
     wavy = () if chord else event.wavy_lines
     drawn_fermatas = () if chord else event.fermatas
     tuplets = () if chord else event.tuplets
     drawn = (signs, slurs, ornaments, wavy, drawn_fermatas, tuplets)
-    if tie_start or tie_end or arpeggio or any(drawn):
+    if tie_start or tie_end or arpeggio or slides or any(drawn):
         notations = ET.SubElement(note, "notations")
         if tie_end:
             ET.SubElement(notations, "tied", type="stop")
@@ -1807,6 +1868,11 @@ def _append_note(
                 slur.set("placement", end.placement)
         for mark in tuplets:
             _append_tuplet(notations, mark)
+        for line in slides:
+            name, style = ("glissando", "wavy") if line.wavy else ("slide", "solid")
+            ET.SubElement(
+                notations, name, {"type": line.role, "number": str(line.number), "line-type": style}
+            )
         _append_signs(notations, signs, ornaments, wavy)
         for kind in drawn_fermatas:
             ET.SubElement(notations, "fermata", type=kind)
@@ -1817,6 +1883,10 @@ def _append_note(
     if not chord:
         for lyric in event.lyrics:
             _append_lyric(note, lyric)
+
+
+def _is_note(event: Event, end: SlideEnd, pitch: Pitch) -> bool:
+    return end.note < len(event.pitches) and event.pitches[end.note] is pitch
 
 
 def _append_tuplet(notations: ET.Element, mark: TupletMark) -> None:

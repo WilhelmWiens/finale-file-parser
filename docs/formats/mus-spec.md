@@ -733,12 +733,14 @@ that staff and measure:
 | 2, 3 | diminuendo, crescendo | 3,925 of 3,940, 3,826 of 3,845 |
 | 4, 5 | octave line, below (8vb), above (8va) | 4: not counted, 5: 159 of 161 |
 | 14, 17 | trill sign with wavy line, wavy line alone; NotePad starts and stops the line on the notes nearest the two positions | start 1,122 of 1,127, 6 of 6 |
-| 10; 11, 12 | dashed line; solid line | 116 of 116; 89 of 89, 2 shapes |
-| 18, 19 | solid line, hook down or up at the end | 73 of 73, 2 shapes |
-| 22 | dashed line, hook down | 1 shape |
-| 6, 7 | dashed line without hook in NotePad; name not known | 9 and 169 shapes |
-| 25, 26 | glissando (wavy), slide (solid) | 8 of 8, 15 of 15 |
-| 38, 39 | user-made line; NotePad writes nothing | 6,600 shapes, about 43 files |
+| 10; 11 | dashed line; solid line | 231 of 231; 202 of 202 |
+| 12 | solid line, hook down at the end | 6 of 6 |
+| 18, 19 | solid line, hooks at both ends, down or up | 89 of 89, 2 of 2 |
+| 22 | dashed line, hooks down at both ends | 5 of 5 |
+| 6, 7 | dashed line, hook up or down at the end | 52 of 52, 321 of 322 |
+| 25, 26 | glissando (wavy), slide (solid), from a note to a note | 14 of 14, 21 of 21 |
+| 38 | hyphen from one syllable to the next; NotePad writes nothing for it | 1,690 shapes, 31 files |
+| 39 | word extension from a syllable's entry to the last one held (372 shapes, all with `wext` in the lyric); the 4,531 that name one entry twice have no `wext`, and NotePad draws none | 41 files |
 
 ### 7.6 Text on staves and pages
 
@@ -1309,7 +1311,7 @@ Kind music, status partly. 5218 files. Record 84 to 96 (usually 84) bytes. Key: 
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | type | see the table in section 7.5 [not fully known] | NotePad XML; counts in section 7.5 |
 | 2 | 2 | u16 | flags | 0x8200 mostly; 0x0400 and 1 on hooked, octave and trill lines; not known [not fully known] | values only |
-| 4 | 2 | u16 | attach | 0x6000 both ends are entries (all slurs); 0x4000 glissando and slide; 0x1000 custom lines; 0 the ends are places in measures | link: Ex exists for all but 2 slurs |
+| 4 | 2 | u16 | attach | 0x6000 both ends are entries (all slurs); 0x4000 glissando and slide; 0x1000 on some lyric hyphens and word extensions (38, 39); 0 the ends are places in measures | link: Ex exists for all but 2 slurs |
 | 6 | 2 | u16 | startStaff | start staff | converter; NotePad |
 | 8 | 2 | u16 | startMeasure | start measure | converter; Mx, 75 |
 | 10 | 4 | u32 | start | slur: start entry number; lines: start position in the measure, EDU | converter |
@@ -1324,6 +1326,8 @@ Kind music, status partly. 5218 files. Record 84 to 96 (usually 84) bytes. Key: 
 | 46 | 2 | s16 | endY | height of the end, EVPU | same block as the start |
 | 48 | 2 | u16 | endConnect | as startConnect [not fully known] | same block as the start |
 | 50 | 8 | s16[4] | endCurve | as startCurve [not fully known] | same block as the start |
+
+Glissando and slide: words 38 and 39 (bytes 76, 78) are the note ids (`TCD` flag bits 16 to 20) of the notes the line starts and ends on (28 of 28), word 40 a line style. Lyric lines (38, 39): word 42 (byte 84) is the verse, word 44 (byte 88) the lyric's kind, as the letters of its record (`ve`, `ch`) or 0x041A for a verse; word 43 is -2 where the line is not drawn, 0 on a word extension that is.
 
 84 or 96 bytes. Three blocks: start (word 3 on), end (word 18 on), and a third (words 30 to 37) of the same kind for lines that cross a system break (inferred). Words 14 and 29 are flags, not known. 2012 tag 217: payload copied unchanged (97 % of the records that differ from their neighbour, shifted control 0 %; 5217 files).
 

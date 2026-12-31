@@ -986,6 +986,58 @@ def test_a_hairpin_may_end_after_a_first_voice_that_is_short() -> None:
     assert [d.findtext("offset") for d in root.iter("direction")] == [None, "3"]
 
 
+def test_a_drawn_line_is_dashes_or_a_bracket_with_its_hooks() -> None:
+    from finale_file_parser.ir import LineEnd
+
+    half = Fraction(1, 2)
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(_note(),)),),
+        lines=(
+            LineEnd("start", 1, Fraction(0), dashed=True, plain=True),
+            LineEnd("stop", 1, half, dashed=True, plain=True),
+            LineEnd("start", 2, Fraction(0), above=False),
+            LineEnd("stop", 2, half, hook="down", above=False),
+        ),
+    )
+    root = _tree(Score(parts=(Part(id="P1", name="A", measures=(measure,)),)))
+    assert [e.attrib for e in root.iter("dashes")] == [
+        {"type": "start", "number": "1"},
+        {"type": "stop", "number": "1"},
+    ]
+    assert [e.attrib for e in root.iter("bracket")] == [
+        {"type": "start", "number": "2", "line-end": "none", "line-type": "solid"},
+        {"type": "stop", "number": "2", "line-end": "down"},
+    ]
+
+
+def test_a_slide_stands_on_the_note_it_names() -> None:
+    from finale_file_parser.ir import SlideEnd
+
+    chord = (
+        Pitch(step="C", alteration=0, octave=4),
+        Pitch(step="E", alteration=0, octave=4),
+    )
+    root = _tree(
+        _score(
+            replace(_note(), pitches=chord, slides=(SlideEnd("start", 7, 1),)),
+            replace(_note(), slides=(SlideEnd("stop", 7, 0),)),
+        )
+    )
+    marks = [
+        (note.findtext("pitch/step"), e.get("type"), e.get("number"))
+        for note in root.iter("note")
+        for e in note.iter("slide")
+    ]
+    assert marks[0] == ("E", "start", "1")
+    assert [mark[1:] for mark in marks[1:]] == [("stop", "1")]
+
+
+def test_a_word_extension_ends_where_the_source_says() -> None:
+    sung = Lyric(number=1, text="ah", extend=True, extend_length=1, extend_events=2)
+    assert _held(_sung(sung), _sung(), _sung(), _sung()) == ["start", "continue", "stop", ""]
+
+
 def test_overlapping_wedges_on_one_staff_get_different_numbers() -> None:
     from finale_file_parser.enigma.document import EnigmaDocument, OthersPool, Pool, Record
     from finale_file_parser.enigma.hairpins import wedges_by_measure

@@ -2763,3 +2763,14 @@ with no entries, the only such case in the collection; Finale's file does hold t
   `half-diminished`, which means the same as NotePad's minor seventh with a lowered fifth.
 - **Not shown** (bit 0x40 clear, 225 chords): NotePad writes them as visible chords. The page does not show them, so ours
   leaves them out.
+
+## 2026-12-31 — DECIDED: drawn lines, slides and lyric line shapes (goal 2, lines 5)
+
+- `Sx` types 6, 7, 10, 11, 12, 18, 19, 22 are `<bracket>`, or `<dashes>` for the dashed line without hooks (type 10), as NotePad
+  writes them. They stand at their stored positions like hairpins; `placement` is the side of the middle line the
+  start's stored height lies on.
+- Types 25 and 26 are `<glissando>` and `<slide>` on the notes the shape names. A slide stored from the later note to the
+  earlier one is written from the earlier one; the drawn line is the same. NotePad adds the text `Glissando`; no text was found in the file, so ours has none.
+- Type 39 names the last note of a word extension. Where such a shape exists the lyric line ends there, and the estimate
+  from the length is not used (the length is only 1 in those files).
+- User-made line styles (word 40) are not read.

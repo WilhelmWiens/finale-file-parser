@@ -24,7 +24,7 @@ knows nothing about either.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
@@ -90,6 +90,9 @@ class Lyric:
     extend_length: int = 0
     """The line's length in EVPUs where the file states one (the row-based eras), else 0."""
 
+    extend_events: int = 0
+    """How many entries after this one the line covers, where a shape names the last, else 0."""
+
     font: str = ""
     """The font of a verse set in a music-symbol font (`New_1`: number-notation glyphs), else ''."""
 
@@ -122,6 +125,36 @@ def lyrics_by_entry(document: EnigmaDocument) -> dict[int, tuple[Lyric, ...]]:
             entnum, lyric = resolved
             out.setdefault(entnum, []).append(lyric)
     return {entnum: tuple(items) for entnum, items in out.items()}
+
+
+def with_extension_ends(
+    lyrics: dict[int, tuple[Lyric, ...]], document: EnigmaDocument, order: dict[int, int]
+) -> dict[int, tuple[Lyric, ...]]:
+    """`lyrics` with the end of each word extension that is a smart shape of its own.
+
+    Later files draw the line from the syllable's entry to the last one held, and the length in
+    the lyric is only 1 there. `order` maps an entry to its place in its layer.
+    """
+    covered: dict[tuple[int, LyricKind, int], int] = {}
+    for record in document.others.of_tag("smartShape"):
+        if record.fields.get("kind") != "wordExtension":
+            continue
+        start = field_int(record.fields.get("startEntry"))
+        end = field_int(record.fields.get("endEntry"))
+        verse = field_int(record.fields.get("verse"))
+        if start is None or end is None or verse is None:
+            continue
+        kind = LyricKind(str(record.fields.get("lyric", "verse")))
+        count = order.get(end, 0) - order.get(start, 0)
+        if start in order and end in order and count > 0:
+            covered[start, kind, verse] = count
+    return {
+        entnum: tuple(
+            replace(lyric, extend_events=covered.get((entnum, lyric.kind, lyric.number), 0))
+            for lyric in items
+        )
+        for entnum, items in lyrics.items()
+    }
 
 
 def _resolve(

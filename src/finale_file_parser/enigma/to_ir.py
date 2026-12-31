@@ -35,9 +35,10 @@ from finale_file_parser.enigma.hairpins import wedges_by_measure
 from finale_file_parser.enigma.jumps import jumps_by_measure
 from finale_file_parser.enigma.key import Mode, decode_key
 from finale_file_parser.enigma.layout import folded_bars, measure_widths, multi_rests, read_layout
+from finale_file_parser.enigma.lines import lines_by_measure
 from finale_file_parser.enigma.location import effective_keys, locate_entries, unkeyed_staves
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
-from finale_file_parser.enigma.lyrics import LyricKind, lyrics_by_entry
+from finale_file_parser.enigma.lyrics import LyricKind, lyrics_by_entry, with_extension_ends
 from finale_file_parser.enigma.measure_text import measure_texts_by_staff
 from finale_file_parser.enigma.music import read_entry
 from finale_file_parser.enigma.note_signs import note_signs_by_entry, sign_names
@@ -49,7 +50,7 @@ from finale_file_parser.enigma.octave_shifts import (
 )
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
-from finale_file_parser.enigma.slurs import slurs_by_entry
+from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
 from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
 from finale_file_parser.enigma.text import file_info, staff_names
 from finale_file_parser.enigma.timesig import (
@@ -72,6 +73,7 @@ from finale_file_parser.ir import (
     Harmony,
     Jump,
     Layout,
+    LineEnd,
     Lyric,
     Measure,
     MidClef,
@@ -81,6 +83,7 @@ from finale_file_parser.ir import (
     Pitch,
     Score,
     Sign,
+    SlideEnd,
     SlurEnd,
     Tempo,
     TimeSignature,
@@ -173,12 +176,16 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     placed_tuplets = place_tuplets(chain, tuplets, frames)
     records = {int(r.attrs["entnum"]): r for r in document.entries.of_tag("entry")}
     transpositions = _transpositions(document)
-    lyrics = _distinct_lyric_numbers(lyrics_by_entry(document))
+    order = {entnum: index for index, entnum in enumerate(chain.order)}
+    lyrics = _distinct_lyric_numbers(
+        with_extension_ends(lyrics_by_entry(document), document, order)
+    )
     signs = note_signs_by_entry(document)
     slash_flagged = any("slashFlagged" in r.fields for r in document.options.of_tag("graceOptions"))
     chords = chord_symbols_by_entry(document)
     staff_expressions = staff_expressions_by_entry(document)
-    slurs = slurs_by_entry(document, location, {n: i for i, n in enumerate(chain.order)})
+    slurs = slurs_by_entry(document, location, order)
+    slides = slides_by_entry(document, location, order)
 
     # One pass, in chain order, so a measure's notes come out in playing order
     # rather than document order.
@@ -236,6 +243,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     signs=signs.get(entnum, ()),
                     slash_flagged=slash_flagged,
                     slurs=slurs.get(entnum, ()),
+                    slides=_on_notes(slides.get(entnum, ()), record),
                     expressions=staff_expressions.get(entnum, ()),
                     tuplet_counts=_tuplet_counts(placed_tuplets, entnum),
                     tuplets=_tuplet_marks(placed_tuplets, entnum),
@@ -272,6 +280,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     directions = jumps_by_measure(document)
     barlines = barline_styles(document)
     wedges = wedges_by_measure(document)
+    lines = lines_by_measure(document)
     shift_marks = octave_shift_marks(document)
     tempos = tempos_by_measure(document)
 
@@ -359,6 +368,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     barlines=barlines,
                     expressions=expressions,
                     wedges=wedges,
+                    lines=lines,
                     octave_shifts=shift_marks,
                     tempos=tempos if staff == staves[0] else None,
                     transposition=transpositions.get(staff, _NO_TRANSPOSITION),
@@ -1059,6 +1069,7 @@ def _event(
     signs: tuple[Sign, ...] = (),
     slash_flagged: bool = False,
     slurs: tuple[SlurEnd, ...] = (),
+    slides: tuple[SlideEnd, ...] = (),
     harmonies: tuple[Harmony, ...] = (),
     expressions: tuple[Expression, ...] = (),
     tuplet_counts: tuple[int, int, Fraction | None] | None = None,
@@ -1107,18 +1118,33 @@ def _event(
                 syllabic=lyric.syllabic.value,
                 extend=lyric.extend,
                 extend_length=lyric.extend_length,
+                extend_events=lyric.extend_events,
                 font=lyric.font,
             )
             for lyric in sorted(lyrics, key=lambda item: item.number)
         ),
         articulations=sign_names(signs)[0],
         slurs=slurs,
+        slides=slides if pitches else (),
         fingerings=sign_names(signs)[1],
         signs=signs,
         stem=_stem(record) if pitches and written < 1 else "",
         harmonies=harmonies,
         expressions=tuple(item for item in expressions if not item.fermata),
         fermatas=tuple(item.fermata for item in expressions if item.fermata),
+    )
+
+
+def _on_notes(ends: tuple[tuple[int, SlideEnd], ...], record: Record) -> tuple[SlideEnd, ...]:
+    """Slide ends with the note each names by its id as an index; the first note where the entry
+    has no such id."""
+    notes = record.fields.get("note", ())
+    ids = [
+        str(note.fields.get("noteID")) if isinstance(note, Record) else ""
+        for note in (notes if isinstance(notes, tuple) else (notes,))
+    ]
+    return tuple(
+        end._replace(note=ids.index(str(note)) if str(note) in ids else 0) for note, end in ends
     )
 
 
@@ -1289,6 +1315,7 @@ def _measure(
     barlines: dict[int, str] | None = None,
     expressions: dict[tuple[int, int], tuple[Expression, ...]] | None = None,
     wedges: dict[tuple[int, int], tuple[Wedge, ...]] | None = None,
+    lines: dict[tuple[int, int], tuple[LineEnd, ...]] | None = None,
     octave_shifts: dict[tuple[int, int], tuple[OctaveShift, ...]] | None = None,
     tempos: dict[int, tuple[Tempo, ...]] | None = None,
     transposition: StaffTransposition = _NO_TRANSPOSITION,
@@ -1356,6 +1383,7 @@ def _measure(
         # keyed by (staff, measure) and the parts can legitimately differ.
         expressions=tuple(e for e in marks if not e.fermata),
         wedges=(wedges or {}).get((staff, number), ()),
+        lines=(lines or {}).get((staff, number), ()),
         octave_shifts=(octave_shifts or {}).get((staff, number), ()),
         tempos=(tempos or {}).get(number, ()),
         barline_style=(barlines or {}).get(number),

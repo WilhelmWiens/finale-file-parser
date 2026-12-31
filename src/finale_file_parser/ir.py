@@ -27,6 +27,7 @@ __all__ = [
     "Event",
     "Expression",
     "Harmony",
+    "LineEnd",
     "Lyric",
     "Measure",
     "OctaveShift",
@@ -35,6 +36,7 @@ __all__ = [
     "Pitch",
     "Score",
     "Sign",
+    "SlideEnd",
     "SlurEnd",
     "TimeSignature",
     "Voice",
@@ -115,6 +117,10 @@ class Lyric:
 
     extend_length: int = 0
     """The extension line's length in EVPUs where the source gives one, else 0 (unknown)."""
+
+    extend_events: int = 0
+    """How many of the voice's following events the line covers, where the source names the last
+    one, else 0 (unknown)."""
 
     offset_x: int = 0
     """Horizontal shift in tenths of a staff space (negative = left), written as `relative-x`."""
@@ -229,6 +235,22 @@ class SlurEnd(NamedTuple):
     """`above` or `below` on a start whose side the file fixes, "" where the program chooses."""
 
 
+class SlideEnd(NamedTuple):
+    """One end of a line drawn from note to note."""
+
+    role: str
+    """`start` or `stop`."""
+
+    number: int
+    """The source's id of the line; the exporter turns it into a MusicXML number."""
+
+    note: int
+    """Index of the note in the event's `pitches`."""
+
+    wavy: bool = False
+    """A wavy glissando; else a straight slide."""
+
+
 @dataclass(frozen=True)
 class Event:
     """One note, chord, or rest.
@@ -305,6 +327,9 @@ class Event:
 
     slurs: tuple[SlurEnd, ...] = ()
     """Slur ends on this event."""
+
+    slides: tuple[SlideEnd, ...] = ()
+    """Ends of glissando and slide lines on notes of this event."""
 
     articulations: tuple[str, ...] = ()
     """MusicXML articulation names -- "staccato", "accent", "tenuto",
@@ -539,6 +564,30 @@ class Wedge:
 
 
 @dataclass(frozen=True)
+class LineEnd:
+    """One end of a drawn line over or under a staff, placed within a measure."""
+
+    role: str
+    """`start` or `stop`."""
+
+    number: int
+    """Pairs a start with its stop."""
+
+    offset: Fraction
+    """Distance from the start of the measure, as a fraction of a whole note."""
+
+    dashed: bool = False
+    hook: str = ""
+    """`up` or `down` where this end has a hook."""
+
+    plain: bool = False
+    """A dashed line with no hook at either end."""
+
+    above: bool = True
+    """Whether the line stands over the staff's middle line."""
+
+
+@dataclass(frozen=True)
 class OctaveShift:
     """One end of an 8va or 8vb line, placed within a measure."""
 
@@ -628,6 +677,9 @@ class Measure:
 
     wedges: tuple[Wedge, ...] = ()
     """Crescendo and diminuendo hairpins starting or stopping in *this staff's* measure."""
+
+    lines: tuple[LineEnd, ...] = ()
+    """Drawn lines starting or stopping in *this staff's* measure."""
 
     octave_shifts: tuple[OctaveShift, ...] = ()
     """8va and 8vb lines starting or stopping in *this staff's* measure. The notes under a line

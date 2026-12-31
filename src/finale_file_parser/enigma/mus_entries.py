@@ -109,6 +109,9 @@ _TIE_START = 0x40000000
 _TIE_END = 0x20000000
 _SHOW_ACCIDENTAL = 0x01000000
 """ACCIBIT: an accidental is printed (spec 5.3)."""
+_NOTE_ID_SHIFT = 16
+_NOTE_ID = 0x1F
+"""TCD id: the number by which a detail or a smart shape names one note of a chord."""
 _PARENTHESIZED = 0x00800000
 """PARENACCI: the printed accidental stands in parentheses; nothing without ACCIBIT."""
 
@@ -440,6 +443,7 @@ def _note_record(stream: bytes, offset: int, order: ByteOrder) -> Record:
     fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
         "harmLev": str(_signed(tcd >> _TCD_ALT_BITS, 16 - _TCD_ALT_BITS)),
         "harmAlt": str(-magnitude if tcd & 0x08 else magnitude),
+        "noteID": str((flag >> _NOTE_ID_SHIFT) & _NOTE_ID),
     }
     if flag & _TIE_START:
         fields["tieStart"] = ""
