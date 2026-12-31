@@ -7,15 +7,27 @@ in the order of the layers, and a silent part the first layer's, as Finale NoteP
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
+from types import MappingProxyType
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
+from finale_file_parser.enigma.drum_staves import DrumStaff
 from finale_file_parser.ir import Instrument, Part, Voice
 
 __all__ = ["with_instruments"]
 
 
-def with_instruments(parts: list[Part], staves: list[int], document: EnigmaDocument) -> list[Part]:
+_DRUM_CHANNEL = 9
+"""General MIDI's percussion channel, for a percussion staff without an instrument."""
+
+
+def with_instruments(
+    parts: list[Part],
+    staves: list[int],
+    document: EnigmaDocument,
+    drums: Mapping[int, DrumStaff] = MappingProxyType({}),
+) -> list[Part]:
     """`parts` (one per staff of `staves`) with their instruments, where the document has any."""
     known = _instruments(document)
     layers = {
@@ -27,9 +39,30 @@ def with_instruments(parts: list[Part], staves: list[int], document: EnigmaDocum
         for record in document.others.of_tag("staffInstruments")
     }
     return [
-        _with_instruments(part, layers[staff]) if layers.get(staff) else part
+        _with_drums(part, drums[staff], layers.get(staff, {}))
+        if staff in drums
+        else _with_instruments(part, layers[staff])
+        if layers.get(staff)
+        else part
         for staff, part in zip(staves, parts, strict=True)
     ]
+
+
+def _with_drums(part: Part, drums: DrumStaff, by_layer: dict[int, Instrument]) -> Part:
+    """A percussion part: an instrument for each sound it uses."""
+    own = by_layer[min(by_layer)] if by_layer else Instrument(id="I1", channel=_DRUM_CHANNEL)
+    used = {
+        pitch.instrument
+        for measure in part.measures
+        for voice in measure.voices
+        for event in voice.events
+        for pitch in event.pitches
+    }
+    return replace(
+        part,
+        instruments=drums.instruments(used, own) or (own,),
+        staff_lines=1 if drums.one_line else None,
+    )
 
 
 def _with_instruments(part: Part, by_layer: dict[int, Instrument]) -> Part:

@@ -10,6 +10,24 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-31 — DECIDED: percussion staves are written unpitched, by `IS` +10 bit 0x2000
+
+The bit stands on exactly the 40 parts NotePad 2012 writes unpitched. `IS` +6, taken for the map before,
+is the staff's notehead font; the map is `DS(staff)`. So the "38 staves that name a map and stay
+pitched" name a font. Judgement calls:
+
+- A one-line staff gets `<staff-lines>1</staff-lines>` and display octaves with the line at E4, as
+  NotePad has them; without the element MuseScore draws five lines and the notes on the lowest. A
+  pitched one-line staff is left as it was.
+- Heads are read in the staff's own font. NotePad reads them in the music font and writes a triangle
+  where Finale draws an x (one staff of file 0478, 51 notes); the bytes win.
+- Each input note is one `<score-instrument>`, named by `DN`, else by the staff's instrument, on the
+  channel and program of the staff. It gets no `<instrument-sound>`: the program is the channel's.
+- A map entry counts only for the input notes in the staff's own mask (`DS` words 1 to 8). A library
+  map has an entry for all 128 notes, so without the mask its notes would all fall on one line.
+- The older, strict `dcl_percussion_maps` stays as a palette reader; the score reader skips what it
+  does not understand instead of refusing the file.
+
 ## 2026-12-31 — DECIDED: a part says what plays it (`score-instrument`, `midi-instrument`)
 
 Staff to instrument is `PL` -> `OC` -> `MP` -> `oc` (`enigma/mus_playback.py`); channel and program are

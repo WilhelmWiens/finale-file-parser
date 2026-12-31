@@ -580,7 +580,8 @@ def _append_instruments(score_part: ET.Element, part: Part, lower: Part | None) 
             score_part, "score-instrument", id=_instrument_id(part.id, instrument.id)
         )
         ET.SubElement(element, "instrument-name").text = instrument.name
-        sound = instrument_sound(instrument.program)
+        # A percussion part's program is that of its channel, not of the single sounds.
+        sound = instrument_sound(instrument.program) if instrument.key is None else None
         if sound is not None:
             ET.SubElement(element, "instrument-sound").text = sound
     for instrument in instruments:
@@ -592,6 +593,8 @@ def _append_instruments(score_part: ET.Element, part: Part, lower: Part | None) 
         if instrument.bank is not None:
             ET.SubElement(element, "midi-bank").text = str(instrument.bank + 1)
         ET.SubElement(element, "midi-program").text = str(instrument.program + 1)
+        if instrument.key is not None:
+            ET.SubElement(element, "midi-unpitched").text = str(instrument.key + 1)
         if instrument.volume is not None:
             ET.SubElement(element, "volume").text = str(round(instrument.volume / 1.27))
         if instrument.pan is not None:
@@ -622,7 +625,22 @@ def _with_instrument_ids(part: Part, lower: Part | None, owner: str) -> Part:
             replace(
                 measure,
                 voices=tuple(
-                    replace(voice, instrument=named(voice.instrument) if several else "")
+                    replace(
+                        voice,
+                        instrument=named(voice.instrument) if several else "",
+                        events=tuple(
+                            replace(
+                                event,
+                                pitches=tuple(
+                                    replace(pitch, instrument=named(pitch.instrument))
+                                    for pitch in event.pitches
+                                ),
+                            )
+                            for event in voice.events
+                        )
+                        if any(i.key is not None for i in part.instruments)
+                        else voice.events,
+                    )
                     for voice in measure.voices
                 ),
             )
@@ -1059,6 +1077,24 @@ def _append_part(
         )
         first = False
     _renumber_voices(element)
+    for number, each in ((None if lower is None else "1", part), ("2", lower)):
+        if each is not None and each.staff_lines is not None:
+            _append_staff_lines(element, each.staff_lines, number)
+
+
+def _append_staff_lines(part: ET.Element, lines: int, number: str | None) -> None:
+    """`<staff-details>` with the staff's lines, in the attributes of the first measure.
+
+    A display octave counts from the bottom line, so a reader has to know which line that is.
+    """
+    attributes = part.find("measure/attributes")
+    if attributes is None:
+        return
+    details = ET.Element("staff-details", {"number": number} if number else {})
+    ET.SubElement(details, "staff-lines").text = str(lines)
+    after = ("transpose", "measure-style")
+    at = next((i for i, child in enumerate(attributes) if child.tag in after), len(attributes))
+    attributes.insert(at, details)
 
 
 def _renumber_voices(part: ET.Element) -> None:
@@ -1748,11 +1784,12 @@ def _append_note(
         if event.is_measure_rest:
             rest.set("measure", "yes")
     else:
-        element_pitch = ET.SubElement(note, "pitch")
-        ET.SubElement(element_pitch, "step").text = pitch.step
+        prefix = "display-" if pitch.unpitched else ""
+        element_pitch = ET.SubElement(note, "unpitched" if pitch.unpitched else "pitch")
+        ET.SubElement(element_pitch, f"{prefix}step").text = pitch.step
         if pitch.alteration:
             ET.SubElement(element_pitch, "alter").text = str(pitch.alteration)
-        ET.SubElement(element_pitch, "octave").text = str(pitch.octave)
+        ET.SubElement(element_pitch, f"{prefix}octave").text = str(pitch.octave)
     if not event.is_grace:
         ET.SubElement(note, "duration").text = str(
             _duration_in_divisions(event.duration, divisions)
@@ -1765,8 +1802,8 @@ def _append_note(
         ET.SubElement(note, "tie", type="stop")
     if tie_start:
         ET.SubElement(note, "tie", type="start")
-    if voice.instrument and pitch is not None:
-        ET.SubElement(note, "instrument", id=voice.instrument)
+    if pitch is not None and (pitch.instrument or voice.instrument):
+        ET.SubElement(note, "instrument", id=pitch.instrument or voice.instrument)
     ET.SubElement(note, "voice").text = str(voice.number + (_LOWER_VOICE_BASE if staff == 2 else 0))
     if typed:
         ET.SubElement(note, "type").text = _note_type(event)
@@ -1793,6 +1830,11 @@ def _append_note(
                 ET.SubElement(modification, "normal-dot")
     if event.stem and pitch is not None:
         ET.SubElement(note, "stem").text = event.stem
+    if pitch is not None and pitch.notehead:
+        head = ET.SubElement(note, "notehead")
+        head.text = pitch.notehead
+        if pitch.notehead_filled is not None:
+            head.set("filled", "yes" if pitch.notehead_filled else "no")
     # <staff> follows the notehead elements and precedes <beam>.
     _put_staff(note, staff)
     # Schema order puts <beam> after <time-modification> and before

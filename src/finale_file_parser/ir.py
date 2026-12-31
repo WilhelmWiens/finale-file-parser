@@ -65,6 +65,18 @@ class Pitch:
     """Which notes of a chord are tied. Where no pitch of an event says, the event's own
     `tie_start` / `tie_end` hold for all."""
 
+    unpitched: bool = False
+    """A percussion note: `step` and `octave` say only where it is drawn, in treble clef."""
+
+    instrument: str = ""
+    """`Instrument.id` of what plays this note, where it is not the voice's."""
+
+    notehead: str = ""
+    """MusicXML's name of the notehead; empty for the usual one."""
+
+    notehead_filled: bool | None = None
+    """Whether that head is filled, where the source fixes it, else as the length has it."""
+
 
 @dataclass(frozen=True)
 class TimeSignature:
@@ -659,6 +671,9 @@ class Instrument:
     pan: int | None = None
     """0 left, 64 centre, 127 right, where the source stores it."""
 
+    key: int | None = None
+    """MIDI note that plays, for one sound of a percussion part."""
+
 
 @dataclass(frozen=True)
 class Part:
@@ -686,6 +701,9 @@ class Part:
 
     instruments: tuple[Instrument, ...] = ()
     """What plays the part, the first voice's first. Empty where the source does not say."""
+
+    staff_lines: int | None = None
+    """Lines of the staff, where they are not five."""
 
 
 @dataclass(frozen=True)

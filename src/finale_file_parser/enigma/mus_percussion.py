@@ -2,8 +2,8 @@
 
 The three records form one table. ``DL`` names a map, ``DF`` gives one input
 note's playback and written appearance, and ``DN`` names that same input note.
-Only the first two ``DF`` payload words have established semantics; the two
-notehead values and trailing word stay raw rather than acquiring guessed names.
+The two notehead values are characters of the staff's notehead font, for the
+filled and the open head (`enigma.noteheads`); the trailing word stays raw.
 """
 
 from __future__ import annotations
@@ -49,9 +49,8 @@ class DclPercussionMap:
 def dcl_percussion_maps(rows: MusRows) -> tuple[DclPercussionMap, ...]:
     """Join ``DL``, ``DF`` and ``DN`` records into typed percussion maps.
 
-    The result is a palette, not proof that a score uses a map. DCL staff-to-map
-    selection is not decoded, so this function deliberately stops before score
-    placement or IR construction.
+    The result is a palette, not proof that a score uses a map. Which map a staff
+    uses, and the notes drawn with it, is `enigma.drum_staves`.
     """
     encoding = _TEXT_ENCODING[rows.byte_order]
     definitions = {

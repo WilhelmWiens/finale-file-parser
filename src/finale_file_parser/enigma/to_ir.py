@@ -24,6 +24,7 @@ from finale_file_parser.enigma.clef import (
     mid_measure_clefs,
 )
 from finale_file_parser.enigma.document import EnigmaDocument, Record
+from finale_file_parser.enigma.drum_staves import DrumStaff, drum_staves
 from finale_file_parser.enigma.expressions import (
     EVERY_STAFF,
     SCORE_WIDE_STAFF,
@@ -182,6 +183,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
 
     # One pass, in chain order, so a measure's notes come out in playing order
     # rather than document order.
+    drums = drum_staves(document)
     cells: dict[tuple[int, int], _Cell] = {}
     # Per (staff, measure, layer): the second-voice state in this frame, the onset a V2 launch
     # set (waiting for its run) or the key of the run being filled.
@@ -239,6 +241,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     expressions=staff_expressions.get(entnum, ()),
                     tuplet_counts=_tuplet_counts(placed_tuplets, entnum),
                     tuplets=_tuplet_marks(placed_tuplets, entnum),
+                    drums=drums.get(here.staff),
                     harmonies=tuple(
                         harmony_in_key(chord, decode_key(here.key_signature))
                         for chord in chords.get(entnum, ())
@@ -373,7 +376,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         )
         for staff in staves
     ]
-    parts = with_instruments(parts, staves, document)
+    parts = with_instruments(parts, staves, document, drums)
     layout = read_layout(document)
     parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]
     if layout is not None:
@@ -1001,6 +1004,7 @@ def _event(
     expressions: tuple[Expression, ...] = (),
     tuplet_counts: tuple[int, int, Fraction | None] | None = None,
     tuplets: tuple[TupletMark, ...] = (),
+    drums: DrumStaff | None = None,
 ) -> Event:
     entry = read_entry(record)
     key = decode_key(key_raw)
@@ -1017,6 +1021,8 @@ def _event(
         for note, spelled in ((n, spell_note(n, key, transposition)) for n in entry.notes)
     )
     written = Fraction(written_edu, _WHOLE_EDU)
+    if drums is not None:
+        pitches = tuple(drums.pitch(note, hollow=written >= _OPEN_HEAD) for note in entry.notes)
     duration = Fraction(sounded_edu) / _WHOLE_EDU
     # A ratio of 1 means no tuplet; recording it anyway would make every note
     # carry a pointless <time-modification>.
@@ -1073,6 +1079,9 @@ def _stem(record: Record) -> str:
         return ""
     return "up" if "upStem" in record.fields else "down"
 
+
+_OPEN_HEAD = Fraction(1, 2)
+"""The shortest written value with an open notehead."""
 
 _FLAGGED = Fraction(1, 8)
 """The longest written length that carries a flag."""

@@ -64,6 +64,7 @@ from finale_file_parser.enigma.document import (
     TextsPool,
     field_int,
 )
+from finale_file_parser.enigma.drum_staves import drum_records
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.mus_details import (
@@ -194,13 +195,8 @@ UNTRANSLATED = (
     "paired .musx anywhere -- so there is nothing to check a slot layout "
     "against, and this reader does not guess at one. A 2001-2005 document whose "
     "staves are laid out out of order therefore still comes out numerically.",
-    "Percussion in a 2001-2005 .mus. The DCL palette IS read: ^DL names each "
-    "map, ^DF(map,input-note) gives playback MIDI, staff position and raw "
-    "appearance words, and all 18,647 ^DN note names join to an exact ^DF key. "
-    "What is not identified is the record that selects one of those 1,282 maps "
-    "for a staff or assigns a map input to an entry note. A DCL-derived Score "
-    "therefore still treats percussion as pitched music. See "
-    "enigma.mus_percussion and docs/ARCHITECTURE.md.",
+    "Percussion in a 2011 .mus: the map a staff uses is not identified, so its notes come out "
+    "pitched. The row-based eras are read, see enigma.drum_staves.",
     "Mirror transposition: Finale's Mirror Tool appears to let a mirrored "
     "staff carry its own transposition or octave displacement. Mirrors "
     "themselves ARE read -- an entry holds a location per placement and the "
@@ -576,6 +572,7 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
             decode=lambda raw: _decode(raw, fallback),
         )
     )
+    others += tuple(drum_records(rows, _font_names(rows), lambda raw: _decode(raw, fallback)))
 
     def build(records: list[Record], credits: tuple[Record, ...] = ()) -> EnigmaDocument:
         return EnigmaDocument(

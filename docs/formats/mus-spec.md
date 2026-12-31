@@ -856,13 +856,21 @@ unless an expression with a program change does it.
 **Volume and pan** are stored per channel in `CP`, in 2006 files only. NotePad writes
 80 and centre for all others.
 
-**Percussion.** `IS` offset 6 names a percussion map, `DF(map, note)` its notes and
-`DN` their names. The input note is the stored pitch of the note read in C major with
-its alteration (the staff's key is not used): NotePad's `midi-unpitched` is that
-number plus 1 in 965 of 965 measures (26 files). NotePad writes `unpitched` for
-staves with a map (37 of 40 unpitched staves) unless the map is missing or the clef
-is not the percussion clef; 38 staves name a map and stay pitched. A note without a
-map entry is displayed at its stored staff position (132 of 138).
+**Percussion.** A staff has unpitched notes when `IS` offset 10 has bit 0x2000, and only
+then (all 40 such parts of NotePad, none of the others). `DS(staff)` names its percussion
+map and has a mask of 128 bits: the input notes of the map that the staff has.
+`DF(map, note)` are the map's notes and `DN` their names. The *input note* is the stored
+pitch read in C major with its alteration (the staff's key is not used). If its bit is set
+the note is drawn at the `DF` entry's staff position, plays the entry's playback note and
+has the entry's notehead; otherwise it is drawn at its stored place and plays the input
+note, also where the map has an entry (NotePad: 32 of 32 sounds with the bit, 19 of 19
+without). Positions count from middle C in treble clef. On a one-line staff
+(`topLines` 1, `botLines` 4) the line is position 6, which MusicXML, counting from the
+bottom line, calls E4: 4 steps lower.
+
+`IS` offset 6 is **not** the map. It is the font of the staff's noteheads (bit 0x20 of
+offset 10), which is why pitched staves have it too. The same character is another head in
+another font: 121 is an x in a percussion font and an open triangle in the music font.
 
 **Expressions** act by the playback type in `DT` or `DO`:
 
@@ -974,8 +982,9 @@ Kind music, status partly. 7397 files. Record 36 to 72 (usually 36) bytes. Key: 
 | 0 | 2 | s16 | botBarlineOffset | bottom barline offset | ETF spec |
 | 2 | 2 | s16 | baseyoff | base y offset (tablature) | ETF spec |
 | 4 | 2 | u16 | flags2 | a flag word, not a font: the high byte is 0 in 3.x, 0x07 in 2000, 0x67 in 2001-2003, 0x77 from 2004, 0x17 in a few; bits not known [not fully known] | values by release |
-| 6 | 2 | u16 | percussionMap | percussion map number (DL, DF); 0 none | NotePad writes unpitched notes only on such staves: 37 of 40 (the ETF spec calls the word sizeefx) |
+| 6 | 2 | u16 | noteheadFont | FN number of the staff's own notehead font; used where offset 10 has 0x20 | names a font of the file wherever it is set: a percussion font on percussion staves, the music font on pitched ones |
 | 8 | 2 | u16 | flag | staff flags; bits not listed [not fully known] | ETF spec |
+| 10 | 2 | u16 | flag2 | 0x2000 percussion notation: the notes are unpitched, map in DS; 0x20 own notehead font (offset 6); other bits not known [not fully known] | NotePad: set on all 40 parts with unpitched notes and on none of about 19,800 others |
 | 12 | 1 | u8 | defaultClef | clef index in force before the first frame hold | converter |
 | 13 | 1 | u8 | clefAlt | second clef index, used with bit 15 of the transposition word | converter |
 | 14 | 2 | u16 | topLines | custom top staff lines [not fully known] | ETF spec; NotePad staff-lines |
@@ -1223,11 +1232,11 @@ Kind music, status decoded. 7142 files. Record 10 bytes. Key: cmper1 = map numbe
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | playbackNote | MIDI note played | converter |
-| 2 | 2 | s16 | staffPosition | staff position of the note | converter; NotePad compare, 1 |
-| 4 | 2 | u16 | closedHead | first notehead character | converter, 1 |
-| 6 | 2 | u16 | openHead | second notehead character | converter, 1 |
+| 2 | 2 | s16 | staffPosition | staff position, 0 = middle C as a treble clef has it (6 = middle line) | converter; NotePad compare, 1 |
+| 4 | 2 | u16 | closedHead | notehead character for quarter notes and shorter, in the staff's notehead font | converter, 1 |
+| 6 | 2 | u16 | openHead | notehead character for half notes and longer | converter, 1 |
 
-A staff names its map in IS (offset 6). For staves without a map entry NotePad writes the stored pitch (section 7.9). For its own note types NotePad takes the display position from its own table, not from here: position agrees in 4 of 23 such notes, and in 22 of 22 entries of one other map (1 file). 2012 tag 313: layout changed, values prove it (10 files).
+A staff names its map in DS. A record of zeros is an input note without an entry. A note without one is drawn where it is stored (section 7.9). 2012 tag 313: layout changed, values prove it (10 files).
 
 #### `DL` (others): percussion map name
 
@@ -1563,6 +1572,19 @@ Kind music, status partly. 1178 files. Record 12 bytes. Key: cmper = DT value wi
 | 0 | 1 | u8[] | midi | MIDI data bytes [repeats every 1; not fully known] | ETF spec |
 
 Mostly zero; 314 files have 3, 0x90, 127 in words 0, 1, 3. The expression that uses a record was not found. 2012 tag 192: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 1176 files).
+
+#### `DS` (others): percussion map of a staff
+
+Which percussion map a staff uses, and which notes of it.
+
+Kind music, status decoded. 1046 files. Record 24 bytes. Key: cmper = staff number. Versions: 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 132.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | map | percussion map number (DL, DF, DN) | NotePad display position and midi-unpitched follow this map on the 40 percussion parts, one note excepted |
+| 2 | 16 | u16[8] | inputs | 128 bits: input note n is one of the staff's where bit n mod 16 of word n div 16 is set | NotePad: 32 of 32 sounds taken from the map have the bit, 19 of 19 drawn as stored do not; every set bit has a DF entry |
+
+Read only for staves with percussion notation (IS offset 10, 0x2000); a record can stay behind on others, and a percussion staff can lack one (7 staves). Bytes 18-23 are 0. 2012 tag 132: same key and constant value, not proven (6 files).
 
 #### `Ch` (details): chord symbol
 
@@ -3229,7 +3251,6 @@ Notes on single tags are in `mus-tags.json`.
 | `55` | others | document option | setting | setting | 1179 | 60 | 69 |
 | `57` | others | document option | setting | setting | 1179 | 12 | 71 |
 | `hp` | others |  | unclear | unknown | 1179 | 36 | 158 |
-| `DS` | others |  | unclear | unknown | 1046 | 24 | 132 |
 | `MI` | details | measure number placement | layout | unknown | 1004 | 30 to 60 (usually 30) | 1055 |
 | `Cx` | details | smart shape piece adjustment | layout | unknown | 903 | 30 | 1030 |
 | `GP` | others | document option | setting | setting | 750 | 12 |  |
@@ -3284,11 +3305,11 @@ Notes on single tags are in `mus-tags.json`.
 
 | kind | decoded | partly | unknown | setting | total |
 |---|---|---|---|---|---|
-| music | 17 | 40 | 0 | 1 | 58 |
+| music | 18 | 40 | 0 | 1 | 59 |
 | layout | 7 | 79 | 5 | 0 | 91 |
 | setting | 0 | 3 | 0 | 79 | 82 |
-| unclear | 0 | 0 | 59 | 0 | 59 |
-| all | 24 | 122 | 64 | 80 | 290 |
+| unclear | 0 | 0 | 58 | 0 | 58 |
+| all | 25 | 122 | 63 | 80 | 290 |
 
 **music, unknown** (pool o/d, files): none.
 
