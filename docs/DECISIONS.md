@@ -2940,16 +2940,21 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - Looked at and left: staff list entry -2 (NotePad shows none of these marks, 23 of 23) and text repeats "until the pass" (NotePad
   plays none, and MusicXML has no word for it).
 
-## 2026-12-31 — OPEN: hidden trill notes with played lengths make MuseScore call a file damaged (goal 2, rest 7)
+## 2026-12-31 — DECIDED: hidden notes with played lengths are written on note values (goal 2, rest 7)
 
-- **Files** 453, 468, 478, 584, 590, 632, 7045. The bars are neither too long nor too short in the file: the hidden voice that plays a trill has
-  entries of 122, 127, 78 or 179 EDU and is filled up with hidden rests of 1 to 24 EDU. Our export writes these lengths exactly, and
-  NotePad's has the same bars except for rounding to its divisions.
-- **Cause.** MuseScore 4.7 can hold a note only as a note value with dots and rounds the lengths, so voices no longer fill the bar.
-  NotePad's exports of six of the seven load only because they say `print-spacing="no"` (entry flag 0x0800), and MuseScore then drops
-  these notes: 78 of 78 in file 7045, 390 of 390 in file 453. Its export of file 478 is refused as well.
-- **Not done:** writing `print-spacing="no"`. The trilled note itself is silent, so the trill would be lost from playback.
-- **Proposal, tried on the seven files outside the converter:** put the notes of an all-hidden voice with such lengths on a grid of 1/32 of a
-  quarter, each with the longest note value that fits, and fill with `<forward>`. All seven load and no note is dropped. Shortening
-  single notes without the grid is not enough (three files crash MuseScore). The price is a shift of at most 1/64 of a quarter for most
-  notes, and lengths that no longer equal NotePad's.
+- **Found.** MuseScore 4.7 called files 453, 468, 478, 584, 590, 632 and 7045 damaged. Their bars are full in the file: the hidden voice that
+  plays a trill has entries of 122, 127, 78 or 179 EDU and is filled up with hidden rests of 1 to 24 EDU. MuseScore holds a note only as a
+  note value with dots and rounds, so the voice no longer fills the bar.
+- **Decision** (`export/note_values.py`, on the IR): a file that opens without a warning matters more than lengths equal to NotePad's. A
+  voice in which everything is hidden and a note has no note value (up to four dots, down to a 1024th) goes onto a grid of 1/128 of a
+  whole note; if an event would start more than one step from its place, of 1/256, 1/512 or 1/1024. Each note gets the longest value with
+  up to two dots that fits before the next, and a `<forward>` fills the rest. A tied note is filled up with notes tied to it instead.
+- **Kept:** every note, tie and sign, the voice's start, and full bars. The pieces of a voice that a second voice splits are each done alone.
+- **Left alone:** a voice with anything visible (also a rest), a tuplet or a rest for the whole bar in it, one whose only odd lengths are
+  rests, and one with more notes than the 1/1024 grid has places for.
+- **Not** `print-spacing="no"` (entry flag 0x0800), which NotePad writes: MuseScore then drops the notes (390 of 390 in file 453), and
+  the trilled note itself is silent.
+- **Cost.** 82 of 7,390 files have such voices (630 of them). A hidden note starts up to 1/32 of a quarter early or late, and lengths
+  differ from NotePad's. In the 400-file sample 8 files change (these seven and 423). Their columns for lengths, and for signs that are
+  matched by onset (`exact`, `pitchdur`, `beams`, `ties`, `cue`, `unpitched`), fall; the elements themselves are the same, in the same order.
+- **Checked** in MuseScore 4.7: these seven and 20 others of the 82 open without a warning, with as many notes as the export has.

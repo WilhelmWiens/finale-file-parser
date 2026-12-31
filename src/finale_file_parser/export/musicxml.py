@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from finale_file_parser.errors import FinaleFileError
+from finale_file_parser.export.note_values import with_storable_lengths
 from finale_file_parser.formats.general_midi import instrument_sound
 from finale_file_parser.ir import (
     Ending,
@@ -1193,13 +1194,18 @@ def _append_part(
         _with_instrument_ids(part, lower, part.id),
         _with_instrument_ids(lower, part, part.id) if lower is not None else None,
     )
+    pickup = _is_pickup(part)
+    # The divisions of the lengths as stored: markings keep their exact places beside the grid.
+    stored_divisions = _divisions_for(part, lower)
+    # Before the slurs are numbered: they are found again by the event that carries them.
+    part = with_storable_lengths(part)
+    lower = with_storable_lengths(lower) if lower is not None else None
     staves = (part,) if lower is None else (part, lower)
     slurs, slides = _number_slurs(*staves), _number_slides(*staves)
     part = _with_extension_roles(part, slurs, slides)
     if lower is not None:
         lower = _with_extension_roles(lower, slurs, slides)
-    divisions = _divisions_for(part, lower)
-    pickup = _is_pickup(part)
+    divisions = math.lcm(stored_divisions, _divisions_for(part, lower))
     first = True
     key = 0
     for index, measure in enumerate(part.measures):
