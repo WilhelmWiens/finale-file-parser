@@ -2028,7 +2028,9 @@ def _append_note(
         if tie_end:
             ET.SubElement(notations, "tied", type="stop")
         if tie_start:
-            ET.SubElement(notations, "tied", type="start")
+            tied = ET.SubElement(notations, "tied", type="start")
+            if event.tie_side:
+                tied.set("orientation", event.tie_side)
         for end in slurs:
             slur = ET.SubElement(notations, "slur", type=end.role, number=str(end.number))
             if end.dashed:

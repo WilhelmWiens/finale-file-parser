@@ -1250,6 +1250,7 @@ def _event(
         fingerings=sign_names(signs)[1],
         signs=signs,
         stem=_stem(record) if pitches and written < 1 else "",
+        tie_side=_tie_side(record),
         harmonies=harmonies,
         expressions=tuple(item for item in expressions if not item.fermata),
         fermatas=tuple(item.fermata for item in expressions if item.fermata),
@@ -1294,6 +1295,13 @@ def _stem(record: Record) -> str:
     if "freezeStem" not in record.fields:
         return ""
     return "up" if "upStem" in record.fields else "down"
+
+
+def _tie_side(record: Record) -> str:
+    """Where the file fixes the ties of an entry (flag FLIPTIE): the side its stem bit names."""
+    if "flipTie" not in record.fields:
+        return ""
+    return "over" if "upStem" in record.fields else "under"
 
 
 _OPEN_HEAD = Fraction(1, 2)

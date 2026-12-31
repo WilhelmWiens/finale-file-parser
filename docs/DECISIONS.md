@@ -2876,3 +2876,10 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - The indices of the notes decide. No note takes the word's own index: the number's note sings the word and the number is not
   shown (153 files). A note takes it: the number is a syllable of its own (12 files, and one verse each in 2 more);
   the old rule wrote the word on two notes there.
+
+## Audit 17: what the export carries
+
+- **Tie side fixed by the entry flag FLIPTIE** (0x2000): written as `orientation` of
+  `<tied type="start">`, stem bit set = over. The only judgement is the meaning of the bit
+  (spec 5.1: NotePad states that side on 73 of 77 such ties); where the flag is clear nothing
+  is written and the reader chooses, also where NotePad states a side it computed itself.

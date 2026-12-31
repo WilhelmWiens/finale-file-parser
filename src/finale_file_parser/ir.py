@@ -376,6 +376,10 @@ class Event:
     stem: str = ""
     """`up`, `down` or `double` where the file fixes it; "" where the program chooses."""
 
+    tie_side: str = ""
+    """`over` or `under` where the file fixes the side of the ties that start here; "" where the
+    program chooses."""
+
     signs: tuple[Sign, ...] = ()
     """Signs with their side and form. Where there are any, they say everything `articulations`
     and `fingerings` do, and an exporter writes these instead."""
