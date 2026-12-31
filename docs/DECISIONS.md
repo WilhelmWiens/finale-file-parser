@@ -10,6 +10,21 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-31 — DECIDED: a part says what plays it (`score-instrument`, `midi-instrument`)
+
+Staff to instrument is `PL` -> `OC` -> `MP` -> `oc` (`enigma/mus_playback.py`); channel and program are
+NotePad 2012's for 20,552 of 20,574 parts. Judgement calls:
+
+- Volume and pan are written only where `CP` stores them (2006). NotePad writes 80 and 0 for older
+  files; that is its own default, not in the bytes.
+- `<midi-bank>` only where the file sets one; NotePad writes bank 1 in the same cases and none else.
+- `<instrument-sound>` comes from the stored General MIDI program (0 to 79), not from names. NotePad's
+  follows the staff's name. MuseScore 4.7.5 looks at the instrument's name, then this sound, then the
+  program, and from the program alone takes the first instrument that has it (a natural horn for 60).
+  It sets neither clef, transposition, names nor the number of staves from it.
+- `<virtual-instrument>` is left out: MuseScore does nothing with it and the file does not say it.
+- Two staves written as one part share the instruments they both name.
+
 ## 2026-12-30 — DECIDED: the `.mus` specification stands alone; rules changed after a blind decode
 
 A reader that decoded ten files from `docs/formats/mus-spec.md` alone listed what was missing or

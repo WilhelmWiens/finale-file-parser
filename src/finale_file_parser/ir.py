@@ -26,6 +26,7 @@ __all__ = [
     "Event",
     "Expression",
     "Harmony",
+    "Instrument",
     "Lyric",
     "Measure",
     "OctaveShift",
@@ -321,6 +322,12 @@ class Voice:
     voice that fills the measure from its start; a second voice (Finale's "V2 launch") starts
     where the entry that launched it does, and a measure can hold several voices of one number,
     each with its own offset."""
+
+    layer: int | None = None
+    """The source layer where `number` is not it (a second voice), else None."""
+
+    instrument: str = ""
+    """`Instrument.id` of what plays the voice, where the source says."""
 
 
 @dataclass(frozen=True)
@@ -630,6 +637,30 @@ class Measure:
 
 
 @dataclass(frozen=True)
+class Instrument:
+    """What plays a part or some of its notes. Numbers count from 0, as in MIDI messages."""
+
+    id: str
+    """Names the instrument within its part."""
+
+    name: str = ""
+    channel: int = 0
+    """MIDI channel. 16 and more are the channels of a second port."""
+
+    program: int = 0
+    """General MIDI program."""
+
+    bank: int | None = None
+    """MIDI bank (CC0 * 128 + CC32), where the source sets one."""
+
+    volume: int | None = None
+    """0 to 127, where the source stores it."""
+
+    pan: int | None = None
+    """0 left, 64 centre, 127 right, where the source stores it."""
+
+
+@dataclass(frozen=True)
 class Part:
     """One instrumental part."""
 
@@ -652,6 +683,9 @@ class Part:
     """MusicXML's `<transpose>` as (diatonic, chromatic, octave-change), where the source
     states the staff's interval, else None. Either way the measures' `key_fifths` are the
     *written* key."""
+
+    instruments: tuple[Instrument, ...] = ()
+    """What plays the part, the first voice's first. Empty where the source does not say."""
 
 
 @dataclass(frozen=True)

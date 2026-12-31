@@ -845,8 +845,11 @@ system (`#v`, `#c`, `#s`). See the tag.
 
 **Instrument of a staff.** `PL(staff)` gives an instrument number for each layer
 (plus 1). `OC(number)` gives the MIDI channel, `oc(number)` the name. The program is
-in `OC` itself (2006), or in `MP` at the channel (older). Channel and program found
-this way are NotePad's for 20,462 of 20,658 parts. The layers of a staff may use
+in `OC` itself (2006), or in `MP` at the channel (older: `OC` bit 0x8000). A channel has
+two words in `MP`, in Finale 3.5 one; the release tells, not the length, as a two-word
+list can be cut short. Channel and program found this way are NotePad's for 20,552 of
+20,574 parts. NotePad lists the instruments of all layers that have notes and names the
+instrument on each note where a part has several. The layers of a staff may use
 different instruments: that is how a staff switches to pizzicato or tremolo sounds,
 unless an expression with a program change does it.
 
@@ -1016,10 +1019,10 @@ Kind music, status partly. 7397 files. Record 12 bytes. Key: cmper = instrument 
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | channel | low byte: MIDI channel from 0; 0x8000 = the program is in MP; 0x4000 also occurs, not known [not fully known] | NotePad XML: channel and program right for 20,462 of 20,658 parts; the next instrument 5 of 17,483 |
+| 0 | 2 | u16 | channel | low byte: MIDI channel from 0; 0x8000 = the program is in MP; 0x4000 also occurs, not known [not fully known] | NotePad XML: channel and program right for 20,552 of 20,574 parts, most others in files whose parts are in another order; the next instrument 5 of 17,483 |
 | 2 | 2 | u16 | program | 2006: General MIDI program from 0 [versions 2006] | 2012 copy: 2,071 of 2,071 instruments |
 
-The converter does not read it. Most of the 196 parts that differ have a program word of 0x100 or more (bank, see MP) and agree on the low byte. 2012 tag 185: merged, proven by value (OC (+MP) -> 185 (channel, program): 13758/13758 through MP, 2071/2071 direct (2006); control (next channel) 0/13043).
+A channel of 16 or more is one of a second port: NotePad writes it modulo 16 (5 of 5). 2012 tag 185: merged, proven by value (OC (+MP) -> 185 (channel, program): 13758/13758 through MP, 2071/2071 direct (2006); control (next channel) 0/13043).
 
 #### `PL` (others): staff instruments
 
@@ -1051,7 +1054,7 @@ Kind music, status decoded. 7397 files. Record 12 to 24 (usually 12) bytes. Key:
 |---|---|---|---|---|---|
 | 0 | 1 | char[] | name | NUL-terminated name [repeats every 1] | NotePad 2012 controlled compare, 10 |
 
-The converter does not read it. The name is NotePad's score-instrument name for 20,541 of 20,658 parts. 2012 tag 186: text widened, proven by value (8 -> 16 bit characters: 15779/15779, control 3).
+The name is NotePad's score-instrument name for 20,541 of 20,658 parts. 2012 tag 186: text widened, proven by value (8 -> 16 bit characters: 15779/15779, control 3).
 
 #### `GF` (details): frame hold
 
@@ -1259,10 +1262,10 @@ Kind music, status partly. 6650 files. Record 12 to 264 (usually 264) bytes. Key
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | program | one word per channel: General MIDI program from 0 [repeats every 2; versions 3.5; not fully known] | 2012 copy |
-| 0 | 2 | u16 | program | low byte: General MIDI program from 0; high byte: MIDI bank (1 or 2 seen) [repeats every 4; versions 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006; not fully known] | 2012 copy, OC and MP together: 13,758 of 13,758 instruments, control 0 of 13,043 |
-| 2 | 2 | u16 | bank | second word of the channel; 0x0400 made NotePad write bank 513 (1 file) [repeats every 4; versions 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006; not fully known] | NotePad XML |
+| 0 | 2 | u16 | program | low byte: General MIDI program from 0; high byte: 1 or 2 where the second word is a bank [repeats every 4; versions 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006; not fully known] | 2012 copy, OC and MP together: 13,758 of 13,758 instruments, control 0 of 13,043 |
+| 2 | 2 | u16 | bank | MIDI bank, high byte CC0, low byte CC32; stored only where the high byte of the program word is not 0 [repeats every 4; versions 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006; not fully known] | NotePad midi-bank = CC0 * 128 + CC32 + 1: 1 for 0, 513 for 0x0400 |
 
-The converter does not read it. 2012 tag 185: merged with OC there, proven by value.
+A channel past the end of the record has program 0. 2012 tag 185: merged with OC there, proven by value.
 
 #### `DY` (others): score expression placement
 

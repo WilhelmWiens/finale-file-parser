@@ -48,6 +48,7 @@ from finale_file_parser.enigma.octave_shifts import (
     octave_shift_spans,
 )
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
+from finale_file_parser.enigma.playback import with_instruments
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.slurs import slurs_by_entry
 from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
@@ -372,6 +373,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         )
         for staff in staves
     ]
+    parts = with_instruments(parts, staves, document)
     layout = read_layout(document)
     parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]
     if layout is not None:
@@ -1186,7 +1188,12 @@ def _voice(cell: _Cell, key: int, events: list[Event], v2_numbers: dict[int, int
     if key not in cell.pieces:
         return Voice(number=key, events=tuple(events))
     layer, onset, second = cell.pieces[key]
-    return Voice(number=v2_numbers[layer] if second else layer, events=tuple(events), offset=onset)
+    return Voice(
+        number=v2_numbers[layer] if second else layer,
+        events=tuple(events),
+        offset=onset,
+        layer=layer if second else None,
+    )
 
 
 def _shown_jumps(

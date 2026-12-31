@@ -94,6 +94,7 @@ from finale_file_parser.enigma.mus_others import (
     read_mus_others,
 )
 from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, read_mus_streams
+from finale_file_parser.enigma.mus_playback import ONE_WORD_RELEASE, instrument_records
 from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows, read_mus_rows
 from finale_file_parser.enigma.music import MAX_DURATION_EDU
 from finale_file_parser.enigma.text import plain_text, staff_names
@@ -568,6 +569,13 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     others += _text_repeats(rows, fallback, _banner_year(path))
     others = _with_ending_details(rows, others, fallback, _banner_year(path))
     others = _with_row_barlines(rows, others, _banner_year(path))
+    others += tuple(
+        instrument_records(
+            rows,
+            one_word_programs=_banner_release(path) == ONE_WORD_RELEASE,
+            decode=lambda raw: _decode(raw, fallback),
+        )
+    )
 
     def build(records: list[Record], credits: tuple[Record, ...] = ()) -> EnigmaDocument:
         return EnigmaDocument(
@@ -5132,6 +5140,12 @@ def _frame_base(path: str | os.PathLike[str], rows: MusRows) -> int:
     if detail.year is not None:
         return _FRAME_BASE_2005
     return _rows_frame_base(rows)
+
+
+def _banner_release(path: str | os.PathLike[str]) -> str | None:
+    """`3.5`, `3.7`, `97` or `98`; None from 2000 on, which `_banner_year` tells."""
+    with open(path, "rb") as handle:
+        return mus_header.parse(handle.read(mus_header.MUS_METADATA_SIZE)).release
 
 
 def _banner_year(path: str | os.PathLike[str]) -> int | None:

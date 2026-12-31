@@ -16,11 +16,13 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from finale_file_parser.errors import FinaleFileError
+from finale_file_parser.formats.general_midi import instrument_sound
 from finale_file_parser.ir import (
     Ending,
     Event,
     Expression,
     Harmony,
+    Instrument,
     Jump,
     Layout,
     Lyric,
@@ -519,6 +521,7 @@ def _append_part_list(root: ET.Element, score: Score, units: list[_Unit]) -> Non
             placeholder,
             merged.abbreviation if merged is not None and merged.name else "",
         )
+        _append_instruments(score_part, part, item.lower)
         # Innermost first, so groups close in the reverse of the order they
         # opened even where several end on the same part.
         for group_index in reversed(stopping.get(index, ())):
@@ -556,6 +559,76 @@ def _append_part_names(
             )
             display.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
             display.text = part.abbreviation_display
+
+
+def _instruments(part: Part, lower: Part | None) -> list[Instrument]:
+    """What plays the output part; two staves of one part share an instrument they both name."""
+    both = part.instruments + (lower.instruments if lower is not None else ())
+    return list({instrument.id: instrument for instrument in both}.values())
+
+
+def _append_instruments(score_part: ET.Element, part: Part, lower: Part | None) -> None:
+    """`<score-instrument>` and `<midi-instrument>` of each instrument of the part.
+
+    The sound names the stored General MIDI program, for MuseScore: from the bare program it takes
+    the first instrument that uses it. Volume and pan only where stored (Finale 2006): NotePad
+    writes 80 and 0 without them, which are its own defaults.
+    """
+    instruments = _instruments(part, lower)
+    for instrument in instruments:
+        element = ET.SubElement(
+            score_part, "score-instrument", id=_instrument_id(part.id, instrument.id)
+        )
+        ET.SubElement(element, "instrument-name").text = instrument.name
+        sound = instrument_sound(instrument.program)
+        if sound is not None:
+            ET.SubElement(element, "instrument-sound").text = sound
+    for instrument in instruments:
+        element = ET.SubElement(
+            score_part, "midi-instrument", id=_instrument_id(part.id, instrument.id)
+        )
+        channel = instrument.channel % _MIDI_CHANNELS + 1
+        ET.SubElement(element, "midi-channel").text = str(channel)
+        if instrument.bank is not None:
+            ET.SubElement(element, "midi-bank").text = str(instrument.bank + 1)
+        ET.SubElement(element, "midi-program").text = str(instrument.program + 1)
+        if instrument.volume is not None:
+            ET.SubElement(element, "volume").text = str(round(instrument.volume / 1.27))
+        if instrument.pan is not None:
+            ET.SubElement(element, "pan").text = str(round((instrument.pan - 64) / 64 * 90))
+
+
+_MIDI_CHANNELS = 16
+
+
+def _instrument_id(part_id: str, instrument: str) -> str:
+    return f"{part_id}-{instrument}"
+
+
+def _with_instrument_ids(part: Part, lower: Part | None, owner: str) -> Part:
+    """`part` with the document-wide ids of `owner`, the output part, on what names an instrument.
+
+    A voice keeps its instrument only where the output part has several: `<instrument>` on every
+    note of a part with one says nothing.
+    """
+    several = len(_instruments(part, lower)) > 1
+
+    def named(instrument: str) -> str:
+        return _instrument_id(owner, instrument) if instrument else ""
+
+    return replace(
+        part,
+        measures=tuple(
+            replace(
+                measure,
+                voices=tuple(
+                    replace(voice, instrument=named(voice.instrument) if several else "")
+                    for voice in measure.voices
+                ),
+            )
+            for measure in part.measures
+        ),
+    )
 
 
 def _group_edges(
@@ -956,6 +1029,10 @@ def _append_part(
 ) -> None:
     """One `<part>`; with `lower`, a grand staff: `part` is staff 1 and `lower` staff 2."""
     element = ET.SubElement(root, "part", id=part.id)
+    part, lower = (
+        _with_instrument_ids(part, lower, part.id),
+        _with_instrument_ids(lower, part, part.id) if lower is not None else None,
+    )
     part = _with_extension_roles(part)
     if lower is not None:
         lower = _with_extension_roles(lower, _LOWER_NUMBER_BASE + 1)
@@ -1688,6 +1765,8 @@ def _append_note(
         ET.SubElement(note, "tie", type="stop")
     if tie_start:
         ET.SubElement(note, "tie", type="start")
+    if voice.instrument and pitch is not None:
+        ET.SubElement(note, "instrument", id=voice.instrument)
     ET.SubElement(note, "voice").text = str(voice.number + (_LOWER_VOICE_BASE if staff == 2 else 0))
     if typed:
         ET.SubElement(note, "type").text = _note_type(event)
