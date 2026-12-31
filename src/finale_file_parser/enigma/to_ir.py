@@ -25,6 +25,7 @@ from finale_file_parser.enigma.clef import (
     default_clefs,
     mid_measure_clefs,
 )
+from finale_file_parser.enigma.cross_staff import cross_staff_by_entry
 from finale_file_parser.enigma.document import EnigmaDocument, Record
 from finale_file_parser.enigma.drum_staves import DrumStaff, drum_staves
 from finale_file_parser.enigma.expressions import (
@@ -207,6 +208,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     # rather than document order.
     drums = drum_staves(document)
     heads = noteheads_by_entry(document)
+    crosses = cross_staff_by_entry(document)
     cells: dict[tuple[int, int], _Cell] = {}
     # Per (staff, measure, layer): the second-voice state in this frame, the onset a V2 launch
     # set (waiting for its run) or the key of the run being filled.
@@ -271,6 +273,11 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     tuplets=_tuplet_marks(placed_tuplets, entnum),
                     drums=drums.get(here.staff),
                     heads=heads.get(entnum, {}),
+                    crosses={
+                        note: staff
+                        for note, staff in crosses.get(entnum, {}).items()
+                        if staff != here.staff
+                    },
                     harmonies=tuple(
                         harmony_in_key(chord, _written_key(here.key_signature, transposition))
                         for chord in chords.get(entnum, ())
@@ -1183,6 +1190,7 @@ def _event(
     tuplets: tuple[TupletMark, ...] = (),
     drums: DrumStaff | None = None,
     heads: Mapping[int, int] = MappingProxyType({}),
+    crosses: Mapping[int, int] = MappingProxyType({}),
 ) -> Event:
     entry = read_entry(record)
     key = decode_key(key_raw)
@@ -1205,6 +1213,13 @@ def _event(
         font = drums.font if drums is not None else MUSIC_FONT
         pitches = tuple(
             _with_head(pitch, heads.get(note.note_id), font, hollow=written >= _OPEN_HEAD)
+            for note, pitch in zip(entry.notes, pitches, strict=True)
+        )
+    if crosses:
+        pitches = tuple(
+            replace(pitch, on_part=f"P{crosses[note.note_id]}")
+            if note.note_id in crosses
+            else pitch
             for note, pitch in zip(entry.notes, pitches, strict=True)
         )
     if sizes is not None:

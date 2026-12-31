@@ -1220,6 +1220,7 @@ def _append_part(
             lower=lower.measures[index] if lower is not None else None,
         )
         first = False
+    _cross_staves(element, {} if lower is None else {part.id: "1", lower.id: "2"})
     _renumber_voices(element)
     for number, each in ((None if lower is None else "1", part), ("2", lower)):
         if each is not None and each.staff_lines is not None:
@@ -1241,14 +1242,32 @@ def _append_staff_lines(part: ET.Element, lines: int, number: str | None) -> Non
     attributes.insert(at, details)
 
 
+_ON_PART = "on-part"
+_HOME = "home-staff"
+"""Attributes a `<note>` carries only while its part is being written."""
+
+
+def _cross_staves(part: ET.Element, staves: dict[str, str]) -> None:
+    """Move cross-staff notes to their `<staff>`. `staves` maps the `Part.id` of each staff of a
+    grand staff to its number. A note sent to a staff of another part has no MusicXML form and
+    stays where it is."""
+    for note in part.iter("note"):
+        target = staves.get(note.attrib.pop(_ON_PART, ""))
+        staff = note.find("staff")
+        if target is not None and staff is not None and staff.text != target:
+            note.set(_HOME, staff.text or "1")
+            staff.text = target
+
+
 def _renumber_voices(part: ET.Element) -> None:
     """Number the voices a part uses from 1 without gaps, staff by staff, as Finale NotePad does.
 
     A `<voice>` is only a label within its part: layers 1 and 3 are written as voices 1 and 2,
     and the lower staff of a grand staff counts on from the upper's last voice.
     """
+    # A cross-staff note keeps the voice of the staff it belongs to.
     used = [
-        ((note.findtext("staff", "1"), int(voice.text or "1")), voice)
+        ((note.attrib.pop(_HOME, note.findtext("staff", "1")), int(voice.text or "1")), voice)
         for note in part.iter("note")
         for voice in note.findall("voice")
     ]
@@ -2004,6 +2023,8 @@ def _append_note(
             head.set("filled", "yes" if pitch.notehead_filled else "no")
     # <staff> follows the notehead elements and precedes <beam>.
     _put_staff(note, staff)
+    if pitch is not None and pitch.on_part:
+        note.set(_ON_PART, pitch.on_part)  # resolved and removed by `_cross_staves`
     # Schema order puts <beam> after <time-modification> and before
     # <notations>. Only on a chord's principal note: the beam belongs to the
     # stem, and the schema allows at most eight per note.

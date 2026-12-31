@@ -53,6 +53,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
+from finale_file_parser.enigma.cross_staff import cross_staff_records
 from finale_file_parser.enigma.document import (
     DetailsPool,
     EnigmaDocument,
@@ -2560,6 +2561,7 @@ def _rows_details(
     out.extend(_rows_measure_texts(rows))
     out.extend(_rows_groups(rows))
     out.extend(notehead_records(rows))
+    out.extend(cross_staff_records(rows))
     return out
 
 

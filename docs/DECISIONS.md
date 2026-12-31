@@ -2883,3 +2883,7 @@ with no entries, the only such case in the collection; Finale's file does hold t
   `<tied type="start">`, stem bit set = over. The only judgement is the meaning of the bit
   (spec 5.1: NotePad states that side on 73 of 77 such ties); where the flag is clear nothing
   is written and the reader chooses, also where NotePad states a side it computed itself.
+- **Cross-staff notes (`CD`)** were not exported at all. A note drawn on the other staff of a
+  grand staff is now written with that `<staff>` and keeps the voice of its own staff, as
+  NotePad does (1,034 of 1,034 moved notes of the 53 files). A note sent to a staff of another
+  part has no MusicXML form and stays on its own staff.

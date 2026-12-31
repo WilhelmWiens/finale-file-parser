@@ -88,6 +88,9 @@ class Pitch:
     silent: bool = False
     """The note is written but not played."""
 
+    on_part: str = ""
+    """`Part.id` of the staff the note is drawn on, where that is not its own (cross staff)."""
+
 
 @dataclass(frozen=True)
 class TimeSignature:
