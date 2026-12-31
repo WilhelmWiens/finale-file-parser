@@ -64,6 +64,11 @@ NotePad 2012's for 20,552 of 20,574 parts. Judgement calls:
   follows the staff's name. MuseScore 4.7.5 looks at the instrument's name, then this sound, then the
   program, and from the program alone takes the first instrument that has it (a natural horn for 60).
   It sets neither clef, transposition, names nor the number of staves from it.
+- **Grand piano leaves the sound open.** 2,665 named parts of 1,269 files that are no piano (flutes,
+  violins, voices) stand on program 0, Finale's default. For a named part with that one instrument
+  the part's name is written as the instrument's, without sound or program, so that MuseScore
+  chooses by the name as it did before; a name it does not know still plays as piano. NotePad writes
+  program 1 there, so these parts count as different on purpose.
 - `<virtual-instrument>` is left out: MuseScore does nothing with it and the file does not say it.
 - Instruments are listed for layers with notes. NotePad also lists some of layers that hold only rests
   (file 0245); nothing sounds there.

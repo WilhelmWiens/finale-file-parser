@@ -567,22 +567,38 @@ def _instruments(part: Part, lower: Part | None) -> list[Instrument]:
     return list({instrument.id: instrument for instrument in both}.values())
 
 
+def _leaves_sound_open(part: Part, instruments: list[Instrument]) -> bool:
+    """Whether the part's name, not the stored program, should choose the sound.
+
+    Program 0, the grand piano, is what Finale gives a staff nobody chose a sound for: it stands on
+    thousands of flute, violin and voice parts. A reader that knows the name does better with it.
+    """
+    if len(instruments) != 1 or not part.name.strip():
+        return False
+    only = instruments[0]
+    return only.program == 0 and only.bank is None and only.key is None
+
+
 def _append_instruments(score_part: ET.Element, part: Part, lower: Part | None) -> None:
     """`<score-instrument>` and `<midi-instrument>` of each instrument of the part.
 
     The sound names the stored General MIDI program, for MuseScore: from the bare program it takes
     the first instrument that uses it. Volume and pan only where stored (Finale 2006): NotePad
     writes 80 and 0 without them, which are its own defaults.
+
+    A part left on program 0, with a name of its own, gets that name and no sound or program: see
+    `_leaves_sound_open`.
     """
     instruments = _instruments(part, lower)
+    by_name = _leaves_sound_open(part, instruments)
     for instrument in instruments:
         element = ET.SubElement(
             score_part, "score-instrument", id=_instrument_id(part.id, instrument.id)
         )
-        ET.SubElement(element, "instrument-name").text = instrument.name
+        ET.SubElement(element, "instrument-name").text = part.name if by_name else instrument.name
         # A percussion part's program is that of its channel, not of the single sounds.
         sound = instrument_sound(instrument.program) if instrument.key is None else None
-        if sound is not None:
+        if sound is not None and not by_name:
             ET.SubElement(element, "instrument-sound").text = sound
     for instrument in instruments:
         element = ET.SubElement(
@@ -592,7 +608,8 @@ def _append_instruments(score_part: ET.Element, part: Part, lower: Part | None) 
         ET.SubElement(element, "midi-channel").text = str(channel)
         if instrument.bank is not None:
             ET.SubElement(element, "midi-bank").text = str(instrument.bank + 1)
-        ET.SubElement(element, "midi-program").text = str(instrument.program + 1)
+        if not by_name:
+            ET.SubElement(element, "midi-program").text = str(instrument.program + 1)
         if instrument.key is not None:
             ET.SubElement(element, "midi-unpitched").text = str(instrument.key + 1)
         if instrument.volume is not None:
