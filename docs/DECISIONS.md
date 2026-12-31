@@ -10,6 +10,12 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-31 — DECIDED: framed numbers that are drawings are rehearsal marks
+
+A shape expression that draws one or two characters in a rectangle, four lines or an ellipse becomes `<rehearsal>`, a drawn word
+`<words>` (spec 7.4.3). NotePad 2012 leaves out every drawing, so it is no witness; the reading is that of a framed text, where NotePad
+agrees in 3,419 of 3,419. Drawings without a certain meaning stay out: single letters without a frame, lines, filled curves.
+
 ## 2026-12-31 — DECIDED: strong accents point as drawn, and any one-line staff says so
 
 Both were found with the generated files (`scripts/mus_testset`).

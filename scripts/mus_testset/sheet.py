@@ -183,7 +183,7 @@ class Sheet:
         across = -360 if crescendo else 360
         begin = width if crescendo else -width
         frame = (min(begin, 0), 18, max(begin, 0), -18)
-        steps: list[tuple[str, tuple[int, ...]]] = [
+        steps = [
             ("so", (begin, 18, *frame, width * 1000 // 360, 500, 0, 0, 0)),
             ("lw", (128,)),
             ("sd", (18, 0)),
@@ -191,6 +191,19 @@ class Sheet:
             ("rl", (-across, -36)),
             ("st", ()),
         ]
+        self._drawing(number, steps)
+
+    def drawn_text(self, number: int, words: str, *, framed: bool) -> None:
+        """Shape expression `number`: characters, with a rectangle around them if `framed`."""
+        origin = (0, 0, 0, 0, 0, 0, 1000, 1000, 0, 0, 0)
+        steps: list[tuple[str, tuple[int, ...]]] = []
+        if framed:
+            steps += [("so", origin), ("lw", (256,)), ("sd", (18, 0)), ("re", (96, 96)), ("st", ())]
+        steps += [("so", origin), ("sf", (1, 18, 0)), *(("dc", (ord(c),)) for c in words)]
+        self._drawing(number, [*steps, ("st", ())])
+
+    def _drawing(self, number: int, steps: Sequence[tuple[str, tuple[int, ...]]]) -> None:
+        """`DO` with its shape: `SD` names the list of instructions `sL` and their data `sb`."""
         piece, shape = self.piece, 600 + number
         piece.other("DO", number, shape, 0, 0, 0, 0, 0x0800)
         piece.other("SD", shape, shape, shape, 0, 0, 0, 0)

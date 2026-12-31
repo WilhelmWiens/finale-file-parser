@@ -35,6 +35,8 @@ _OPEN = "the generated records lack something real files have; not found yet"
 KNOWN_NOTEPAD: Known = {
     ("articulations", "sign"): ("all", "a fermata above is upright for NotePad, whatever is drawn"),
     ("drawn-hairpins", "wedge"): ("all", "NotePad leaves drawings out"),
+    ("drawn-texts", "rehearsal"): ("all", "NotePad leaves drawings out"),
+    ("drawn-texts", "words"): ("all", "NotePad leaves drawings out"),
     ("endings", "ending"): ("3.5-98", "NotePad does not end the last ending of old files"),
     ("glissandos", "glissando"): ("3.5-98", "no real file before 2001 has one"),
     ("glissandos", "slide"): ("3.5-98", "no real file before 2001 has one"),

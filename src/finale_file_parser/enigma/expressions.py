@@ -212,13 +212,13 @@ def expressions_by_measure(
         if measure is None or staff is None or (expr_id is None and shape_id is None):
             continue
         if expr_id is None or "playsOnly" in record.fields:
-            # A drawn shape or a hidden text: of drawings only hairpins are printed, but either can
-            # play something.
+            # A drawn shape or a hidden text: of drawings hairpins, framed numbers and words are
+            # printed, but either can play something.
             shape = shapes.get(shape_id or 0) if expr_id is None else None
             played = _playback(shape if expr_id is None else definitions.get(expr_id))
             if played is not None and "playsOnly" not in record.fields:
-                played = replace(played, hairpin=_hairpin(shape, record))
-            if played is not None and (_plays(played) or played.hairpin is not None):
+                played = _drawn(played, shape, record)
+            if played is not None and (_plays(played) or _shows(played)):
                 out.setdefault((staff, measure), []).append(_placed(played, record))
             continue
         definition = definitions.get(expr_id)
@@ -345,6 +345,23 @@ def _playback(definition: Record | None) -> Expression | None:
     return Expression(text="", category="")
 
 
+def _drawn(played: Expression, definition: Record | None, record: Record) -> Expression:
+    """`played` with what the drawing of a shape expression shows, as far as it has a name."""
+    played = replace(played, hairpin=_hairpin(definition, record))
+    text = str(definition.fields.get("drawnText") or "") if definition is not None else ""
+    frame = str(definition.fields.get("drawnFrame") or "") if definition is not None else ""
+    if frame and _is_rehearsal_label(text):
+        rounded = frame if frame == "circle" else None
+        return replace(played, text=text, is_rehearsal=True, enclosure=rounded)
+    if not frame and len(text) > _MAX_LABEL:
+        return replace(played, text=text)
+    return played
+
+
+def _shows(expression: Expression) -> bool:
+    return bool(expression.text) or expression.hairpin is not None
+
+
 def _hairpin(definition: Record | None, record: Record) -> DrawnHairpin | None:
     """The hairpin a shape expression draws, with the shift of this use of it."""
     if definition is None or "hairpin" not in definition.fields:
@@ -434,8 +451,8 @@ def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expr
             shape = shapes.get(field_int(record.fields.get("shapeExprID")) or 0)
             played = _playback(shape)
             if played is not None:
-                played = replace(played, hairpin=_hairpin(shape, record))
-                if _plays(played) or played.hairpin is not None:
+                played = _drawn(played, shape, record)
+                if _plays(played) or _shows(played):
                     out.setdefault(entry, []).append(played)
             continue
         definition = definitions.get(expr_id)
