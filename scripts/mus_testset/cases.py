@@ -152,7 +152,7 @@ def meter_hidden(s: Sheet) -> None:
 @case(measures=2)
 def meter_composite(s: Sheet) -> None:
     """Composite time: the groups 2 and 3 of `TU` in the lengths of `TL`."""
-    s.meter(1, 2, 1, "2/8+3/8")
+    s.meter(1, 1, 1, "2/8+3/8")
     s.piece.other("TU", 1, 2, 0, 1, 3, 0, 1)
     s.piece.other("TL", 1, 512, 1, 512, 1, 0, 0)
     for measure in (1, 2):
@@ -336,7 +336,7 @@ def noteheads(s: Sheet) -> None:
     size = 0 if tag == "CN" else 100
     one, two, *_ = s.play(1, 1, "C5:4 D5:4 E5:2")
     for entry, char in ((one, 192), (two, 243)):
-        look = [0, char - 256] if tag == "CN" else [char - 256, 0]
+        look = [0, char - 256] if tag == "CN" else [char - 256, 0, 0, 0, 0, 0, 0]
         entry.detail(tag, 1, size, 0, *look)
     s.play(1, 2, "F5:1")
     s.expect("notehead", "m1.s1@0 C5 x", "m1.s1@1 D5 slash")
@@ -405,8 +405,8 @@ def drawn_hairpins(s: Sheet) -> None:
     """Hairpins that are drawings: one bent line with the tip left and right."""
     for measure in range(1, 5):
         s.play(1, measure, "C5:4 D5:4 E5:4 F5:4")
-    s.drawn_hairpin(41, 250, crescendo=True)
-    s.drawn_hairpin(42, 250, crescendo=False)
+    s.drawn_hairpin(41, 200, crescendo=True)
+    s.drawn_hairpin(42, 200, crescendo=False)
     s.drawn_mark((1, 1, 0), 41)
     s.drawn_mark((1, 2, 3072), 42)
     s.expect("wedge", "m1.s1@0 crescendo", "m1.s1@2 stop", "m2.s1@1 diminuendo", "m2.s1@3 stop")
@@ -467,7 +467,7 @@ def words(s: Sheet) -> None:
     s.text_mark((2, 1, 0), 1)
     s.text_mark((0, 1, 2048), 2, staves=0)
     s.piece.other("DC", 5, 1, 3, 0, 0, 0, 0)
-    s.piece.other("dc", 5, 2, 0, 0, 0, 0, 0)
+    s.piece.other("dc", 5, 1, 2, 3, 0, 0, 0)
     s.text_mark((0, 2, 0), 3, staves=5)
     for staff in (1, 2, 3):
         s.play(staff, 1, "C5:2 D5:2")
@@ -563,8 +563,8 @@ def lyrics(s: Sheet) -> None:
              "m1.s1@2 verse1 single \u00fcber", "m1.s1@3 verse1 begin W\u00e4l",
              "m2.s1@0 verse1 end der", "m2.s1@1 verse1 single zie|_|hen",
              "m1.s1@0 verse2 begin zwei", "m1.s1@1 verse2 end te",
-             "m2.s1@2 chorus1 begin Ei", "m3.s1@0 chorus1 end ne",
-             "m3.s1@2 section1 single la")  # fmt: skip
+             "m2.s1@2 verse1 begin Ei", "m3.s1@0 verse1 end ne",
+             "m3.s1@2 verse1 single la")  # fmt: skip
 
 
 @case(measures=2)
@@ -665,7 +665,8 @@ def endings(s: Sheet) -> None:
         s.piece.other("EE", measure, int(text[:1]), 0, 0, 0, 0, 0)
         s.piece.other("ET", measure, text=text.ljust(12, b"\0"))
     s.expect("bar", "m1 repeat forward", "m3 repeat backward")
-    s.expect("ending", "m3 start 1 '1.'", "m3 stop 1", "m4 start 2 '2.'", "m4 discontinue 2")
+    s.expect("ending", "m3 start 1 '1.'", "m3 stop 1", "m4 start 2 '2.'")
+    s.expect("ending", "m4 stop 2" if s.release.number < 5 else "m4 discontinue 2")
 
 
 @case(measures=4)
@@ -676,12 +677,14 @@ def jumps(s: Sheet) -> None:
     for number in (1, 2):
         s.piece.other("RS", number, 0, 0, 1, 12, 0, 0)
     old = s.release.number < 11
+    stops = s.release.number > 4
+    """Up to 98 the flag word is another list and no value of it is known to stop."""
     s.piece.other("RU", 4, 0, 1, 1, 1, 0, 0x0400 if old else 0x0410)
     s.piece.other("RU", 2, 0, 2, 0, 2, 0, 0x0C00 if old else 0x0440)
     for measure in range(1, 5):
         s.play(1, measure, "C5:1")
-    s.expect("words", "m4.s1@4 D.C. al Fine", "m2.s1@4 Fine")
-    s.expect("jump", "m4 dacapo yes", "m2 fine yes")
+    s.expect("words", "m4.s1@4 D.C. al Fine", f"m2.s1@{4 if stops else 0} Fine")
+    s.expect("jump", "m4 dacapo yes", *(["m2 fine yes"] if stops else []))
 
 
 # ---- staves
@@ -779,8 +782,8 @@ def percussion(s: Sheet) -> None:
 def own_key(s: Sheet) -> None:
     """A staff with its own key in a measure (`FL`, floating key)."""
     s.piece.turn_on("IS", 1, 22, 0x8000)
-    s.piece.detail("FL", 1, 1, 2, 0, 0, 0, 0x0800)
-    s.piece.detail("FL", 1, 2, 2, 0, 0, 0, 0x0800)
+    for measure in (1, 2):
+        s.piece.detail("FL", 1, measure, 2, 0, 0, 0, 0x0800, 0, 0, 0, 0, 0)
     s.piece.key_at = lambda measure: (2, 0)  # type: ignore[method-assign]
     s.play(1, 1, "D4:2 F#4:2")
     s.play(1, 2, "C#5:1")

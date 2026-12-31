@@ -237,7 +237,7 @@ class Sheet:
         """A smart shape from note to note: slur, glissando."""
         size = 48 if self.release.number > 8 else 42
         words = [0] * size
-        words[:5] = [kind, 0x8200, attach, start[0][0], start[0][1]]
+        words[:5] = [kind, 0x8200 if attach == 0x6000 else 0x8201, attach, start[0][0], start[0][1]]
         words[7:10] = [0, 12, 0x4201]
         words[10:14] = [250, 0, 0, 36]
         words[18:20] = [end[0][0], end[0][1]]

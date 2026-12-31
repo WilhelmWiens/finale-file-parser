@@ -10,6 +10,15 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-31 — DECIDED: strong accents point as drawn, and any one-line staff says so
+
+Both were found with the generated files (`scripts/mus_testset`).
+
+- `<strong-accent type>` is `up` for a drawn `^` and `down` for a `v`, wherever the sign stands. The side decided
+  before; NotePad 2012 writes "above, down" 878 times and "below, up" 1,085 times, and we never did.
+- `IS` topLines 1 with botLines 4 gives `<staff-lines>1</staff-lines>` on every staff. It was read on percussion
+  staves only; NotePad writes it on 20 files more.
+
 ## 2026-12-31 — DECIDED: expressions of playback type 0xC0 change the program
 
 `<sound><midi-instrument><midi-program>` in the marking's direction, as NotePad 2012 has it; the id is

@@ -623,6 +623,9 @@ text font NotePad writes the letters as words, not as an articulation. Character
 | 44 `,` / 34 `"` | breath mark / caesura | 109 / 76 |
 | 102 `f`, 70 `F`, 112 `p`, 196, 185 | dynamics f, mf, p, ff, pp | 86, 76, 30, 20, at least 17 |
 
+A strong accent points as its character does, also where that is not its side: NotePad writes 878 `v` above
+the note as "down" and 1,085 `^` below as "up".
+
   A trill line is character 126 repeated. NotePad writes nothing for shapes and for
   the characters 92, 161, 42, 222 and 243.
 - **Tuplet:** from this entry, `symbolicNum` notes of `symbolicDur` last as long
@@ -3510,8 +3513,8 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `IS` (others) | flag2 (+10), bit 0x2000 | 127 | yes | percussion: `unpitched` |
 | `IS` (others) | defaultClef (+12) | 4423 | yes | `clef` |
 | `IS` (others) | clefAlt (+13) | 2049 | yes | `clef` |
-| `IS` (others) | topLines (+14) | 894 | part | one-line percussion staff: `staff-lines` |
-| `IS` (others) | botLines (+16) | 899 | part | one-line percussion staff: `staff-lines` |
+| `IS` (others) | topLines (+14) | 894 | part | one-line staff: `staff-lines` |
+| `IS` (others) | botLines (+16) | 899 | part | one-line staff: `staff-lines` |
 | `IS` (others) | topBarlineOffset (+18) | 889 | d | placement or look |
 | `IS` (others) | transposition (+20) | 3301 | yes | `transpose`, written pitch |
 | `IS` (others) | visibility (+22), bit 0x1 | 845 | yes | `key` (3.x) |

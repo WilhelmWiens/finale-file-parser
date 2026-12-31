@@ -23,6 +23,10 @@ OPTIONS = 65534
 _PLAYBACK_LIST = 65400
 """The staves of the playback in 2006; NotePad writes no instruments without this list."""
 
+_PLACED = (3, 0, 0, 1, 0, 0, 2, 0, 3, 0, 0, 0)
+"""Words 6 to 17 of `DT` from 2004 on, the same in most files: where the marking is put. With
+zeros NotePad puts it at the start of the measure."""
+
 SETBIT = 0x80000000
 NOTEBIT = 0x40000000
 V2_LAUNCH = 0x20000000
@@ -413,7 +417,7 @@ class Piece:
         key: int = 0,
         minor: bool = False,
         bar: int = 1,
-        width: int = 500,
+        width: int = 400,
         aux: int = 0,
         flags: int = 0,
     ) -> None:
@@ -581,9 +585,11 @@ class Piece:
         """Text block `number` with these words; also the number to name it by."""
         raw = words if isinstance(words, bytes) else words.encode(self.codepage)
         self.text(kind, number, self.markup(font, 12) + raw)
-        spec = [number, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        spec = [number, 0, 0, 0, 100, 0, 0, 6664, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         if self.release.number in (9, 10, 11):
             spec[12] = 0x626C if kind == "block" else 0x7870
+        elif self.release.number == 12:
+            spec[12] = 2006
         elif self.release.number < 9:
             spec += [0] * 6
         if self.release.number > 1:
@@ -611,7 +617,7 @@ class Piece:
             return
         self.block(500 + number, words, "expression", font)
         self.text("expression", 500 + number, self.markup(font, size) + words)
-        self.other("DT", number, 500 + number, 0, *tail, *[0] * 12)
+        self.other("DT", number, 500 + number, 0, *tail, *_PLACED)
 
     # ---- writing
 

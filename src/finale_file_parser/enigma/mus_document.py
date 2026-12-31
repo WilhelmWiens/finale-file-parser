@@ -65,7 +65,7 @@ from finale_file_parser.enigma.document import (
     field_int,
 )
 from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin
-from finale_file_parser.enigma.drum_staves import drum_records
+from finale_file_parser.enigma.drum_staves import drum_records, has_one_line
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.mus_details import (
@@ -2313,6 +2313,8 @@ def _rows_others(
                 and _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order) & _INSTFLAG_NO_KEY
             ):
                 staff_fields["noKey"] = "1"  # see `_INSTFLAG_NO_KEY`
+            if has_one_line(record.payload, rows.byte_order):
+                staff_fields["oneLine"] = "1"
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
         elif tag in _ROWS_REPEAT_TAGS:
             repeat = _little_words(record.payload, rows.byte_order)

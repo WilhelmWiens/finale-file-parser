@@ -74,7 +74,8 @@ class _Part:
                 value += " hidden" if child.get("print-object") == "no" else ""
             elif child.tag == "time":
                 pairs = zip(child.findall("beats"), child.findall("beat-type"), strict=False)
-                value = "+".join(f"{a.text}/{b.text}" for a, b in pairs)
+                groups = [(n, b.text) for a, b in pairs for n in (a.text or "").split("+")]
+                value = "+".join(f"{beats}/{unit}" for beats, unit in groups)
                 value += _attributes(child, "symbol")
                 if child.get("print-object") == "no":
                     continue
@@ -162,8 +163,9 @@ class _Part:
             self._marks(element, where)
         for lyric in element.findall("lyric"):
             pieces = [_words(e.text) or "_" for e in lyric if e.tag in ("text", "elision")]
-            kind = lyric.get("name") or "verse"
-            value = f"{kind}{lyric.get('number', '1')} {lyric.findtext('syllabic') or 'single'}"
+            if not "".join(pieces).strip("_\u200b"):
+                continue  # Only holds the line of the syllable before.
+            value = f"verse{lyric.get('number', '1')} {lyric.findtext('syllabic') or 'single'}"
             extend = " extend" if lyric.find("extend") is not None else ""
             self.facts["lyric"].append(f"{where} {value} {'|'.join(pieces)}{extend}")
         return head

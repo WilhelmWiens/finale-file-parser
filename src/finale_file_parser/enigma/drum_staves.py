@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Literal
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.mus_rows import MusRows
@@ -22,7 +23,7 @@ from finale_file_parser.enigma.music import Note
 from finale_file_parser.enigma.noteheads import MUSIC_FONT, notehead
 from finale_file_parser.ir import Instrument, Pitch
 
-__all__ = ["DrumStaff", "drum_records", "drum_staves"]
+__all__ = ["DrumStaff", "drum_records", "drum_staves", "has_one_line"]
 
 _FLAGS = 10
 _FONT = 6
@@ -44,6 +45,12 @@ _MIDI_NOTES = 128
 _TO_THE_ONE_LINE = -4
 """The single line is B4 on the five-line staff the positions count on and E4 in MusicXML, whose
 display octaves count from the bottom line."""
+
+
+def has_one_line(spec: bytes, order: Literal["little", "big"]) -> bool:
+    """Whether an `IS` record describes a staff of one line instead of five."""
+    lines = (int.from_bytes(spec[at : at + 2], order) for at in (_TOP_LINES, _BOTTOM_LINES))
+    return tuple(lines) == _ONE_LINE
 
 
 def drum_records(
@@ -71,7 +78,7 @@ def drum_records(
                 for key in range(_MIDI_NOTES)
                 if word(named.payload, _INPUTS + key // 16 * 2) >> key % 16 & 1
             )
-        if (word(spec, _TOP_LINES), word(spec, _BOTTOM_LINES)) == _ONE_LINE:
+        if has_one_line(spec, order):
             fields["oneLine"] = "1"
         out.append(Record(tag="drumStaff", attrs={"cmper": str(staff)}, text="", fields={**fields}))
     for (tag, number, key), record in rows.details.items():
