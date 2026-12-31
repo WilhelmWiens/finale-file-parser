@@ -65,3 +65,8 @@ def test_a_slur_that_runs_backwards_in_its_layer_is_dropped() -> None:
 def test_a_slur_may_end_in_another_layer_or_staff() -> None:
     assert _slurs({1: (1, 1, 1), 2: (1, 1, 2)})
     assert _slurs({1: (1, 1, 1), 2: (2, 1, 1)})
+
+
+def test_a_slur_on_one_note_has_both_ends_there() -> None:
+    marks = _slurs({1: (1, 1, 1)}, endEntry="1")
+    assert marks == {1: (SlurEnd("start", 5), SlurEnd("stop", 5))}

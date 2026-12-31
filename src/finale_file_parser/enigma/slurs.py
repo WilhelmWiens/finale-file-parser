@@ -14,6 +14,9 @@ A shape also stores the measure of each end. Where a measure is not the one the 
 shape was left behind when the music was copied or moved, and neither Finale NotePad 2012 nor this
 reader draws it.
 
+A slur can start and end on one note: a short curve out of it or into it, as for a note that rings
+on or a slur from before a repeat. Finale NotePad 2012 writes both ends on that note (239 of 239).
+
 Each end carries its shape's id; the exporter turns ids into MusicXML numbers in the order it
 writes the notes, because only there is the playing order known.
 
@@ -79,7 +82,7 @@ def slides_by_entry(
     for record in document.others.of_tag(_SHAPE):
         wavy = _SLIDES.get(str(record.fields.get("kind")))
         ends = _ends(record, location, order, backwards=True) if wavy is not None else None
-        if ends is None or wavy is None:
+        if ends is None or wavy is None or ends[1] == ends[2]:
             continue
         shape, start, end = ends
         fields = ("startNote", "endNote")
@@ -99,7 +102,7 @@ def _runs_back(
     here, there = location[start][0], location[end][0]
     if (here.staff, here.layer) != (there.staff, there.layer):
         return False
-    return order.get(start, 0) >= order.get(end, 0)
+    return order.get(start, 0) > order.get(end, 0)
 
 
 def _ends(
@@ -114,7 +117,7 @@ def _ends(
     shape = field_int(record.attrs.get("cmper"))
     start = field_int(record.fields.get("startEntry"))
     end = field_int(record.fields.get("endEntry"))
-    if shape is None or start is None or end is None or start == end:
+    if shape is None or start is None or end is None:
         return None
     here, there = location.get(start), location.get(end)
     if not here or not there:

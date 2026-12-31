@@ -892,6 +892,12 @@ def test_a_slur_that_never_closes_is_dropped() -> None:
     assert _slur_marks(_with_slurs(("start", 3)), _with_slurs()) == [[], []]
 
 
+def test_a_slur_on_one_note_starts_before_it_stops() -> None:
+    assert _slur_marks(
+        _with_slurs(("start", 7)), _with_slurs(("start", 9), ("stop", 9), ("stop", 7))
+    ) == [[("start", 1)], [("stop", 1), ("start", 2), ("stop", 2)]]
+
+
 def test_a_slur_into_an_earlier_voice_keeps_a_number_of_its_own() -> None:
     """The stop is written before its start; a slur open in between takes another number."""
     first = Voice(1, (_with_slurs(("start", 1)), _with_slurs(("stop", 1), ("stop", 2))))

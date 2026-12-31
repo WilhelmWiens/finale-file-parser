@@ -911,6 +911,7 @@ def _numbered(places: list[_SlurPlace]) -> dict[int, tuple[SlurEnd | SlideEnd, .
     for place in places:
         order.setdefault(place.event, len(order))
     out: dict[int, list[SlurEnd | SlideEnd]] = {event: [] for event in order}
+    alone: dict[int, list[SlurEnd | SlideEnd]] = {}
 
     def reach(span: tuple[_SlurPlace, _SlurPlace]) -> tuple[int, int]:
         # Two steps to an event: its stops are written before its starts.
@@ -925,11 +926,19 @@ def _numbered(places: list[_SlurPlace]) -> dict[int, tuple[SlurEnd | SlideEnd, .
         if number is None:
             continue
         busy_until[number] = last
+        # A slur of one note keeps its start before its stop.
+        one_note = span[0].event == span[1].event
         for place in span:
-            out[place.event].append(place.end._replace(number=number))
+            ends = alone.setdefault(place.event, []) if one_note else out[place.event]
+            ends.append(place.end._replace(number=number))
     # Stops first, so a note that ends one slur and begins another can reuse its number.
     return {
-        event: tuple(sorted(ends, key=lambda e: e.role != "stop")) for event, ends in out.items()
+        event: (
+            *(end for end in ends if end.role == "stop"),
+            *alone.get(event, ()),
+            *(end for end in ends if end.role == "start"),
+        )
+        for event, ends in out.items()
     }
 
 
