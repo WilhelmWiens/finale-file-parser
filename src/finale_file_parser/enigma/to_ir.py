@@ -62,6 +62,7 @@ from finale_file_parser.enigma.playback import with_instruments
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
 from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
+from finale_file_parser.enigma.staff_measures import staff_keys, staff_times
 from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
 from finale_file_parser.enigma.text import file_info, staff_names
 from finale_file_parser.enigma.timesig import (
@@ -315,6 +316,8 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     expressions = expressions_by_measure(document, set(staves))
     keys = effective_keys(document)
     unkeyed = unkeyed_staves(document)
+    own_keys = staff_keys(document)
+    own_times = staff_times(document, printed_times)
     numbers = _measure_numbers(keys, cells)
     labels = measure_labels(document, numbers)
     mid_clefs = mid_measure_clefs(document)
@@ -379,9 +382,15 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     number=number,
                     previous=numbers[index - 1] if index else None,
                     cells=cells,
-                    keys=dict.fromkeys(keys, 0) if staff in unkeyed else keys,
-                    signatures=signatures,
-                    printed_times=printed_times,
+                    keys=dict.fromkeys(keys, 0)
+                    if staff in unkeyed
+                    else _of_staff(keys, own_keys, staff),
+                    signatures=_of_staff(
+                        signatures,
+                        {place: time.signature for place, time in own_times.items()},
+                        staff,
+                    ),
+                    printed_times=_of_staff(printed_times, own_times, staff),
                     time_hidden=staff in no_time,
                     label=labels.get(number, (None, True)),
                     clef_table=clef_table,
@@ -426,6 +435,12 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         layout=layout,
         metadata={k: v for k, v in info.items() if k not in _SCORE_INFO},
     )
+
+
+def _of_staff[T](shared: dict[int, T], own: dict[tuple[int, int], T], staff: int) -> dict[int, T]:
+    """What holds in each measure on `staff`: its own value where it has one."""
+    mine = {measure: value for (at, measure), value in own.items() if at == staff}
+    return {**shared, **mine} if mine else shared
 
 
 def _clef_octaves(

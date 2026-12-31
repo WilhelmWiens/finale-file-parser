@@ -48,6 +48,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record
+from finale_file_parser.enigma.staff_measures import staff_keys
 from finale_file_parser.errors import FinaleFileError
 
 _FRAME_FIELDS = ("frame1", "frame2", "frame3", "frame4")
@@ -191,6 +192,7 @@ def locate_entries(doc: EnigmaDocument) -> dict[int, tuple[EntryLocation, ...]]:
     key_by_measure = effective_keys(doc)
 
     unkeyed = unkeyed_staves(doc)
+    own_keys = staff_keys(doc)
     placements = _Placements()
     for gfhold in doc.details.of_tag("gfhold"):
         # Score records only. A linked-part gfhold would place the same entries
@@ -209,7 +211,9 @@ def locate_entries(doc: EnigmaDocument) -> dict[int, tuple[EntryLocation, ...]]:
                 f"gfhold places entries in measure {measure}, which has no measSpec key"
             )
         # A staff that ignores the key reads its notes against C (`mus_document._INSTFLAG_NO_KEY`).
-        key_signature = 0 if staff in unkeyed else key_by_measure[measure]
+        key_signature = (
+            0 if staff in unkeyed else own_keys.get((staff, measure), key_by_measure[measure])
+        )
         for layer, field_name in enumerate(_FRAME_FIELDS, start=1):
             frame_value = gfhold.fields.get(field_name)
             if not isinstance(frame_value, str) or frame_value in ("", "0"):

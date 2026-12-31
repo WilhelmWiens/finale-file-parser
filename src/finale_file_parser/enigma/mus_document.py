@@ -99,6 +99,7 @@ from finale_file_parser.enigma.mus_playback import ONE_WORD_RELEASE, instrument_
 from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows, read_mus_rows
 from finale_file_parser.enigma.music import MAX_DURATION_EDU
 from finale_file_parser.enigma.noteheads import notehead_records
+from finale_file_parser.enigma.staff_measures import floating_records
 from finale_file_parser.enigma.text import plain_text, staff_names
 from finale_file_parser.enigma.text_fonts import (
     any_reading_chosen,
@@ -2560,6 +2561,7 @@ def _rows_details(
     out.extend(_rows_measure_texts(rows))
     out.extend(_rows_groups(rows))
     out.extend(notehead_records(rows))
+    out.extend(floating_records(rows))
     return out
 
 

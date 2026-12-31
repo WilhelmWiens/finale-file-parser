@@ -384,8 +384,10 @@ set, reading it leaves 58 staff measures different, ignoring it 1,241. Over all
 files 828 of 943,000 staff measures still differ, mostly a 3.5, 97 or 98 file in
 which NotePad keeps 4/4; cause not known.)
 
-**Per staff.** `FL(staff, measure)` with flag 0x0400 replaces count and length for
-one staff.
+**Per staff.** `FL(staff, measure)` replaces the signature for one staff in this one
+measure: count and length with flag 0x0400 if the staff has `IS` offset 22 bit 0x4000,
+the key with flag 0x0800 if it has bit 0x8000. Without the staff's bit the row is a
+leftover and must be ignored.
 
 ### 5.6 Clefs
 
@@ -1812,12 +1814,12 @@ Kind music, status partly. 81 files. Record 10 to 20 (usually 20) bytes. Key: cm
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | key | key of this staff in this measure, coded as in MS; used with flag 0x0800 | NotePad key: 687 of 752 measures; the rest are off by a constant, as on a transposing staff, 15 |
-| 2 | 2 | u16 | beats | number of beats; used with flag 0x0400 | NotePad time: 189 of 190, 7 |
+| 0 | 2 | u16 | key | key of this staff in this measure, coded as in MS; used with flag 0x0800 and IS offset 22 bit 0x8000 | NotePad 2012 writes this key on every staff that has the bit (6 files with another key than MS) and the key of MS on every staff without it (6 files with another key here), 15 |
+| 2 | 2 | u16 | beats | number of beats; used with flag 0x0400 and IS offset 22 bit 0x4000 | NotePad time: 189 of 190, 7 |
 | 4 | 2 | u16 | beatLength | length of a beat, EDU (1024 quarter, 1536 dotted quarter) | NotePad time: 190 of 190, 7 |
 | 8 | 2 | u16 | flags | 0x0400 own time, 0x0800 own key | the two tests above hold only with the flag, 19 |
 
-NotePad writes a key that differs from the other staves in 116 of 442 measures (5 files). The second row (2001 on; words 5-9) is not known. 2012 tag 1041: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 81 files).
+The row counts only if the staff allows it (IS offset 22: 0x8000 key, 0x4000 time); rows left from before the switch was turned off stay in the file. The second row (2001 on; words 5-9) is not known. 2012 tag 1041: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 81 files).
 
 #### `se` (details): section lyric
 

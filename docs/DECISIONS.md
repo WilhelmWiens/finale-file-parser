@@ -2876,3 +2876,13 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - The indices of the notes decide. No note takes the word's own index: the number's note sings the word and the number is not
   shown (153 files). A note takes it: the number is a syllable of its own (12 files, and one verse each in 2 more);
   the old rule wrote the word on two notes there.
+
+## 2026-12-31 — DECIDED: key and time signature of one staff (goal 2, rest 1)
+
+- **Rule.** `FL(staff, measure)` gives a staff its own key (flag 0x0800) or time (0x0400) in one measure, but only where the
+  staff's `IS` word at +22 has the matching switch: 0x8000 key, 0x4000 time. The notes are read in that key.
+- **Evidence.** 81 files have such rows. With the staff's switch, NotePad 2012 writes the row's key and pitches (files 604, 629,
+  2809, 2815, 7340: pitch 0.12 to 0.90 before, 1.000 now); a major key in the row against the minor of the measure moves
+  every note by two steps. Without the switch it writes the measure's (files 1935, 2360, 2818, 2819, 2825, 3153, and for the
+  time file 6677): the rows are left over from an earlier setting.
+- The record is kept as EnigmaXML's `floats`, so a `.musx` with such a staff is read the same way.
