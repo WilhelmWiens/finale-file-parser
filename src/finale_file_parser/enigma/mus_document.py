@@ -506,12 +506,13 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     """
     rows = read_mus_rows(path)
     legacy = _is_3x(path)
-    if not any(tag == "GF" for tag, _, _ in rows.details):
-        # No frame holds means nothing places music on a staff. Three corpus
-        # documents are like this, and all three also carry an empty entry pool:
-        # they are blank scores. Building one yields a Score with no parts,
-        # which is not valid MusicXML and is worse than saying so.
-        raise CorruptScoreError(f"{path} has no frame holds; the document carries no music")
+    if not any(tag == "GF" for tag, _, _ in rows.details) and not any(
+        tag == "IS" for tag, _ in rows.others
+    ):
+        # No frame holds means nothing places music, and without a staff there is nothing to
+        # build a score from. With staves it is a blank score: measures of rest, as NotePad
+        # writes it.
+        raise CorruptScoreError(f"{path} has no frame holds and no staves")
     entries = _positioned_rests_as_rests(read_mus_entry_records(path))
     original = {int(record.attrs["entnum"]): record for record in entries}
     dead = _unrenderable_hidden(entries)
@@ -3360,6 +3361,7 @@ def _rows_articulations(rows: MusRows) -> list[Record]:
 
 
 _ROWS_TUPLET_FIELDS = (("lastEntry", 8), ("flags", 18))
+_ROWS_TUPLET = 30
 
 
 def _rows_tuplets(rows: MusRows) -> list[Record]:
@@ -3373,20 +3375,26 @@ def _rows_tuplets(rows: MusRows) -> list[Record]:
     """
     out: list[Record] = []
     for (tag, cmper1, cmper2), record in rows.details.items():
-        if tag != "TP" or len(record.payload) < 8:
+        if tag != "TP":
             continue
-        out.append(
-            Record(
-                tag="tupletDef",
-                attrs={"entnum": str((cmper1 << 16) | cmper2)},
-                text="",
-                fields={
-                    name: str(_u16(record.payload, offset, rows.byte_order))
-                    for name, offset in (*_TUPLET_FIELDS, *_ROWS_TUPLET_FIELDS)
-                    if len(record.payload) >= offset + 2
-                },
+        # A note that starts two tuplets has two of them in one record, 30 bytes each.
+        for base in range(0, len(record.payload) - 7, _ROWS_TUPLET):
+            payload = record.payload[base : base + _ROWS_TUPLET]
+            if base and not _u16(payload, 0, rows.byte_order):
+                continue
+            out.append(
+                Record(
+                    tag="tupletDef",
+                    attrs={"entnum": str((cmper1 << 16) | cmper2)}
+                    | ({"inci": str(base // _ROWS_TUPLET)} if base else {}),
+                    text="",
+                    fields={
+                        name: str(_u16(payload, offset, rows.byte_order))
+                        for name, offset in (*_TUPLET_FIELDS, *_ROWS_TUPLET_FIELDS)
+                        if len(payload) >= offset + 2
+                    },
+                )
             )
-        )
     return out
 
 

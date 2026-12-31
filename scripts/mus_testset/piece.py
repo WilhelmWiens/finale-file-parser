@@ -85,6 +85,7 @@ _DETAIL_FLAGS = {
     "BL": (STEMDTAIL, 0),
     "ED": (0, X_EXPRESSION),
     "Ex": (0, X_SHAPE),
+    "Lx": (TEXTDTAIL, 0),
 }
 
 
@@ -450,6 +451,7 @@ class Piece:
     def systems(self, spans: Sequence[tuple[int, int]]) -> None:
         """The stored systems as (first measure, first measure of the next one)."""
         r = self.release
+        self.page_systems: list[int] = []
         self.system_starts = [first for first, _ in spans]
         for key in [k for k in self.others if k[0] in ("SS", "FS", "fS")]:
             del self.others[key]
@@ -463,6 +465,13 @@ class Piece:
                 self.other("FS", number, after, first, 142, 100, 0, 0)
             else:
                 self.other("fS", number, first, after, 142, 10000, 0, 0)
+
+    def pages(self, *firsts: int) -> None:
+        """Further pages: each begins with the system of that number; `page_systems` keeps them."""
+        for page, system in enumerate(firsts, start=2):
+            record = self.others["PS", 1]
+            self.others["PS", page] = record[:8] + self.pack([system]) + record[10:]
+            self.page_systems.append(system)
 
     # ---- music
 
@@ -478,15 +487,16 @@ class Piece:
         """
         entries: list[Entry] = []
         place = Fraction(start)
-        ratios: list[tuple[int, int, int]] = []
+        ratios: list[list[int]] = []
+        """Open tuplets: played, normal, first entry and the written time inside it."""
         for token in music.split():
             if token.startswith("["):
                 played, normal = map(int, token[1:].split(":"))
-                ratios.append((played, normal, len(entries)))
+                ratios.append([played, normal, len(entries), 0])
                 continue
             if token == "]":
-                played, normal, first = ratios.pop()
-                self._tuplet(entries, first, played, normal)
+                played, normal, first, written = ratios.pop()
+                self._tuplet(entries, first, played, normal, written // played)
                 continue
             entry = self._token(token)
             entry.at = place
@@ -496,8 +506,9 @@ class Piece:
             elif entries and not entries[-1].pitches:
                 entry.flag(BEATBIT)
             step = Fraction(0 if grace else entry.dura)
-            for played, normal, _ in ratios:
-                step = step * normal / played
+            for level in reversed(ratios):
+                level[3] += int(step)
+                step = step * level[1] / level[0]
             place += step
             entries.append(entry)
         self.frames[staff, measure, layer] = entries
@@ -529,9 +540,11 @@ class Piece:
             entry.flag(GRACENOTE)
         return entry
 
-    def _tuplet(self, entries: list[Entry], first: int, played: int, normal: int) -> None:
-        """`TP` on the first note; 2005 and 2006 leave out the last entry's number."""
-        unit = sum(entry.dura for entry in entries[first:]) // played
+    def _tuplet(
+        self, entries: list[Entry], first: int, played: int, normal: int, unit: int
+    ) -> None:
+        """`TP` on the first note, the inner one first; 2005 and 2006 leave out the last entry's
+        number."""
         last = 0 if self.release.number > 10 else len(entries) - 1
         depth = 24 if self.release.is_3x else 16
         hook = -30 if self.release.is_3x else -12

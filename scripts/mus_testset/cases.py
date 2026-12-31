@@ -992,3 +992,11 @@ def combined(s: Sheet) -> None:
              *(f"m{m}.s1 E5:2." for m in range(3, 9)))  # fmt: skip
     s.facts["tie stop"] = ["m2.s1@0 G5"]
     s.facts["accidental"] = ["m2.s1@1 F#5 sharp", "m2.s1@2 F5 natural"]
+
+
+
+@case(until=10, measures=1)
+def tuplet_nested(s: Sheet) -> None:
+    """A triplet inside a triplet that begins on the same note: one `TP` record with two."""
+    s.play(1, 1, "[3:2 [3:2 C5:16 D5:16 E5:16 ] F5:8 G5:8 ] A4:2.")
+    s.facts["tuplet"] = [f.replace("start 3/2", "start 9/4") for f in s.facts["tuplet"]]
