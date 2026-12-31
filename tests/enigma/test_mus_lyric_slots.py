@@ -60,7 +60,7 @@ def test_a_syllable_a_line_further_down_is_a_line_below_all_verses() -> None:
 
 
 def test_a_chorus_still_moves_above_the_verses() -> None:
-    lyrics = {5: (_lyric(1, "la"), _lyric(1, "lo", LyricKind.CHORUS))}
+    lyrics: dict[int, tuple[Lyric, ...]] = {5: (_lyric(1, "la"), _lyric(1, "lo", LyricKind.CHORUS))}
     assert [item.number for item in _second_lines(_distinct_lyric_numbers(lyrics))[5]] == [1, 2]
 
 
