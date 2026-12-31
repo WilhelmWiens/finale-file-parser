@@ -2889,3 +2889,6 @@ with no entries, the only such case in the collection; Finale's file does hold t
   part has no MusicXML form and stays on its own staff.
 - **Hidden key signature** (`IS` +22 bit 0x20): the key stays (pitches are unchanged) and is
   written with `print-object="no"`, as NotePad does.
+- **The export table** (spec 10) is generated from `export` rows in `mus-tags.json` and from
+  `mus-export-entries.json`. A field counts as exported when changing its bytes changes the
+  MusicXML; classes (a) to (d) are judgements for the rest.
