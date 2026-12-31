@@ -255,7 +255,7 @@ Names are those of the ETF spec.
 | 0x00002000 | FLIPTIE | tie direction frozen to the stem direction bit. Tested: where NotePad states a side, stem up = over, down = under, 73 of 77 |
 | 0x00001000 | SPECIALALTS | has tie or dot alteration records (`Ts`, `Te`, `do`). Tested: set on all ties and 83 % of the dots |
 | 0x00000800 | BEATBIT | the entry is not beamed to the one before. Tested, eighths and shorter: set = NotePad begins a beam or writes none (142,281 of 142,290 after a beamable note); clear = the beam goes on (360,020 of 360,134) |
-| 0x00000400 | SECBEAMBIT | has a secondary beam break record (`sB`). Tested: set exactly on the 4 |
+| 0x00000400 | SECBEAMBIT | has a secondary beam break record (`sB`, 10 bytes). Where its first word is not zero, all beams from the second on end before this note and begin again with it, as NotePad writes them. The other bytes are not told apart |
 | 0x00000200 | CNTLCONTBIT | continues controlled beaming; never set in any file |
 | 0x00000100 | FREEZSTEM | stem direction frozen to UPSTEMBIT. Tested: NotePad's stem follows the bit on 12,768 of 13,109; 314 of the others are swapped equal layers |
 | 0x00000080 | STEMDTAIL | has a stem or beam record (`ST`, `BH`, `BL`, `SU`, `sl`, `bH`). Tested: set on over 99 % |
@@ -264,7 +264,7 @@ Names are those of the ETF spec.
 | 0x00000010 | REVUPSTEMBIT | reverse the upstems. Tested: 16 notes with UPSTEMBIT set and no freeze have stem down (6 files); too few to be sure |
 | 0x00000008 | REVDWSTEMBIT | reverse the downstems. Tested: 121 notes with UPSTEMBIT clear have stem up (3 files) |
 | 0x00000004 | DBLSTEMBIT | double stem. Tested: NotePad writes "double" on 344 of 346 notes, on almost no other |
-| 0x00000002 | SPLITBIT | split stem. Tested: NotePad writes "double" on 666 of 907 notes (46 files), "down" on most others (8 files) |
+| 0x00000002 | SPLITBIT | split stem. A single note is drawn with both stems; in a chord the notes with UPSPBIT stand on the upper stem, the others on the lower. Tested: NotePad writes `double`, `up` and `down` so on 4,743 of 4,743 notes (119 files) |
 | 0x00000001 | UPSTEMBIT | stem up (recomputed by Finale unless frozen). Tested without freeze: right for 91 % in measures with one layer, 68 % with more; how the drawn stem is found: 7.3.1 |
 
 ### 5.2 Extended entry flag (16 bits)
@@ -306,7 +306,7 @@ staff's transposition word (`IS`).
 | 0x10000000 | CROSSBIT | cross-staff note. Tested: set exactly on the 217 notes named in `CD` |
 | 0x08000000 | UPSECBIT | upstem second (not tested) |
 | 0x04000000 | DWSECBIT | downstem second (not tested) |
-| 0x02000000 | UPSPBIT | on the upper stem of a split stem. Tested: 241 of 255 are on SPLITBIT entries |
+| 0x02000000 | UPSPBIT | on the upper stem of a split stem (chords only; no effect on a single note) |
 | 0x01000000 | ACCIBIT | show the accidental. Tested: NotePad writes one on 51,646 of 51,818 notes with it and on about 80 of 1,547,900 without |
 | 0x00800000 | PARENACCI | accidental in parentheses. Tested: 518 of 518 where ACCIBIT is also set (157 files); without it nothing is shown |
 | 0x001F0000 | TGFNID | note ID (1-12) used by note details; 0 none |
@@ -3389,7 +3389,7 @@ Notes on single tags are in `mus-tags.json`.
   0x00200000 and 0x00000080 have no meaning yet; six more rest on a correlation (5.2,
   5.3). Hidden layers that seem to play the ornaments were not followed up.
 - **Entry details:** rare `sl`, `St`, `bH`, `bL`, `ts`, `te` (1 to 11 files); most words
-  of `Ts`; the byte order of `sB`; the ends of `UE`, `DE`; `LE`; the second half of
+  of `Ts`; which byte of `sB` stands for which beam; the ends of `UE`, `DE`; `LE`; the second half of
   `Ch` and flag 0x80 and bits 12-15 of the chord root. NotePad does not export these.
 - **Articulations:** flags 0x80 and 0x200 and play flag 0x01 of `IX`. The playback words
   are read from their values only.
@@ -3439,21 +3439,18 @@ only where an assignment names them. Entry counts include entries no frame reach
 
 | class | rows |
 |---|---|
-| exported | 179 |
+| exported | 182 |
 | exported in part | 22 |
 | (a) no MusicXML form, or only a link between records | 24 |
 | (b) meaning not known | 40 |
 | (c) playback detail MuseScore ignores | 27 |
 | (d) layout or look, goal 3 | 78 |
-| (e) MISSING | 3 |
+| (e) MISSING | 0 |
 
 ### Missing, by number of files
 
 | record | field | files | carried | MusicXML element, or why not |
 |---|---|---|---|---|
-| entry flag | SPLITBIT | 119 | e | split stem: MusicXML has only `double` |
-| note flag | UPSPBIT | 60 | e | half of a split stem |
-| entry flag | SECBEAMBIT | 13 | e | secondary beam break (`sB`) |
 
 ### All fields
 
@@ -3796,14 +3793,14 @@ only where an assignment names them. Entry counts include entries no frame reach
 | entry flag | FLIPTIE | 1576 | yes | `tied orientation` |
 | entry flag | SPECIALALTS | 601 | d | shape of ties and dots (`Ts`, `Te`, `do`) |
 | entry flag | BEATBIT | 6979 | yes | `beam` |
-| entry flag | SECBEAMBIT | 13 | e | secondary beam break (`sB`) |
+| entry flag | SECBEAMBIT | 13 | yes | all secondary `beam`s restart (`sB`) |
 | entry flag | FREEZSTEM | 2017 | yes | `stem` |
 | entry flag | STEMDTAIL | 674 | d | link to stem and beam records |
 | entry flag | CROSUPBIT | 54 | a | link to `CD` |
 | entry flag | REVUPSTEMBIT | 38 | d | reverses a stem the reader chooses |
 | entry flag | REVDWSTEMBIT | 46 | d | reverses a stem the reader chooses |
 | entry flag | DBLSTEMBIT | 56 | yes | `stem` double |
-| entry flag | SPLITBIT | 119 | e | split stem: MusicXML has only `double` |
+| entry flag | SPLITBIT | 119 | yes | `stem`: `double` on a single note |
 | entry flag | UPSTEMBIT | 7127 | part | `stem` where frozen or a tie side is fixed; else the reader chooses |
 | extended entry flag | 0x0001 | 1271 | a | link to `ED` |
 | extended entry flag | 0x0004 | 623 | a | recompute accidentals: no effect seen |
@@ -3824,7 +3821,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 | note flag | CROSSBIT | 53 | yes | `note/staff` (with `CD`) |
 | note flag | UPSECBIT | 1848 | d | side of a second |
 | note flag | DWSECBIT | 1848 | d | side of a second |
-| note flag | UPSPBIT | 60 | e | half of a split stem |
+| note flag | UPSPBIT | 60 | yes | `stem` up of a note of a split chord |
 | note flag | ACCIBIT | 6154 | yes | `accidental` |
 | note flag | PARENACCI | 407 | yes | `accidental parentheses` |
 | note flag | 0x00400000 | 12 | yes | `cue` |
