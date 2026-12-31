@@ -691,6 +691,18 @@ def _auto_document(*, with_system: bool) -> EnigmaDocument:
     systems = (
         [
             _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=0, left=144, percent=100),
+def test_the_first_bar_of_a_multi_measure_rest_has_the_width_of_the_rest() -> None:
+    document = _document(
+        _rec(
+            "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
+        ),
+        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=6, horzPercent=10001, percent=100),
+        *(_rec("measSpec", n, width=360) for n in range(1, 6)),
+        _rec("multiMeasRest", 2, nextMeas=5, width=500),
+    )
+    assert measure_widths(document, read_layout(document)) == {1: 360, 2: 500, 5: 360}
+
+
             *[_rec("staffSystemSpec", n, firstMeasure=0, nextMeasure=0) for n in range(2, 6)],
         ]
         if with_system

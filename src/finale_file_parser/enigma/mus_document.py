@@ -2183,7 +2183,10 @@ def _rows_others(
                     tag="multiMeasRest",
                     attrs=attrs,
                     text="",
-                    fields={"nextMeas": str(_u16(record.payload, 2, rows.byte_order))},
+                    fields={
+                        "width": str(_u16(record.payload, 0, rows.byte_order)),
+                        "nextMeas": str(_u16(record.payload, 2, rows.byte_order)),
+                    },
                 )
             )
         elif tag in ("PS", "SS"):

@@ -560,10 +560,11 @@ def multi_rests(document: EnigmaDocument) -> dict[int, int]:
 
 
 def _measure_spaces(document: EnigmaDocument) -> dict[int, int]:
-    """Stored measure space per bar; a bar folded into a multi-measure rest takes none."""
+    """Stored measure space per bar; the first bar of a multi-measure rest has the rest's own
+    width (`XI`), the bars folded into it take none."""
     folded = folded_bars(document)
     return {
-        _cmper(r): 0 if _cmper(r) in folded else _int(r, "width")
+        _cmper(r): 0 if _cmper(r) in folded else rests.get(_cmper(r), 0) or _int(r, "width")
         for r in document.others.of_tag("measSpec")
         if "part" not in r.attrs
     }
@@ -574,6 +575,11 @@ _LINE_START = 180
 75 tenths)."""
 
 
+    rests = {
+        _cmper(r): _int(r, "width")
+        for r in document.others.of_tag("multiMeasRest")
+        if "part" not in r.attrs and _int(r, "nextMeas") - _cmper(r) > 1
+    }
 def _justified(
     widths: dict[int, int], system: SystemGeometry, page: PageGeometry
 ) -> dict[int, int] | None:
