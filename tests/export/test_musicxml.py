@@ -1314,7 +1314,30 @@ def test_a_tempo_tool_change_is_played_and_not_printed() -> None:
     assert root.find(".//metronome") is None
     assert directions[0].findtext("direction-type/words") == ""
     assert directions[0].find("offset") is None
-    assert directions[1].findtext("offset") is not None
+    # The cursor goes to the place and back: a reader keeps one tempo per place it reads from.
+    measure = root.find("part/measure")
+    assert measure is not None
+    order = [child.tag for child in measure]
+    assert order[order.index("forward") :][:3] == ["forward", "direction", "backup"]
+    assert measure.findtext("forward/duration") == measure.findtext("backup/duration")
+
+
+def test_two_tempo_words_in_a_measure_stand_at_their_own_places() -> None:
+    slow = _expr(text="slower", marking=None, tempo=60, offset=Fraction(1, 4))
+    fast = _expr(text="faster", marking=None, tempo=90, offset=Fraction(1, 2))
+    root = _tree(_score(_note(), _note(), _note(), expressions=(slow, fast)))
+    assert [int(f.findtext("duration")) for f in root.findall("part/measure/forward")] == [1, 2]
+    assert root.find(".//direction/offset") is None
+
+
+def test_one_place_has_one_tempo_and_all_words() -> None:
+    marks = (
+        _expr(text="slower", marking=None, tempo=60),
+        _expr(text="quiet", marking=None, tempo=70, offset=Fraction(1, 64)),
+    )
+    directions = _tree(_score(_note(), expressions=marks)).findall("part/measure/direction")
+    assert [d.findtext("direction-type/words") for d in directions] == ["slower", "quiet"]
+    assert [d.find("sound") is not None for d in directions] == [False, True]
 
 
 def test_a_staff_expression_is_written_before_its_note() -> None:

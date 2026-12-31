@@ -37,6 +37,7 @@ from finale_file_parser.ir import (
     Sign,
     SlideEnd,
     SlurEnd,
+    Tempo,
     TimeSignature,
     TupletMark,
     Voice,
@@ -1321,9 +1322,12 @@ def _append_expression_list(
     `onsets` and `total` are the note starts and the length of the measure's first voice in
     divisions, for `_direction_offset`.
     """
-    for expression in expressions:
+    places = [_direction_offset(item, divisions, onsets, total) for item in expressions]
+    for expression, at in zip(_one_tempo_each(expressions, places), places, strict=True):
         kind = _direction_type(expression)
-        at = _direction_offset(expression, divisions, onsets, total)
+        if expression.tempo:
+            _put_tempo_direction(element, kind, at, staff, expression)
+            continue
         if kind is None:
             _put_playback(element, expression, at)
             continue
@@ -1337,6 +1341,59 @@ def _append_expression_list(
             ET.SubElement(direction, "offset", sound="yes").text = str(at)
         _put_staff(direction, staff)
         _put_playback(direction, expression)
+
+
+def _one_tempo_each(
+    expressions: tuple[Expression, ...], places: list[int]
+) -> tuple[Expression, ...]:
+    """`expressions` with one tempo at each place: the one the file puts last.
+
+    MuseScore 4.7 takes the first tempo of a place and drops a second one with its words, so the
+    others keep their words only. Copies of one mark stay as they are.
+    """
+    last: dict[int, Expression] = {}
+    for item, at in zip(expressions, places, strict=True):
+        if item.tempo and (at not in last or item.offset > last[at].offset):
+            last[at] = item
+    return tuple(
+        replace(item, tempo=None)
+        if item.tempo and (item.tempo, item.text) != (last[at].tempo, last[at].text)
+        else item
+        for item, at in zip(expressions, places, strict=True)
+    )
+
+
+def _put_tempo_direction(
+    element: ET.Element,
+    kind: ET.Element | None,
+    at: int,
+    staff: int | None,
+    played: Expression | Tempo,
+) -> None:
+    """A marking that sets a tempo, written at its own place in the measure.
+
+    The cursor goes there (`<forward>`, `<backup>`) and no `<offset>` is used: MuseScore 4.7 ignores
+    the offset of a bare `<sound>`, and of two directions written from one place it keeps only
+    the first tempo, dropping the words of the second as well (checked by import).
+    """
+    if at:
+        ET.SubElement(ET.SubElement(element, "forward"), "duration").text = str(at)
+    dynamic = kind is not None and kind.find("dynamics") is not None
+    direction = ET.SubElement(
+        element, "direction", placement=_DYNAMICS_PLACEMENT if dynamic else "above"
+    )
+    if kind is None:
+        # Nothing printed: the empty `<words>` is the `<direction-type>` the schema asks for.
+        kind = ET.Element("direction-type")
+        ET.SubElement(kind, "words")
+    direction.append(kind)
+    _put_staff(direction, staff)
+    if isinstance(played, Tempo):
+        ET.SubElement(direction, "sound", tempo=f"{played.bpm:g}")
+    else:
+        _put_playback(direction, played)
+    if at:
+        _append_backup(element, at)
 
 
 def _direction_type(expression: Expression) -> ET.Element | None:
@@ -1421,9 +1478,7 @@ def _append_tempos(
     """Playback tempo changes (the Tempo tool) as `<sound tempo>`, with nothing printed.
 
     The score does not print them (a printed `q = 60` is a text expression, exported as words),
-    so there is no `<metronome>`, hidden or not; the empty `<words>` is the `<direction-type>`
-    the schema asks for, which lets `<offset>` place a change inside the measure (MuseScore
-    ignores the offset of a bare measure-level `<sound>`).
+    so there is no `<metronome>`, hidden or not. See `_put_tempo_direction` for the place.
     """
     spoken = {e.tempo for e in measure.expressions if e.tempo and not e.offset}
     for tempo in measure.tempos:
@@ -1431,14 +1486,8 @@ def _append_tempos(
             # A tempo word at the start of the measure already carries this tempo in its own
             # `<sound tempo>` (Finale NotePad 2012 writes no metronome at all).
             continue
-        direction = ET.SubElement(element, "direction", placement="above")
-        ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
-        bpm = f"{tempo.bpm:g}"
-        at = int(tempo.offset * 4 * divisions)
-        if at:
-            ET.SubElement(direction, "offset").text = str(at)
-        _put_staff(direction, staff)
-        ET.SubElement(direction, "sound", tempo=bpm)
+        at = min(int(tempo.offset * 4 * divisions), _music_end(measure, divisions))
+        _put_tempo_direction(element, None, at, staff, tempo)
 
 
 def _wedge_positions(measure: Measure, divisions: int) -> list[tuple[Wedge, int, bool]]:

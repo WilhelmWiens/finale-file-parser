@@ -2891,3 +2891,14 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - 406 of the 422 lyric lines NotePad did not have are in the 32 files whose Russian verses it writes as one text on
   one note. Ours are right there.
 - A verse run in a Russian-charset font that has accented letters and no plain ones is Windows-1251, however short.
+
+## 2026-12-31 — DECIDED: every tempo at its own place, one per place (goal 2, lyrics 2)
+
+- Checked by importing generated files into MuseScore 4.7.5: it ignores the `<offset>` of a bare `<sound tempo>`, and of two
+  directions with a tempo written from one cursor place it keeps the first and drops the second with its words, whatever
+  their offsets are. With the cursor moved (`<forward>`, direction, `<backup>`) each stays at its place.
+- So a direction with a tempo is written with the cursor at its place. 631 files had a tempo that was lost or misplaced.
+- **Two tempos at one place:** the one the file puts last counts; the other keeps its words only. A tempo after the
+  end of the music is put at the end.
+- **Not copied:** NotePad writes the number of a velocity curve (`XS`) as if it were a velocity (1,534 of the 1,544 it has
+  and we do not, in 2,032 files). Played, those notes would be almost silent.
