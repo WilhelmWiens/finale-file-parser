@@ -64,3 +64,26 @@ def test_year_pattern_is_anchored_to_the_start_of_the_banner(
     field = b"Not a recognised banner prefix but it mentions Finale(R) 2011 later on"
     detail = parse(mus_header(field))
     assert detail.year is None
+
+
+def test_parses_numbered_release_banner(mus_header: Callable[..., bytes]) -> None:
+    # Finale 3.5 (1995) names its release by number, not by year.
+    detail = parse(mus_header(b"Finale(R) 3.5 Copyright (c) 1995 Coda Music Technology"))
+    assert detail.year is None
+    assert detail.release == "3.5"
+
+
+def test_a_year_banner_has_no_release(mus_header: Callable[..., bytes]) -> None:
+    detail = parse(mus_header(b"Finale(R) 2011 Copyright (c) 1987-2010 MakeMusic Inc."))
+    assert detail.release is None
+
+
+def test_two_digit_year_banners_are_releases(mus_header: Callable[..., bytes]) -> None:
+    for banner, release in ((b"Finale(R) 97 Copyright", "97"), (b"Finale(R) 98 Copyright", "98")):
+        detail = parse(mus_header(banner))
+        assert (detail.year, detail.release) == (None, release)
+
+
+def test_a_year_with_a_revision_letter_is_that_year(mus_header: Callable[..., bytes]) -> None:
+    detail = parse(mus_header(b"Finale(R) 2004b Copyright (c) 1987-2003 MakeMusic"))
+    assert (detail.year, detail.release) == (2004, None)

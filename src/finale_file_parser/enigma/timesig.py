@@ -22,8 +22,10 @@ from finale_file_parser.enigma.document import EnigmaDocument, Record
 from finale_file_parser.enigma.models import CorruptScoreError
 
 __all__ = [
+    "PrintedTime",
     "TimeSignature",
     "display_time_signature",
+    "printed_time_signatures",
     "read_time_signature",
     "time_signatures",
 ]
@@ -44,6 +46,12 @@ class TimeSignature:
 
     beats: int
     division_edu: int
+    groups: tuple[tuple[int, int], ...] = ()
+    """A composite signature's groups as (count, unit EDU), 3/4 + 4/4 as ((3, 1024), (4, 1024)).
+
+    `beats` and `division_edu` then hold their sum in the greatest common unit; empty for an
+    ordinary signature.
+    """
 
     @property
     def total_edu(self) -> int:
@@ -66,14 +74,32 @@ class TimeSignature:
     def denominator(self) -> int:
         """Conventional denominator: 8 for 6/8."""
         unit = self.division_edu // _DOTTED_FACTOR if self.is_compound else self.division_edu
-        if not _is_power_of_two(unit) or unit > _WHOLE_EDU:
+        if not self.is_notatable:
             raise CorruptScoreError(
                 f"division of {self.division_edu} EDU is not a notatable note value"
             )
         return _WHOLE_EDU // unit
 
+    @property
+    def is_notatable(self) -> bool:
+        """Does the division have a conventional denominator?"""
+        unit = self.division_edu // _DOTTED_FACTOR if self.is_compound else self.division_edu
+        return _is_power_of_two(unit) and unit <= _WHOLE_EDU
+
     def __str__(self) -> str:
         return f"{self.numerator}/{self.denominator}"
+
+
+@dataclass(frozen=True)
+class PrintedTime:
+    """The time signature as printed at a measure."""
+
+    signature: TimeSignature
+    symbol: str | None = None
+    """`common` or `cut` where 4/4 or 2/2 is abbreviated, else None."""
+
+    hidden: bool = False
+    """The measure does not print its signature even where it differs from the one before."""
 
 
 def _is_power_of_two(value: int) -> bool:
@@ -103,7 +129,22 @@ def read_time_signature(record: Record) -> TimeSignature:
     return TimeSignature(
         beats=_positive_int(record, "beats"),
         division_edu=_positive_int(record, "divbeat"),
+        groups=_composite_groups(record),
     )
+
+
+def _composite_groups(record: Record, name: str = "compositeGroups") -> tuple[tuple[int, int], ...]:
+    """`compositeGroups` (`3:1024+4:1024`) as pairs; empty when absent or not well formed."""
+    raw = record.fields.get(name)
+    if not isinstance(raw, str):
+        return ()
+    groups = []
+    for group in raw.split("+"):
+        count, _, unit = group.partition(":")
+        if not (count.isdigit() and unit.isdigit()) or not int(count) or not int(unit):
+            return ()
+        groups.append((int(count), int(unit)))
+    return tuple(groups)
 
 
 def display_time_signature(record: Record) -> TimeSignature | None:
@@ -123,7 +164,38 @@ def display_time_signature(record: Record) -> TimeSignature | None:
     return TimeSignature(
         beats=_positive_int(record, "dispBeats"),
         division_edu=_positive_int(record, "dispDivbeat"),
+        groups=_composite_groups(record, "dispCompositeGroups"),
     )
+
+
+_SYMBOLS = {(4, 1024): ("common", "abbrvCommonTime"), (2, 2048): ("cut", "abbrvCutTime")}
+"""(beats, division) -> MusicXML symbol and the document option that asks for it."""
+
+
+def printed_time_signatures(document: EnigmaDocument) -> dict[int, PrintedTime]:
+    """What each measure prints as its time signature, keyed by measure number.
+
+    A measure's own displayed signature says itself whether it is abbreviated (`abbrvTime`); for
+    any other the document's options decide.
+    """
+    options = document.options.get("timeSignatureOptions")
+    out: dict[int, PrintedTime] = {}
+    for record in document.others.of_tag(_MEASURE_SPEC):
+        if "part" in record.attrs or "cmper" not in record.attrs:
+            continue
+        shown = display_time_signature(record)
+        signature = shown or read_time_signature(record)
+        symbol, option = _SYMBOLS.get((signature.beats, signature.division_edu), (None, ""))
+        if shown is not None:
+            abbreviated = "abbrvTime" in record.fields
+        else:
+            abbreviated = options is not None and option in options.fields
+        out[int(record.attrs["cmper"])] = PrintedTime(
+            signature=signature,
+            symbol=symbol if abbreviated and not signature.groups else None,
+            hidden="hideTime" in record.fields,
+        )
+    return out
 
 
 def time_signatures(document: EnigmaDocument) -> dict[int, TimeSignature]:

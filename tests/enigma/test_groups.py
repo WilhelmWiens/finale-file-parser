@@ -104,10 +104,15 @@ def test_a_known_bracket_becomes_its_musicxml_symbol() -> None:
     assert staff_groups(doc)[0].symbol == "brace"
 
 
-def test_an_unmapped_bracket_yields_no_symbol_but_keeps_the_group() -> None:
-    """Bracket 8 has no evidence behind it. The group still exists -- dropping
-    it would lose the grouping as well as the shape."""
+def test_bracket_8_is_a_square_group() -> None:
     doc = document(others=inst_used(1, 2), details=(group(1, 2, bracket=8),))
+    assert staff_groups(doc)[0].symbol == "square"
+
+
+def test_an_unmapped_bracket_yields_no_symbol_but_keeps_the_group() -> None:
+    """A bracket id with no evidence behind it. The group still exists -- dropping
+    it would lose the grouping as well as the shape."""
+    doc = document(others=inst_used(1, 2), details=(group(1, 2, bracket=9),))
     groups = staff_groups(doc)
     assert len(groups) == 1
     assert groups[0].symbol is None
@@ -194,10 +199,23 @@ def test_parts_follow_the_instrument_list_rather_than_staff_number() -> None:
     assert _ordered_staves(doc, {1, 2, 3, 14}) == [1, 2, 14, 3]
 
 
-def test_a_staff_with_music_but_no_slot_keeps_a_place() -> None:
-    """It has notes; losing a part is worse than putting it last."""
+def test_a_staff_with_music_but_no_slot_is_not_a_part() -> None:
+    """The score's list decides, as NotePad 2012 does: a staff the list leaves out is not
+    exported even with music (file 6954: 8 parts against NotePad's 3)."""
     doc = document(others=inst_used(1, 2))
-    assert _ordered_staves(doc, {1, 2, 7}) == [1, 2, 7]
+    assert _ordered_staves(doc, {1, 2, 7}) == [1, 2]
+
+
+def test_hidden_staves_come_after_the_listed_ones_when_asked_for() -> None:
+    """The plugin's "include staves Finale hides": unlisted staves with music follow the list."""
+    doc = document(others=inst_used(2, 1))
+    assert _ordered_staves(doc, {1, 2, 7, 5, RESERVED_STAFF}, hidden_staves=True) == [2, 1, 5, 7]
+
+
+def test_a_listed_staff_without_music_is_still_a_part() -> None:
+    """file 2691 lists "Viol II" and NotePad exports it."""
+    doc = document(others=inst_used(1, 2, 3))
+    assert _ordered_staves(doc, {1, 3}) == [1, 2, 3]
 
 
 def test_ordering_falls_back_to_numeric_without_an_instrument_list() -> None:

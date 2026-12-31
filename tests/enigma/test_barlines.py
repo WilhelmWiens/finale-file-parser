@@ -54,7 +54,7 @@ def test_an_ordinary_barline_needs_no_element() -> None:
 
 
 def test_an_unknown_style_is_ignored() -> None:
-    assert barline_styles(document(measure(3, "dashed"))) == {}
+    assert barline_styles(document(measure(3, "wavy"))) == {}
 
 
 def test_part_records_are_ignored() -> None:

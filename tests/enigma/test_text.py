@@ -152,3 +152,12 @@ def test_the_latin_1_form_of_the_same_markup_still_strips() -> None:
 def test_a_caret_in_real_text_survives() -> None:
     """The pattern must stay narrow: five characters of opcode, not any caret."""
     assert plain_text("2^3 and up") == "2^3 and up"
+
+
+def test_the_long_font_command_and_its_debris_are_not_text() -> None:
+    """`^\\x81` takes eight argument bytes, not four; the flat insert `^’` reads as a flat sign."""
+    from finale_file_parser.enigma.text import plain_text
+
+    raw = "^�\x10\x10\x10\x10\x10\x10\x0f\x04Tenorhorn (B^’) 1"
+    assert plain_text(raw) == "Tenorhorn (B♭) 1"
+    assert plain_text("Althorn \x01\x01 (Eb)") == "Althorn  (Eb)"

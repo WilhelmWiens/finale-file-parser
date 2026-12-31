@@ -34,7 +34,7 @@ the next slice, not this one. See `docs/ARCHITECTURE.md`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.ir import Ending
@@ -73,6 +73,18 @@ class MeasureRepeats:
     """Ending brackets opening or closing here. A single-measure ending both
     opens and closes on its own measure, so this can hold two."""
 
+    ending_staves: frozenset[int] | None = None
+    """The staves an ending opening here is printed on; None for every staff."""
+
+    def endings_on(self, staff: int, *, hidden: bool = False) -> tuple[Ending, ...]:
+        """`endings` as `staff` shows them; `hidden` where the staff itself hides repeats."""
+        if hidden or (self.ending_staves is not None and staff not in self.ending_staves):
+            return tuple(
+                replace(ending, hidden=True) if ending.type == "start" else ending
+                for ending in self.endings
+            )
+        return self.endings
+
 
 @dataclass(frozen=True)
 class Repeats:
@@ -92,12 +104,27 @@ def repeats_for(document: EnigmaDocument) -> Repeats:
     flags = _measure_flags(document)
     passes = _backward_passes(document)
     out: dict[int, list[Ending]] = {}
+    details = {
+        measure: record
+        for record in document.others.of_tag(_ENDING_START)
+        if "part" not in record.attrs
+        and (measure := field_int(record.attrs.get("cmper"))) is not None
+    }
+    shown: dict[int, frozenset[int]] = {}
+    counted: set[int] = set()
     for start, stop, numbers in _endings(document, flags):
-        out.setdefault(start, []).append(Ending(numbers=numbers, type="start"))
+        fields = details[start].fields
+        text = str(fields["text"]) if "text" in fields else None
+        out.setdefault(start, []).append(Ending(numbers=numbers, type="start", text=text))
+        if "staves" in fields:
+            shown[start] = frozenset(int(staff) for staff in str(fields["staves"]).split())
+        # The endings say which pass is which: no `times` at a repeat inside or before one.
+        counted.update((start - 1, *range(start, stop + 1)))
         # A bracket closes with a downward hook only where the music actually
         # repeats there; the last ending of a set just stops being drawn, which
         # MusicXML spells "discontinue".
-        closing = "stop" if flags.get(stop, _NO_FLAGS).backward else "discontinue"
+        hooked = flags.get(stop, _NO_FLAGS).backward or fields.get("closed") == "1"
+        closing = "stop" if hooked else "discontinue"
         out.setdefault(stop, []).append(Ending(numbers=numbers, type=closing))
 
     measures = set(out) | {m for m, f in flags.items() if f.forward or f.backward}
@@ -106,8 +133,11 @@ def repeats_for(document: EnigmaDocument) -> Repeats:
             measure: MeasureRepeats(
                 forward=flags.get(measure, _NO_FLAGS).forward,
                 backward=flags.get(measure, _NO_FLAGS).backward,
-                passes=passes.get(measure, DEFAULT_PASSES),
+                passes=DEFAULT_PASSES
+                if measure in counted
+                else passes.get(measure, DEFAULT_PASSES),
                 endings=tuple(out.get(measure, ())),
+                ending_staves=shown.get(measure),
             )
             for measure in sorted(measures)
         }
@@ -155,7 +185,8 @@ def _backward_passes(document: EnigmaDocument) -> dict[int, int]:
         actuate = field_int(record.fields.get("actuate"))
         if measure is None:
             continue
-        out[measure] = actuate if actuate and actuate > 0 else DEFAULT_PASSES
+        # Finale counts the passes that jump back or up to which it does; one pass is "play twice".
+        out[measure] = max(actuate or 0, DEFAULT_PASSES)
     return out
 
 
@@ -164,6 +195,11 @@ def _endings(
 ) -> list[tuple[int, int, tuple[int, ...]]]:
     """(first measure, last measure, pass numbers) for each ending bracket."""
     starts = sorted(_ending_starts(document))
+    targets = {
+        field_int(record.attrs.get("cmper")): field_int(record.fields.get("jumpTo"))
+        for record in document.others.of_tag(_ENDING_START)
+        if "part" not in record.attrs
+    }
     passes = _pass_lists(document)
     flagged = sorted(m for m, f in flags.items() if f.ending)
     last = max(flags, default=0)
@@ -172,8 +208,24 @@ def _endings(
     for index, start in enumerate(starts):
         limit = starts[index + 1] - 1 if index + 1 < len(starts) else last
         stop = max((m for m in flagged if start <= m <= limit), default=start)
+        if not flags.get(stop, _NO_FLAGS).backward:
+            stop = _repeat_closing(flags, targets.get(start), stop, limit) or stop
         out.append((start, stop, passes.get(start, ())))
     return out
+
+
+def _repeat_closing(
+    flags: dict[int, _Flags], target: int | None, stop: int, limit: int
+) -> int | None:
+    """The backward repeat that closes a bracket whose last measure is not flagged.
+
+    Some brackets flag their first measure only and end where they jump from: the ending's
+    `target` is the measure right behind the repeat (16 of the 17 brackets NotePad 2012 closes at
+    such a repeat, and none of the 121 it closes at the last flagged measure).
+    """
+    if target is None or not stop < target - 1 <= limit:
+        return None
+    return target - 1 if flags.get(target - 1, _NO_FLAGS).backward else None
 
 
 def _ending_starts(document: EnigmaDocument) -> set[int]:

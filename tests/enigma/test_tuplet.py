@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -10,6 +11,7 @@ from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.tuplet import (
     EntryChain,
     Tuplet,
+    place_tuplets,
     sounded_durations,
 )
 
@@ -171,3 +173,85 @@ def test_a_linked_part_tuplet_override_is_not_read_as_a_tuplet() -> None:
     by_entry = tuplets_by_entry(document)
     assert len(by_entry[1]) == 1
     assert by_entry[1][0].symbolic_number == 3
+
+
+def test_a_tuplet_cut_short_by_its_frame_does_not_scale_the_next_frame() -> None:
+    """Two eighths of a triplet before the barline: the next frame's first entry stays unscaled."""
+    chain = EntryChain(order=[1, 2, 3], written_edu={1: EIGHTH, 2: EIGHTH, 3: EIGHTH})
+    frames = {1: (1, 1, 1), 2: (1, 1, 1), 3: (1, 2, 1)}
+    got = sounded_durations(chain, {1: (triplet(),)}, frames)
+    assert got[1] == got[2] == Fraction(2 * EIGHTH, 3)
+    assert got[3] == EIGHTH
+    assert sounded_durations(chain, {1: (triplet(),)})[3] == Fraction(2 * EIGHTH, 3)
+
+
+def test_the_named_last_entry_ends_a_tuplet() -> None:
+    """`TP` offset 8 counts from the start of the frame; 0 means "not stated"."""
+    chain = EntryChain(order=[1, 2, 3, 4, 5], written_edu=dict.fromkeys(range(1, 6), EIGHTH))
+    named = place_tuplets(chain, {2: (replace(triplet(), last_entry=2),)})
+    assert named.stops == {3: [1]}
+    unnamed = place_tuplets(chain, {2: (triplet(),)})
+    assert unnamed.stops == {4: [1]}
+    assert set(unnamed.covering) == {2, 3, 4}
+
+
+def test_a_tuplet_closes_at_the_end_of_its_frame() -> None:
+    chain = EntryChain(order=[1, 2, 3], written_edu=dict.fromkeys(range(1, 4), EIGHTH))
+    placed = place_tuplets(chain, {1: (triplet(),)}, {1: "a", 2: "a", 3: "b"})
+    assert placed.stops == {2: [1]} and 3 not in placed.covering
+
+
+def test_nested_tuplets_have_levels_and_close_inner_first() -> None:
+    chain = EntryChain(order=[1, 2, 3], written_edu=dict.fromkeys(range(1, 4), EIGHTH))
+    placed = place_tuplets(chain, {1: (triplet(), triplet())})
+    assert [level for level, _ in placed.starts[1]] == [1, 2]
+    assert placed.stops == {3: [2, 1]}
+
+
+def test_a_tuplet_its_notes_do_not_fill_is_noted() -> None:
+    """Nested: the inner triplet of sixteenths counts as one eighth of the outer one."""
+    sixteenths = triplet(EIGHTH // 2)
+    lengths = {1: EIGHTH, 2: EIGHTH, 3: 256, 4: 256, 5: 256}
+    chain = EntryChain(order=[1, 2, 3, 4, 5], written_edu=lengths)
+    outer = replace(triplet(), last_entry=4)
+    assert place_tuplets(chain, {1: (outer,), 3: (sixteenths,)}).unfilled == set()
+    filled = EntryChain(order=[1, 2, 3], written_edu=dict.fromkeys(range(1, 4), EIGHTH))
+    assert place_tuplets(filled, {1: (triplet(),)}).unfilled == set()
+    overfull = EntryChain(order=[1, 2], written_edu={1: EIGHTH, 2: EIGHTH})
+    assert place_tuplets(overfull, {1: (sixteenths,)}).unfilled == {1, 2}
+
+
+@pytest.mark.parametrize(
+    ("flags", "bracket", "number"),
+    [
+        (0x2691, "yes", True),
+        (0xA691, "unbeamed", True),
+        (0x0010, "no", False),
+        (0x8691, "no", True),
+        (0x1691, "curve", True),
+        (None, "unbeamed", True),
+    ],
+)
+def test_the_flag_word_says_how_a_tuplet_is_drawn(
+    flags: int | None, bracket: str, number: bool
+) -> None:
+    drawn = replace(triplet(), flags=flags)
+    assert (drawn.bracket, drawn.shows_number) == (bracket, number)
+
+
+def test_an_unless_beamed_bracket_is_drawn_only_where_nothing_is_beamed() -> None:
+    from collections import defaultdict
+
+    from finale_file_parser.enigma.to_ir import _apply_tuplet_brackets, _Cell
+    from finale_file_parser.ir import Beam, Event, TupletMark
+
+    eighth = Event(duration=Fraction(1, 12), written_duration=Fraction(1, 8))
+    beamed = replace(eighth, beams=(Beam(1, "begin"),))
+    start = TupletMark("start", unless_beamed=True)
+    first = replace(eighth, tuplets=(start,))
+    last = replace(eighth, tuplets=(TupletMark("stop"),))
+    layers = defaultdict(list, {1: [first, eighth, last], 2: [first, beamed, last]})
+    cell = _Cell(events_by_layer=layers, key_raw=0)
+    _apply_tuplet_brackets(cell)
+    assert cell.events_by_layer[1][0].tuplets[0].bracket is True
+    assert cell.events_by_layer[2][0].tuplets[0].bracket is None

@@ -12,43 +12,80 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from finale_file_parser.enigma.articulations import articulations_by_entry
 from finale_file_parser.enigma.barlines import barline_styles
 from finale_file_parser.enigma.beams import BeamedNote, beams_for
+from finale_file_parser.enigma.chords import chord_symbols_by_entry, harmony_in_key
 from finale_file_parser.enigma.clef import (
     Clef,
     ClefSign,
     clef_definitions,
     clefs_by_measure,
     default_clefs,
+    mid_measure_clefs,
 )
 from finale_file_parser.enigma.document import EnigmaDocument, Record
-from finale_file_parser.enigma.expressions import SCORE_WIDE_STAFF, expressions_by_measure
-from finale_file_parser.enigma.fingerings import fingerings_by_entry
-from finale_file_parser.enigma.groups import staff_groups, staff_order
+from finale_file_parser.enigma.expressions import (
+    EVERY_STAFF,
+    SCORE_WIDE_STAFF,
+    expressions_by_measure,
+    staff_expressions_by_entry,
+)
+from finale_file_parser.enigma.groups import has_staff_list, staff_groups, staff_order
+from finale_file_parser.enigma.hairpins import wedges_by_measure
 from finale_file_parser.enigma.jumps import jumps_by_measure
 from finale_file_parser.enigma.key import Mode, decode_key
-from finale_file_parser.enigma.location import effective_keys, locate_entries
+from finale_file_parser.enigma.layout import folded_bars, measure_widths, multi_rests, read_layout
+from finale_file_parser.enigma.location import effective_keys, locate_entries, unkeyed_staves
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
-from finale_file_parser.enigma.lyrics import lyrics_by_entry
+from finale_file_parser.enigma.lyrics import LyricKind, lyrics_by_entry
+from finale_file_parser.enigma.measure_text import measure_texts_by_staff
 from finale_file_parser.enigma.music import read_entry
+from finale_file_parser.enigma.note_signs import note_signs_by_entry, sign_names
+from finale_file_parser.enigma.numbering import measure_labels
+from finale_file_parser.enigma.octave_shifts import (
+    ShiftSpan,
+    octave_shift_marks,
+    octave_shift_spans,
+)
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
+from finale_file_parser.enigma.slurs import slurs_by_entry
+from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
 from finale_file_parser.enigma.text import file_info, staff_names
+from finale_file_parser.enigma.timesig import (
+    PrintedTime,
+    printed_time_signatures,
+    time_signatures,
+)
 from finale_file_parser.enigma.timesig import TimeSignature as EnigmaTimeSignature
-from finale_file_parser.enigma.timesig import time_signatures
-from finale_file_parser.enigma.tuplet import entry_chain, sounded_durations, tuplets_by_entry
+from finale_file_parser.enigma.trills import trills_by_measure
+from finale_file_parser.enigma.tuplet import (
+    PlacedTuplets,
+    entry_chain,
+    place_tuplets,
+    sounded_durations,
+    tuplets_by_entry,
+)
 from finale_file_parser.ir import (
     Event,
     Expression,
+    Harmony,
+    Jump,
+    Layout,
     Lyric,
     Measure,
+    MidClef,
+    OctaveShift,
     Part,
     PartGroup,
     Pitch,
     Score,
+    Sign,
+    Tempo,
     TimeSignature,
+    TupletMark,
     Voice,
+    Wedge,
 )
 
 __all__ = ["build_score"]
@@ -84,6 +121,9 @@ def _clef_line(clef: Clef) -> int | None:
     anchor = _CLEF_ANCHORS.get(clef.sign)
     if anchor is None:
         return None
+    if clef.octave_change:
+        # An octave clef's adjust is measured from its own glyph; it sits on the standard line.
+        return anchor[1]
     anchor_adjust, anchor_line = anchor
     return anchor_line + (clef.adjust - anchor_adjust) // _ADJUST_PER_LINE
 
@@ -94,29 +134,58 @@ class _Cell:
 
     events_by_layer: dict[int, list[Event]]
     key_raw: int
+    pieces: dict[int, tuple[int, Fraction, bool]] = field(default_factory=dict)
+    """The parts of a layer that a second voice interrupts. A second voice (`voice2` entries after
+    a `v2Launch` one) and the first-voice entries that follow it are each kept in
+    `events_by_layer` under a key of their own (`_V2_KEY_BASE` and up); this maps that key to
+    (the layer, the onset in the measure, whether it is the second voice)."""
     starts_beam: dict[int, list[bool]] = field(default_factory=lambda: defaultdict(list))
     """Enigma's beam bit per event, parallel to `events_by_layer`. Kept beside
     the events rather than on them: it is an Enigma detail the IR has no need
     of once the beams themselves are worked out."""
 
 
-def build_score(document: EnigmaDocument) -> Score:
+_V2_KEY_BASE = 100
+"""Keys of `_Cell.events_by_layer` from here up are second-voice runs, not layers."""
+
+
+HIDDEN_SUFFIX = " (hidden in Finale)"
+"""Appended to the name of a part made from a staff the score's staff list leaves out."""
+
+
+def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Score:
     """Convert a parsed EnigmaXML document into the IR.
 
-    One part per staff, measures in order, one IR voice per Finale layer.
+    One part per staff, measures in order, one IR voice per Finale layer. With `hidden_staves`
+    the staves that hold music but that the score's staff list leaves out (and Finale therefore
+    does not show) become parts too, after the listed ones, named with `HIDDEN_SUFFIX`.
     """
     location = locate_entries(document)
     chain = entry_chain(document)
-    sounded = sounded_durations(chain, tuplets_by_entry(document))
+    frames = {
+        entnum: (places[0].staff, places[0].measure, places[0].layer)
+        for entnum, places in location.items()
+        if places
+    }
+    tuplets = tuplets_by_entry(document)
+    sounded = sounded_durations(chain, tuplets, frames)
+    placed_tuplets = place_tuplets(chain, tuplets, frames)
     records = {int(r.attrs["entnum"]): r for r in document.entries.of_tag("entry")}
     transpositions = _transpositions(document)
-    lyrics = lyrics_by_entry(document)
-    articulations = articulations_by_entry(document)
-    fingerings = fingerings_by_entry(document)
+    lyrics = _distinct_lyric_numbers(lyrics_by_entry(document))
+    signs = note_signs_by_entry(document)
+    slash_flagged = any("slashFlagged" in r.fields for r in document.options.of_tag("graceOptions"))
+    chords = chord_symbols_by_entry(document)
+    staff_expressions = staff_expressions_by_entry(document)
+    slurs = slurs_by_entry(document, location, {n: i for i, n in enumerate(chain.order)})
 
     # One pass, in chain order, so a measure's notes come out in playing order
     # rather than document order.
     cells: dict[tuple[int, int], _Cell] = {}
+    # Per (staff, measure, layer): the second-voice state in this frame, the onset a V2 launch
+    # set (waiting for its run) or the key of the run being filled.
+    launched: dict[tuple[int, int, int], tuple[str, Fraction | int]] = {}
+    current: dict[tuple[int, int, int], int] = {}
     for entnum in chain.order:
         record = records.get(entnum)
         if record is None:
@@ -130,8 +199,32 @@ def build_score(document: EnigmaDocument) -> Score:
                 (here.staff, here.measure),
                 _Cell(events_by_layer=defaultdict(list), key_raw=here.key_signature),
             )
-            cell.starts_beam[here.layer].append("beam" in record.fields)
-            cell.events_by_layer[here.layer].append(
+            slot = (here.staff, here.measure, here.layer)
+            # Where this layer's entries go: its own list, or a piece started by a second voice.
+            target = current.get(slot, here.layer)
+            state = launched.get(slot)
+            if "voice2" in record.fields and state is not None:
+                if state[0] == "launch":
+                    target = _V2_KEY_BASE + len(cell.pieces)
+                    cell.pieces[target] = (here.layer, Fraction(state[1]), True)
+                    launched[slot] = ("run", target)
+                else:
+                    target = int(state[1])
+            else:
+                if state is not None and state[0] == "run":
+                    # The first voice resumes after the second: its own piece, from where it is.
+                    target = _V2_KEY_BASE + len(cell.pieces)
+                    onset = _layer_end(cell, here.layer, current.get(slot))
+                    cell.pieces[target] = (here.layer, onset, False)
+                    current[slot] = target
+                    launched.pop(slot)
+                elif "v2Launch" not in record.fields:
+                    launched.pop(slot, None)
+                if "v2Launch" in record.fields:
+                    onset = _layer_end(cell, here.layer, target)
+                    launched[slot] = ("launch", onset)
+            cell.starts_beam[target].append("beam" in record.fields)
+            cell.events_by_layer[target].append(
                 _event(
                     record=record,
                     key_raw=here.key_signature,
@@ -139,65 +232,239 @@ def build_score(document: EnigmaDocument) -> Score:
                     written_edu=chain.written_edu[entnum],
                     sounded_edu=sounded[entnum],
                     lyrics=lyrics.get(entnum, ()),
-                    articulations=articulations.get(entnum, ()),
-                    fingerings=fingerings.get(entnum, ()),
+                    signs=signs.get(entnum, ()),
+                    slash_flagged=slash_flagged,
+                    slurs=slurs.get(entnum, ()),
+                    expressions=staff_expressions.get(entnum, ()),
+                    tuplet_counts=_tuplet_counts(placed_tuplets, entnum),
+                    tuplets=_tuplet_marks(placed_tuplets, entnum),
+                    harmonies=tuple(
+                        harmony_in_key(chord, decode_key(here.key_signature))
+                        for chord in chords.get(entnum, ())
+                    ),
                 )
             )
 
     for cell in cells.values():
         _apply_beams(cell)
+        _apply_tuplet_brackets(cell)
+    repeats = repeats_for(document)
+    after_repeat = {
+        measure + 1
+        for _, measure in cells
+        if (bars := repeats.get(measure)) is not None and bars.backward
+    }
+    _join_ties(cells, after_repeat)
+    for (staff, measure), offsets in trills_by_measure(document).items():
+        found = cells.get((staff, measure))
+        if found is not None:
+            _apply_trills(found, offsets)
+
+    for (staff, measure), spans in octave_shift_spans(document).items():
+        found = cells.get((staff, measure))
+        if found is not None:
+            _apply_octave_shifts(found, spans)
 
     signatures = time_signatures(document)
+    printed_times = printed_time_signatures(document)
     clef_table = clef_definitions(document)
     clef_at = clefs_by_measure(document)
-    names = staff_names(document)
+    names = staff_names(document, literal=True)
     info = file_info(document)
-    repeats = repeats_for(document)
     directions = jumps_by_measure(document)
     barlines = barline_styles(document)
-    expressions = expressions_by_measure(document)
+    wedges = wedges_by_measure(document)
+    shift_marks = octave_shift_marks(document)
+    tempos = tempos_by_measure(document)
 
-    staves = _ordered_staves(document, {staff for staff, _ in cells})
+    staves = _ordered_staves(document, {staff for staff, _ in cells}, hidden_staves=hidden_staves)
+    shown = set(_ordered_staves(document, {staff for staff, _ in cells}))
+    expressions = expressions_by_measure(document, set(staves))
     keys = effective_keys(document)
+    unkeyed = unkeyed_staves(document)
     numbers = _measure_numbers(keys, cells)
-    clef_at = _carried_clefs(document, staves, numbers, clef_at)
-    expressions = _place_score_wide(expressions, staves)
+    labels = measure_labels(document, numbers)
+    mid_clefs = mid_measure_clefs(document)
+    clef_at = _carried_clefs(document, staves, numbers, clef_at, mid_clefs)
+    clef_ends = {**clef_at, **{key: mid_clefs[key][-1][1] for key in mid_clefs if key in clef_at}}
+    no_repeat_text = {
+        int(r.attrs["cmper"])
+        for r in document.others.of_tag("staffSpec")
+        if "part" not in r.attrs and r.fields.get("noRepeatText") == "1"
+    }
+    no_time = {
+        int(r.attrs["cmper"])
+        for r in document.others.of_tag("staffSpec")
+        if "part" not in r.attrs and r.fields.get("hideTime") == "1"
+    }
+    quiet = {
+        int(r.attrs["cmper"])
+        for r in document.others.of_tag("staffSpec")
+        if "part" not in r.attrs and r.fields.get("noScoreMarks") == "1"
+    }
+    expressions = _place_score_wide(expressions, staves, quiet, _shown_staves(document))
+    expressions = _move_fermatas(expressions, cells)
+    start = base_tempo(document)
+    if start is not None and numbers and staves:
+        first = numbers[0]
+        spoken = any(
+            e.tempo and e.offset < _AT_START
+            for staff in staves
+            for e in expressions.get((staff, first), ())
+        ) or any(not tempo.offset for tempo in tempos.get(first, ()))
+        spoken = spoken or any(
+            e.tempo
+            for staff in staves
+            if (staff, first) in cells
+            for events in cells[staff, first].events_by_layer.values()
+            for e in events[0].expressions
+        )
+        if not spoken:
+            tempos[first] = (start, *tempos.get(first, ()))
+    for key, texts in measure_texts_by_staff(document).items():
+        expressions[key] = texts + expressions.get(key, ())
+    octaves = _clef_octaves(staves, numbers, clef_table, clef_at)
     parts = [
         Part(
             id=f"P{staff}",
             # Fall back to a positional label only where the document names no
             # staff, which is most of them: 24 of 84 in the sampled corpus.
-            name=names[staff].full or names[staff].abbreviated
-            if staff in names
-            else f"Staff {staff}",
+            name=(
+                names[staff].full or names[staff].abbreviated
+                if staff in names
+                else f"Staff {staff}"
+            )
+            + ("" if staff in shown else HIDDEN_SUFFIX),
+            abbreviation=names[staff].abbreviated if staff in names else "",
+            name_display=names[staff].full_display if staff in names else "",
+            abbreviation_display=names[staff].abbreviated_display if staff in names else "",
+            name_printed=not (staff in names and names[staff].hidden),
+            transpose=_musicxml_transpose(transpositions.get(staff, _NO_TRANSPOSITION)),
             measures=tuple(
                 _measure(
                     staff=staff,
                     number=number,
                     previous=numbers[index - 1] if index else None,
                     cells=cells,
-                    keys=keys,
+                    keys=dict.fromkeys(keys, 0) if staff in unkeyed else keys,
                     signatures=signatures,
+                    printed_times=printed_times,
+                    time_hidden=staff in no_time,
+                    label=labels.get(number, (None, True)),
                     clef_table=clef_table,
                     clef_at=clef_at,
+                    clef_ends=clef_ends,
+                    mid_clefs=mid_clefs.get((staff, number), ()),
                     repeats=repeats,
-                    directions=directions,
+                    directions=_shown_jumps(directions, staff, staves, no_repeat_text),
+                    hides_repeats=staff in no_repeat_text,
                     barlines=barlines,
                     expressions=expressions,
+                    wedges=wedges,
+                    octave_shifts=shift_marks,
+                    tempos=tempos if staff == staves[0] else None,
+                    transposition=transpositions.get(staff, _NO_TRANSPOSITION),
+                    clef_octave=octaves.get((staff, number), 0),
+                    v2_numbers=_second_voice_numbers(cells, staff),
                 )
                 for index, number in enumerate(numbers)
             ),
         )
         for staff in staves
     ]
+    layout = read_layout(document)
+    parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]
+    if layout is not None:
+        parts = _fold_rest_runs(parts, document)
     return Score(
         parts=tuple(parts),
         groups=_groups(document, [part.id for part in parts]),
         title=info.get("title", ""),
+        title_derived=any(
+            r.attrs.get("type") == "title" and "derived" in r.fields
+            for r in document.texts.of_tag("fileInfo")
+        ),
+        work_number=info.get("workNumber", ""),
         composer=info.get("composer", ""),
-        metadata={k: v for k, v in info.items() if k not in {"title", "composer"}},
+        lyricist=info.get("lyricist", ""),
+        arranger=info.get("arranger", ""),
+        layout=layout,
+        metadata={k: v for k, v in info.items() if k not in _SCORE_INFO},
     )
 
+
+def _clef_octaves(
+    staves: list[int],
+    numbers: list[int],
+    clef_table: dict[int, Clef],
+    clef_at: dict[tuple[int, int], int],
+) -> dict[tuple[int, int], int]:
+    """Octave of the clef in force at each (staff, measure) that has one.
+
+    The written pitch is left as stored: `harm_lev` places the sounding pitch whatever the clef,
+    and NotePad 2012 writes it unchanged under an 8-below clef (piece 1501, piece 4841,
+    17 staves, against one, file 5467, where it writes the octave lower with an
+    octave `<transpose>`). The clef only gains its octave sign.
+    """
+    out: dict[tuple[int, int], int] = {}
+    for staff in staves:
+        for number in numbers:
+            index = clef_at.get((staff, number))
+            clef = clef_table.get(index) if index is not None else None
+            octave = clef.octave_change if clef else 0
+            if octave:
+                out[(staff, number)] = octave
+    return out
+
+
+def _with_layout(part: Part, layout: Layout | None, widths: dict[int, int]) -> Part:
+    """`part` with each measure marked where a system or page starts and how wide it is."""
+    if layout is None:
+        return part
+    first = part.measures[0].number if part.measures else None
+    return replace(
+        part,
+        measures=tuple(
+            replace(
+                measure,
+                new_system=measure.number in layout.system_starts and measure.number != first,
+                new_page=measure.number in layout.page_starts and measure.number != first,
+                width=widths.get(measure.number),
+            )
+            for measure in part.measures
+        ),
+    )
+
+
+def _fold_rest_runs(parts: list[Part], document: EnigmaDocument) -> list[Part]:
+    """Measures folded into a multi-measure rest get width 0, as NotePad exports them.
+
+    The file stores each multi-measure rest (`XI` rows: first bar, and the first bar after it);
+    its first bar keeps a width and the others have 0 (500 of 500 sampled NotePad exports list
+    exactly the bars the `XI` records cover, Finale 97 to 2006). The first bar of the first part
+    also carries the count (`multi_rest`): NotePad writes `<multiple-rest>` in the first part only
+    (157 of 157 files with two or more parts).
+    """
+    zero = folded_bars(document)
+    if not zero:
+        return parts
+    firsts = multi_rests(document)
+    return [
+        replace(
+            part,
+            measures=tuple(
+                replace(measure, width=0)
+                if measure.number in zero
+                else replace(measure, multi_rest=firsts.get(measure.number) if index == 0 else None)
+                for measure in part.measures
+            ),
+        )
+        for index, part in enumerate(parts)
+    ]
+
+
+_SCORE_INFO = frozenset({"title", "workNumber", "composer", "lyricist", "arranger"})
+"""File Info kinds that have a `Score` field of their own; the rest go to `Score.metadata`."""
 
 RESERVED_STAFF = 0x7FFF
 """A staff id Finale reserves rather than lays out: 32767, the same sentinel the
@@ -242,6 +509,38 @@ def _measure_numbers(keys: dict[int, int], cells: dict[tuple[int, int], _Cell]) 
     return sorted(keys) or sorted({measure for _, measure in cells})
 
 
+def _printed_groups(signature: EnigmaTimeSignature) -> tuple[tuple[int, int], ...]:
+    """A composite signature's groups as (beats, beat type), or () if one cannot be printed.
+
+    Each group is a count of one undotted note value; a dotted or odd unit has no single beat
+    type, so such a signature keeps only its summed form.
+    """
+    out = []
+    for count, unit in signature.groups:
+        if unit & (unit - 1) or unit > _WHOLE_EDU:
+            return ()
+        out.append((count, _WHOLE_EDU // unit))
+    return tuple(out)
+
+
+def _printed_time(
+    here: PrintedTime | None, before: PrintedTime | None, *, hidden: bool
+) -> TimeSignature | None:
+    """The signature a measure prints: only where it differs from the measure before, printed
+    there or not (a 4/4 after an unprinted 3/4 is printed again), and not where it is hidden."""
+    if here is None or here.hidden:
+        return None
+    if before is not None and (before.signature, before.symbol) == (here.signature, here.symbol):
+        return None
+    return TimeSignature(
+        beats=here.signature.numerator,
+        beat_type=here.signature.denominator,
+        groups=_printed_groups(here.signature),
+        symbol=here.symbol,
+        hidden=hidden,
+    )
+
+
 def _measure_rest(signature: EnigmaTimeSignature | None) -> Event:
     """One rest filling the bar.
 
@@ -269,6 +568,7 @@ def _carried_clefs(
     staves: list[int],
     numbers: list[int],
     clef_at: dict[tuple[int, int], int],
+    mid_clefs: dict[tuple[int, int], tuple[tuple[int, int], ...]] | None = None,
 ) -> dict[tuple[int, int], int]:
     """The clef in force at every (staff, measure), not only where notes are.
 
@@ -276,6 +576,8 @@ def _carried_clefs(
     no `gfhold` at all -- so without carrying the last one forward a part would
     lose its clef the moment it fell silent, and re-announce it on returning.
     Before the first `gfhold` the staff's own `defaultClef` applies.
+
+    Returns the clef each measure opens with; a clef changed inside a measure carries on.
     """
     defaults = default_clefs(document)
     out = dict(clef_at)
@@ -284,28 +586,51 @@ def _carried_clefs(
         for number in numbers:
             current = clef_at.get((staff, number), current)
             out[(staff, number)] = current
+            if mid_clefs and (staff, number) in mid_clefs:
+                current = mid_clefs[(staff, number)][-1][1]
     return out
 
 
-def _ordered_staves(document: EnigmaDocument, present: set[int]) -> list[int]:
-    """The staves carrying music, in the order the score lays them out.
+def _mid_clefs(
+    clef_table: dict[int, Clef], first: int | None, changes: tuple[tuple[int, int], ...]
+) -> tuple[MidClef, ...]:
+    """The clef changes inside a measure that opens with clef `first`."""
+    out: list[MidClef] = []
+    for position, index in changes:
+        clef = clef_table.get(index)
+        sign = _MUSICXML_SIGNS.get(clef.sign) if clef else None
+        if clef is not None and sign is not None and index != first:
+            out.append(
+                MidClef(Fraction(position, 4096), sign, _clef_line(clef), clef.octave_change)
+            )
+        first = index
+    return tuple(out)
 
-    `instUsed` gives that order, and it is not always ascending: 10 corpus
-    documents list their staves in an order the staff numbers do not follow, and
-    sorting instead puts those parts down the page in the wrong places. Where
-    the document has no such list -- every `.mus`, whose equivalent record is
-    unidentified -- `staff_order` already falls back to numeric order, so this
-    changes nothing there.
 
-    A staff with music but no slot in the list keeps a place, after the listed
-    ones, rather than being dropped: it has notes, and losing a part is worse
-    than putting it last. The one exception is `RESERVED_STAFF`, which every
-    document declares and none lays out.
+def _ordered_staves(
+    document: EnigmaDocument, present: set[int], *, hidden_staves: bool = False
+) -> list[int]:
+    """The staves the score shows, in the order the document lays them out.
+
+    Where the document has the score's instrument list (`instUsed`: every 2011-era file, and
+    a 2001-2005 `Iu` list 0) the list decides, and NotePad 2012 agrees with it both ways: a
+    listed staff is exported even when it holds no music (file 2691, "Viol II"), and a
+    staff with music that the list leaves out is not (file 6954: staves 5-10 hold a part
+    extraction's music, the score lists 1, 11 and 12; 10 corpus files, part counts 8 -> 3,
+    9 -> 8, ...). The order is not always ascending: 10 corpus documents list their staves in
+    an order the staff numbers do not follow.
+
+    Without a list -- a file whose list is not read -- the staves holding music come in
+    numeric order. `RESERVED_STAFF`, which every document declares and none lays out, is
+    never one. `hidden_staves` adds the staves with music the list leaves out, after the list,
+    in numeric order (the user's choice in the plugin; off by default, as Finale shows them).
     """
-    order = staff_order(document)
-    wanted = present - {RESERVED_STAFF}
-    listed = [staff for staff in order if staff in wanted]
-    return listed + sorted(wanted - set(order))
+    listed = [staff for staff in staff_order(document) if staff != RESERVED_STAFF]
+    if has_staff_list(document):
+        if hidden_staves:
+            return listed + sorted(present - set(listed) - {RESERVED_STAFF})
+        return listed
+    return sorted(present - {RESERVED_STAFF})
 
 
 def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, ...]:
@@ -320,6 +645,7 @@ def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, .
     position and belongs in its own slice.
     """
     at = {part_id: index for index, part_id in enumerate(part_ids)}
+    named = staff_names(document)
     out: list[PartGroup] = []
     for group in staff_groups(document):
         ids = [f"P{staff}" for staff in group.staves]
@@ -333,9 +659,111 @@ def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, .
                 barline=group.barline,
                 name=group.name,
                 abbreviation=group.abbreviation,
+                name_shown=not group.name_hidden,
+                # NotePad 2012 writes a brace pair as one two-staff part when the second staff
+                # has no name of its own, and as two parts when both are named (55 of 63 corpus
+                # pairs against 8 of 63, the 8 all a choir SA / TB or Vokal / strings pair).
+                one_part=(
+                    group.symbol == "brace"
+                    and len(group.staves) == 2
+                    and group.staves[1] not in named
+                    and not group.last_staff_named
+                ),
             )
         )
     return tuple(out)
+
+
+_AT_START = Fraction(1, 16)
+"""A tempo mark nearer to the start of the first measure than this stands at the start: positions
+are where a mark was put by hand."""
+
+
+def _move_fermatas(
+    expressions: dict[tuple[int, int], tuple[Expression, ...]], cells: dict[tuple[int, int], _Cell]
+) -> dict[tuple[int, int], tuple[Expression, ...]]:
+    """`expressions` without the fermatas, which go to the note or rest nearest their position.
+
+    One on a measure without entries stays where it is: there is no event to carry it.
+    """
+    out = dict(expressions)
+    for key, items in expressions.items():
+        cell = cells.get(key)
+        if cell is None or not any(item.fermata for item in items):
+            continue
+        for item in items:
+            if item.fermata:
+                _put_fermata(cell, item.fermata, item.offset)
+        # What the fermata plays (a slower tempo) stays, as a mark that prints nothing.
+        out[key] = tuple(
+            replace(item, fermata=None)
+            for item in items
+            if not item.fermata or item.tempo or item.plays_velocity
+        )
+    return out
+
+
+def _put_fermata(cell: _Cell, kind: str, target: Fraction) -> None:
+    """On the event whose onset is nearest `target`; the lowest layer and the earlier event win."""
+    places: list[tuple[Fraction, int, int]] = []
+    for layer, events in sorted(cell.events_by_layer.items()):
+        onset = cell.pieces[layer][1] if layer in cell.pieces else Fraction(0)
+        for index, event in enumerate(events):
+            if event.duration:
+                places.append((abs(onset - target), layer, index))
+            onset += event.duration
+    if places:
+        _, layer, index = min(places)
+        event = cell.events_by_layer[layer][index]
+        if kind not in event.fermatas:
+            cell.events_by_layer[layer][index] = replace(event, fermatas=(*event.fermatas, kind))
+
+
+def _apply_trills(cell: _Cell, offsets: tuple[Fraction, ...]) -> None:
+    """Put a trill mark on the note whose onset is nearest each position.
+
+    A rest never takes one. The lowest layer wins a tie, and the earlier note within a layer.
+    """
+    candidates: list[tuple[Fraction, int, int]] = []
+    for layer in sorted(cell.events_by_layer):
+        onset = cell.pieces[layer][1] if layer in cell.pieces else Fraction(0)
+        for index, event in enumerate(cell.events_by_layer[layer]):
+            if event.pitches:
+                candidates.append((onset, layer, index))
+            onset += event.duration
+    for target in offsets:
+        if not candidates:
+            return
+        _, layer, index = min(candidates, key=lambda c: (abs(c[0] - target), c[1], c[2]))
+        event = cell.events_by_layer[layer][index]
+        if "trill-mark" not in event.ornaments:
+            cell.events_by_layer[layer][index] = replace(
+                event, ornaments=(*event.ornaments, "trill-mark")
+            )
+
+
+def _apply_octave_shifts(cell: _Cell, spans: tuple[ShiftSpan, ...]) -> None:
+    """Move the notes under an 8va or 8vb line to the pitch they sound.
+
+    The file stores the written pitch and the line; NotePad writes the sounding pitch and the line
+    (see `octave_shifts`). A note is under a line when its onset is from the line's start to its
+    end in this measure, both ends included.
+    """
+    for events in cell.events_by_layer.values():
+        onset = Fraction(0)
+        for index, event in enumerate(events):
+            moved = sum(
+                span.octaves
+                for span in spans
+                if (span.start is None or onset >= span.start)
+                and (span.end is None or onset <= span.end)
+            )
+            if moved and event.pitches and not event.is_measure_rest:
+                events[index] = replace(
+                    event,
+                    pitches=tuple(replace(p, octave=p.octave + moved) for p in event.pitches),
+                )
+            onset += event.duration
 
 
 def _apply_beams(cell: _Cell) -> None:
@@ -353,6 +781,7 @@ def _apply_beams(cell: _Cell) -> None:
                 dots=event.dots,
                 is_rest=event.is_rest,
                 starts_group=starts,
+                is_grace=event.is_grace,
             )
             for event, starts in zip(events, flags, strict=True)
         ]
@@ -360,6 +789,121 @@ def _apply_beams(cell: _Cell) -> None:
             replace(event, beams=tuple(beams)) if beams else event
             for event, beams in zip(events, beams_for(notes), strict=True)
         ]
+
+
+def _apply_tuplet_brackets(cell: _Cell) -> None:
+    """Draw the bracket of a tuplet that has one "unless beamed" where none of its notes is under a
+    beam; else it is left open, as NotePad leaves it (two beamed notes after a rest are enough)."""
+    for events in cell.events_by_layer.values():
+        opened: dict[int, int] = {}
+        for index, event in enumerate(events):
+            for mark in event.tuplets:
+                if mark.role == "start":
+                    opened[mark.level] = index
+                    continue
+                first = opened.pop(mark.level, None)
+                if first is None or any(event.beams for event in events[first : index + 1]):
+                    continue
+                events[first] = replace(
+                    events[first],
+                    tuplets=tuple(
+                        replace(m, bracket=True)
+                        if m.role == "start" and m.level == mark.level and m.unless_beamed
+                        else m
+                        for m in events[first].tuplets
+                    ),
+                )
+
+
+_MAX_FIFTHS = 7
+_FIFTHS_PER_CYCLE = 12
+_STEPS_PER_OCTAVE = 7
+_SEMITONES_PER_OCTAVE = 12
+_SEMITONES_PER_FIFTH = 7
+
+
+def _join_ties(cells: dict[tuple[int, int], _Cell], after_repeat: set[int] | None = None) -> None:
+    """End a tie where the note before, in the same line, starts one on the same pitch.
+
+    TSBIT says a tie starts and is followed as stored. TEBIT also stands on notes that no tie
+    reaches (NotePad writes no stop on 185 of 190 whose note before has another pitch), so it does
+    not decide: a stop is where the previous entry of the layer (and voice) has the same pitch with
+    TSBIT. Grace notes are passed over; an empty measure ends the line.
+
+    After a backward repeat (a second ending) the start of a tie is further back than the note
+    before, so there TEBIT decides for the first entry of the measure.
+    """
+    last: dict[tuple[int, int, bool], tuple[int, set[tuple[str, int, int]]]] = {}
+    for staff, measure in sorted(cells):
+        cell = cells[staff, measure]
+        keys = sorted(
+            cell.events_by_layer, key=lambda k: cell.pieces[k][1] if k in cell.pieces else 0
+        )
+        for key in keys:
+            layer, _, second = cell.pieces.get(key, (key, Fraction(0), False))
+            line = (staff, layer, second)
+            where, open_ties = last.get(line, (measure, set()))
+            if where < measure - 1:
+                open_ties = set()
+            events = cell.events_by_layer[key]
+            for index, event in enumerate(events):
+                first_after = (
+                    index == 0 and measure in (after_repeat or ()) and key not in cell.pieces
+                )
+                pitches = tuple(
+                    replace(
+                        p,
+                        tie_end=(p.step, p.octave, p.alteration) in open_ties
+                        or (p.tie_end and first_after),
+                    )
+                    for p in event.pitches
+                )
+                if pitches:
+                    events[index] = replace(
+                        event, pitches=pitches, tie_end=any(p.tie_end for p in pitches)
+                    )
+                started = {(p.step, p.octave, p.alteration) for p in pitches if p.tie_start}
+                open_ties = open_ties | started if event.is_grace else started
+            last[line] = (measure, open_ties)
+
+
+def _musicxml_transpose(transposition: StaffTransposition) -> tuple[int, int, int] | None:
+    """`<transpose>` as (diatonic, chromatic, octave-change), or None where the interval is unknown.
+
+    The sounding offset is the negation of the written one, with the whole octaves moved to
+    `octave-change`. Interval 1 with alteration +2 (B-flat) gives (-1, -2, 0); interval 8 with
+    +2 (a ninth: tenor horn) gives (-1, -2, -1); interval -2 with +3 (E-flat clarinet) gives
+    (+2, +3, 0): the three shapes in a Finale-made MusicXML of piece 799.
+    A staff whose source does not state an interval (the 2011-era `.mus`) gets None.
+    """
+    interval = transposition.interval
+    if not interval:
+        return None
+    octaves = int(interval / _STEPS_PER_OCTAVE)
+    below = (_SEMITONES_PER_FIFTH * transposition.adjust) % _SEMITONES_PER_OCTAVE
+    below += _SEMITONES_PER_OCTAVE * (interval // _STEPS_PER_OCTAVE)
+    return (
+        octaves * _STEPS_PER_OCTAVE - interval,
+        octaves * _SEMITONES_PER_OCTAVE - below,
+        -octaves,
+    )
+
+
+def _written_fifths(concert: int, transposition: StaffTransposition) -> int:
+    """The key signature a transposing staff prints: the concert key moved `adjust` fifths.
+
+    The shift `spell_note` already applies to the note letters, so signature and accidentals
+    agree -- before, notes were spelled in the written key under a concert-key signature. Past
+    seven accidentals the staff reads the enharmonic key, twelve fifths away. Checked against
+    a Finale-made MusicXML (piece 799): concert -3 with alterations
+    2, 2, 3, 2, 2, 0 gives -1, -1, 0, -1, -1, -3, the six keys that file carries.
+    """
+    fifths = concert + transposition.adjust
+    if fifths > _MAX_FIFTHS:
+        return fifths - _FIFTHS_PER_CYCLE
+    if fifths < -_MAX_FIFTHS:
+        return fifths + _FIFTHS_PER_CYCLE
+    return fifths
 
 
 def _transpositions(document: EnigmaDocument) -> dict[int, StaffTransposition]:
@@ -373,6 +917,73 @@ def _transpositions(document: EnigmaDocument) -> dict[int, StaffTransposition]:
     return out
 
 
+def _distinct_lyric_numbers(
+    lyrics: dict[int, tuple[EnigmaLyric, ...]],
+) -> dict[int, tuple[EnigmaLyric, ...]]:
+    """Chorus and section lines moved above the verses when a note would carry two lyrics
+    with one number.
+
+    Enigma numbers its verse, chorus and section tracks separately; MusicXML's `number` has one
+    space, and a reader merges two lyrics of one number on a note (piece 6746:
+    verse 1 and chorus 1 on 27 notes). Only a document with such a note changes.
+    """
+    if not any(len({item.number for item in items}) < len(items) for items in lyrics.values()):
+        return lyrics
+    top = max((item.number for items in lyrics.values() for item in items), default=0)
+    base = {LyricKind.CHORUS: top, LyricKind.SECTION: top * 2}
+    return {
+        entnum: tuple(
+            replace(item, number=item.number + base[item.kind]) if item.kind in base else item
+            for item in items
+        )
+        for entnum, items in lyrics.items()
+    }
+
+
+def _tuplet_counts(placed: PlacedTuplets, entnum: int) -> tuple[int, int, Fraction | None] | None:
+    """MusicXML's actual and normal notes, over all nested tuplets, and the note value counted.
+
+    No value where the notes do not fill the tuplet: two eighths under "3 sixteenths in the
+    time of 2" sound 2/3 of their length, but are no three sixteenths. MuseScore refuses the
+    file when told otherwise.
+    """
+    tuplets = placed.covering.get(entnum, ())
+    if not tuplets:
+        return None
+    actual, normal = 1, Fraction(1)
+    for tuplet in tuplets:
+        actual *= tuplet.symbolic_number
+        normal *= tuplet.normal_number
+    if normal.denominator != 1:
+        return None
+    counted = Fraction(tuplets[-1].symbolic_duration, _WHOLE_EDU)
+    return actual, normal.numerator, None if entnum in placed.unfilled else counted
+
+
+_BRACKET_DRAWN = {"yes": True, "no": False}
+
+
+def _tuplet_marks(placed: PlacedTuplets, entnum: int) -> tuple[TupletMark, ...]:
+    marks = []
+    for level, tuplet in placed.starts.get(entnum, ()):
+        stated = level > 1 or tuplet.symbolic_duration != tuplet.reference_duration
+        actual = (tuplet.symbolic_number, Fraction(tuplet.symbolic_duration, _WHOLE_EDU))
+        normal = (tuplet.reference_number, Fraction(tuplet.reference_duration, _WHOLE_EDU))
+        marks.append(
+            TupletMark(
+                role="start",
+                level=level,
+                bracket=_BRACKET_DRAWN.get(tuplet.bracket),
+                unless_beamed=tuplet.bracket == "unbeamed",
+                show_number=tuplet.shows_number,
+                actual=actual if stated else None,
+                normal=normal if stated else None,
+            )
+        )
+    marks += [TupletMark(role="stop", level=level) for level in placed.stops.get(entnum, ())]
+    return tuple(marks)
+
+
 def _event(
     *,
     record: Record,
@@ -381,8 +992,13 @@ def _event(
     written_edu: int,
     sounded_edu: Fraction,
     lyrics: tuple[EnigmaLyric, ...] = (),
-    articulations: tuple[str, ...] = (),
-    fingerings: tuple[str, ...] = (),
+    signs: tuple[Sign, ...] = (),
+    slash_flagged: bool = False,
+    slurs: tuple[tuple[str, int], ...] = (),
+    harmonies: tuple[Harmony, ...] = (),
+    expressions: tuple[Expression, ...] = (),
+    tuplet_counts: tuple[int, int, Fraction | None] | None = None,
+    tuplets: tuple[TupletMark, ...] = (),
 ) -> Event:
     entry = read_entry(record)
     key = decode_key(key_raw)
@@ -391,14 +1007,19 @@ def _event(
             step=spelled.written.letter,
             octave=spelled.written.octave,
             alteration=spelled.written.alteration,
+            accidental_shown=note.show_accidental,
+            accidental_parentheses=note.parentheses,
+            tie_start=note.tie_start,
+            tie_end=note.tie_end,
         )
-        for spelled in (spell_note(note, key, transposition) for note in entry.notes)
+        for note, spelled in ((n, spell_note(n, key, transposition)) for n in entry.notes)
     )
     written = Fraction(written_edu, _WHOLE_EDU)
     duration = Fraction(sounded_edu) / _WHOLE_EDU
     # A ratio of 1 means no tuplet; recording it anyway would make every note
     # carry a pointless <time-modification>.
-    ratio = duration / written if written and duration != written else None
+    # A grace note takes no time, which is no tuplet either.
+    ratio = duration / written if written and duration and duration != written else None
     return Event(
         duration=duration,
         written_duration=written,
@@ -407,7 +1028,13 @@ def _event(
         tie_start=any(note.tie_start for note in entry.notes),
         tie_end=any(note.tie_end for note in entry.notes),
         tuplet_ratio=ratio,
+        tuplet_counts=tuplet_counts if ratio is not None else None,
+        tuplets=tuplets,
         is_grace="graceNote" in record.fields,
+        grace_slash="graceNote" in record.fields
+        and written <= _FLAGGED
+        and (slash_flagged or "slashFlag" in record.fields),
+        hidden="isHidden" in record.fields,
         # Verse order, so a multi-verse note emits its lyrics top to bottom.
         lyrics=tuple(
             Lyric(
@@ -415,16 +1042,69 @@ def _event(
                 text=lyric.text,
                 syllabic=lyric.syllabic.value,
                 extend=lyric.extend,
+                extend_length=lyric.extend_length,
+                font=lyric.font,
             )
             for lyric in sorted(lyrics, key=lambda item: item.number)
         ),
-        articulations=articulations,
-        fingerings=fingerings,
+        articulations=sign_names(signs)[0],
+        slurs=slurs,
+        fingerings=sign_names(signs)[1],
+        signs=signs,
+        stem=_stem(record) if pitches and written < 1 else "",
+        harmonies=harmonies,
+        expressions=tuple(item for item in expressions if not item.fermata),
+        fermatas=tuple(item.fermata for item in expressions if item.fermata),
     )
 
 
+def _stem(record: Record) -> str:
+    """The stem the file fixes: double, or the direction of a frozen stem.
+
+    An unfrozen stem's stored bit is what Finale last computed (right for 91 % of the notes with
+    one layer, 75 % with more), and a reader chooses its own better than that. A frozen one is
+    right for 99.8 % with one layer (93 % with more, where layers can be paired wrongly). Split
+    stems (NotePad: `double` on 78 %) are left alone."""
+    if "dblStem" in record.fields:
+        return "double"
+    if "freezeStem" not in record.fields:
+        return ""
+    return "up" if "upStem" in record.fields else "down"
+
+
+_FLAGGED = Fraction(1, 8)
+"""The longest written length that carries a flag."""
+
+_OPEN_SYSTEM = 10_000
+"""Measures an unended last system is taken to run for."""
+
+
+def _shown_staves(document: EnigmaDocument) -> dict[int, frozenset[int]]:
+    """Measure -> the staves its system shows, where the file lists them (`Iu(n)` of a `.mus`).
+
+    Systems that have no list are absent, so every staff counts as shown there."""
+    lists = {
+        int(r.attrs["cmper"]): frozenset(
+            int(n) for n in str(r.fields.get("staves", "")).split(",") if n.isdigit() and int(n)
+        )
+        for r in document.others.of_tag("systemStaves")
+        if "part" not in r.attrs and r.fields.get("staves")
+    }
+    out: dict[int, frozenset[int]] = {}
+    for r in document.others.of_tag("staffSystemSpec"):
+        number = int(r.attrs["cmper"])
+        first = int(str(r.fields.get("firstMeasure") or 0))
+        last = int(str(r.fields.get("nextMeasure") or 0)) or first + _OPEN_SYSTEM
+        if number in lists and first and last > first:
+            out.update(dict.fromkeys(range(first, last), lists[number]))
+    return out
+
+
 def _place_score_wide(
-    expressions: dict[tuple[int, int], tuple[Expression, ...]], staves: list[int]
+    expressions: dict[tuple[int, int], tuple[Expression, ...]],
+    staves: list[int],
+    quiet: frozenset[int] | set[int] = frozenset(),
+    shown: dict[int, frozenset[int]] | None = None,
 ) -> dict[tuple[int, int], tuple[Expression, ...]]:
     """Move a score expression onto the topmost staff.
 
@@ -452,13 +1132,76 @@ def _place_score_wide(
     score-wide copy of an expression the same measure assigns to a real staff.
     """
     score_wide = {key: items for key, items in expressions.items() if key[0] == SCORE_WIDE_STAFF}
-    if not score_wide or not staves:
+    every = {key: items for key, items in expressions.items() if key[0] == EVERY_STAFF}
+    if (not score_wide and not every) or not staves:
         return expressions
     top = staves[0]
-    out = {key: items for key, items in expressions.items() if key[0] != SCORE_WIDE_STAFF}
+    out = {
+        key: items
+        for key, items in expressions.items()
+        if key[0] not in (SCORE_WIDE_STAFF, EVERY_STAFF)
+    }
     for (_staff, measure), items in score_wide.items():
-        out[(top, measure)] = out.get((top, measure), ()) + items
+        # The top staff the measure's system shows: file 118 hides the melody staff on
+        # every system, and NotePad prints `Vorspiel`, `Fine`, `D.C. al Fine` on the next part.
+        visible = (shown or {}).get(measure)
+        where = next((s for s in staves if visible is None or s in visible), top)
+        items = tuple(replace(item, top_only=True) for item in items)
+        out[(where, measure)] = out.get((where, measure), ()) + items
+    # A row-era score expression goes on every staff: what the Finale export does with it.
+    for (_staff, measure), items in every.items():
+        for staff in staves:
+            if staff not in quiet:
+                out[(staff, measure)] = out.get((staff, measure), ()) + items
     return out
+
+
+def _layer_end(cell: _Cell, layer: int, key: int | None = None) -> Fraction:
+    """Where a layer's first voice stands: the end of what it has played so far."""
+    key = layer if key is None else key
+    start = cell.pieces[key][1] if key in cell.pieces else Fraction(0)
+    return start + sum((e.duration for e in cell.events_by_layer[key]), Fraction(0))
+
+
+def _second_voice_numbers(cells: dict[tuple[int, int], _Cell], staff: int) -> dict[int, int]:
+    """Voice number of the second voice launched in each layer of `staff`.
+
+    After every layer the staff uses: layers 1 and 2 (the second used) give voice 3 to the
+    second voice of layer 1, as Finale NotePad does (file 5506: voice 3 where voice 2 is
+    layer 2, voice 2 on the staff with one layer). The second voices of two layers follow each
+    other.
+    """
+    layers: set[int] = set()
+    launching: set[int] = set()
+    for (here, _measure_number), cell in cells.items():
+        if here != staff:
+            continue
+        layers.update(key for key in cell.events_by_layer if key < _V2_KEY_BASE)
+        launching.update(layer for layer, _onset, second in cell.pieces.values() if second)
+    base = max(len(layers), max(layers, default=0))
+    return {layer: base + 1 + index for index, layer in enumerate(sorted(launching))}
+
+
+def _voice(cell: _Cell, key: int, events: list[Event], v2_numbers: dict[int, int]) -> Voice:
+    if key not in cell.pieces:
+        return Voice(number=key, events=tuple(events))
+    layer, onset, second = cell.pieces[key]
+    return Voice(number=v2_numbers[layer] if second else layer, events=tuple(events), offset=onset)
+
+
+def _shown_jumps(
+    jumps: dict[int, tuple[Jump, ...]], staff: int, staves: list[int], hidden_on: set[int]
+) -> dict[int, tuple[Jump, ...]] | None:
+    """The text repeats of `staff`: none where it hides them, but what they play is kept on the
+    top staff if every staff does."""
+    if staff not in hidden_on:
+        return jumps
+    if staff != staves[0] or not hidden_on.issuperset(staves):
+        return None
+    return {
+        measure: tuple(Jump(sound=jump.sound, at_end=jump.at_end) for jump in items if jump.sound)
+        for measure, items in jumps.items()
+    }
 
 
 def _measure(
@@ -469,19 +1212,32 @@ def _measure(
     cells: dict[tuple[int, int], _Cell],
     keys: dict[int, int],
     signatures: dict[int, EnigmaTimeSignature],
+    printed_times: dict[int, PrintedTime] | None = None,
+    time_hidden: bool = False,
+    label: tuple[str | None, bool] = (None, True),
     clef_table: dict[int, Clef],
     clef_at: dict[tuple[int, int], int],
+    clef_ends: dict[tuple[int, int], int] | None = None,
+    mid_clefs: tuple[tuple[int, int], ...] = (),
     repeats: Repeats,
-    directions: dict[int, tuple[str, ...]] | None = None,
+    directions: dict[int, tuple[Jump, ...]] | None = None,
+    hides_repeats: bool = False,
     barlines: dict[int, str] | None = None,
     expressions: dict[tuple[int, int], tuple[Expression, ...]] | None = None,
+    wedges: dict[tuple[int, int], tuple[Wedge, ...]] | None = None,
+    octave_shifts: dict[tuple[int, int], tuple[OctaveShift, ...]] | None = None,
+    tempos: dict[int, tuple[Tempo, ...]] | None = None,
+    transposition: StaffTransposition = _NO_TRANSPOSITION,
+    clef_octave: int = 0,
+    v2_numbers: dict[int, int] | None = None,
 ) -> Measure:
     cell = cells.get((staff, number))
 
     signature = signatures.get(number)
-    previous_signature = signatures.get(previous) if previous is not None else None
     clef_index = clef_at.get((staff, number))
-    previous_clef_index = clef_at.get((staff, previous)) if previous is not None else None
+    previous_clef_index = (
+        (clef_ends or clef_at).get((staff, previous)) if previous is not None else None
+    )
     clef = clef_table.get(clef_index) if clef_index is not None else None
     clef_changed = clef is not None and clef_index != previous_clef_index
 
@@ -491,28 +1247,42 @@ def _measure(
     key = decode_key(key_raw)
     key_changed = previous is None or keys.get(previous) != key_raw
     here = repeats.get(number)
+    marks = (expressions or {}).get((staff, number), ())
+    # Left here by `_move_fermatas` where the staff has no entries: the measure's rest has them.
+    fermatas = tuple(e.fermata for e in marks if e.fermata)
 
     return Measure(
         number=number,
         voices=(
             tuple(
-                Voice(number=layer, events=tuple(events))
-                for layer, events in sorted(cell.events_by_layer.items())
+                _voice(cell, key, events, v2_numbers or {})
+                for key, events in sorted(
+                    cell.events_by_layer.items(),
+                    key=lambda item: (
+                        cell.pieces[item[0]][0] if item[0] in cell.pieces else item[0],
+                        item[0],
+                    ),
+                )
             )
             if cell is not None
-            else (Voice(number=1, events=(_measure_rest(signature),)),)
+            else (Voice(number=1, events=(replace(_measure_rest(signature), fermatas=fermatas),)),)
         ),
         # Emit an attribute only where it changes: that is what MusicXML expects,
         # and it keeps the output readable.
-        key_fifths=key.fifths if key_changed else None,
+        # A transposing staff prints its written key, not the concert key.
+        key_fifths=_written_fifths(key.fifths, transposition) if key_changed else None,
         is_minor=key.mode is Mode.MINOR,
-        time=(
-            TimeSignature(beats=signature.numerator, beat_type=signature.denominator)
-            if signature is not None and signature != previous_signature
-            else None
+        time=_printed_time(
+            (printed_times or {}).get(number),
+            (printed_times or {}).get(previous) if previous is not None else None,
+            hidden=time_hidden,
         ),
+        label=label[0],
+        counted=label[1],
         clef_sign=_MUSICXML_SIGNS.get(clef.sign) if clef_changed and clef else None,
         clef_line=_clef_line(clef) if clef_changed and clef else None,
+        clef_octave=clef_octave if clef_changed else 0,
+        mid_clefs=_mid_clefs(clef_table, clef_index, mid_clefs),
         # Repeats belong to the measure, not the staff: every part carries the
         # same barline, which is what a reader of one part expects to see.
         # A marking belongs to the measure, so every part shows it -- which is
@@ -520,10 +1290,13 @@ def _measure(
         directions=(directions or {}).get(number, ()),
         # An expression, unlike a text repeat, belongs to one staff -- so it is
         # keyed by (staff, measure) and the parts can legitimately differ.
-        expressions=(expressions or {}).get((staff, number), ()),
+        expressions=tuple(e for e in marks if not e.fermata),
+        wedges=(wedges or {}).get((staff, number), ()),
+        octave_shifts=(octave_shifts or {}).get((staff, number), ()),
+        tempos=(tempos or {}).get(number, ()),
         barline_style=(barlines or {}).get(number),
         repeat_forward=here.forward,
         repeat_backward=here.backward,
         repeat_passes=here.passes,
-        endings=here.endings,
+        endings=here.endings_on(staff, hidden=hides_repeats),
     )

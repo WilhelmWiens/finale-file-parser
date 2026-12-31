@@ -10,7 +10,9 @@ orderings, and is validated against the official W3C schema in the tests.
 from __future__ import annotations
 
 import math
+import re
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from finale_file_parser.errors import FinaleFileError
@@ -18,18 +20,30 @@ from finale_file_parser.ir import (
     Ending,
     Event,
     Expression,
+    Harmony,
+    Jump,
+    Layout,
     Lyric,
     Measure,
+    MetronomeMark,
+    MidClef,
+    PageText,
     Part,
     PartGroup,
     Pitch,
     Score,
+    Sign,
+    TimeSignature,
+    TupletMark,
     Voice,
+    Wedge,
 )
 
 __all__ = ["MUSICXML_VERSION", "ExportError", "prints_as_words", "to_musicxml"]
 
 MUSICXML_VERSION = "4.0"
+
+_INVALID_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 _DOCTYPE = (
     '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML '
@@ -62,27 +76,414 @@ class ExportError(FinaleFileError):
     """The score cannot be represented as MusicXML."""
 
 
-def to_musicxml(score: Score) -> bytes:
+_LOWER_VOICE_BASE = 4
+"""Voice numbers of a grand staff's lower staff start after the upper's four layers."""
+
+_LOWER_NUMBER_BASE = 8
+"""Slur and wedge numbers of the lower staff start here, so the two staves of one part never
+share a number while both have one open."""
+
+
+@dataclass(frozen=True)
+class _Unit:
+    """One `<part>` of the output: a part, and the part written as its lower staff if any."""
+
+    part: Part
+    lower: Part | None = None
+    group: int | None = None
+    """Index in `Score.groups` of the brace this unit's two staves came from."""
+
+
+def _units(score: Score, *, grand_staff: bool) -> list[_Unit]:
+    """The score's parts as output parts: each `one_part` brace pair merged into one unit.
+
+    A pair is merged only where the two parts are neighbours with the same measures and the
+    same transposition; otherwise they stay separate and the brace is written as a group.
+    """
+    merge: dict[str, tuple[str, int]] = {}
+    if grand_staff:
+        for index, group in enumerate(score.groups):
+            if group.one_part and len(group.part_ids) == 2:
+                merge[group.part_ids[0]] = (group.part_ids[1], index)
+    units: list[_Unit] = []
+    skip: set[str] = set()
+    for position, part in enumerate(score.parts):
+        if part.id in skip:
+            continue
+        pair = merge.get(part.id)
+        nxt = score.parts[position + 1] if position + 1 < len(score.parts) else None
+        if (
+            pair is not None
+            and nxt is not None
+            and nxt.id == pair[0]
+            and len(nxt.measures) == len(part.measures)
+            and nxt.transpose == part.transpose
+        ):
+            skip.add(nxt.id)
+            units.append(_Unit(part, nxt, pair[1]))
+        else:
+            units.append(_Unit(part))
+    return units
+
+
+def to_musicxml(score: Score, *, layout: bool = True, grand_staff: bool = True) -> bytes:
     """Render `score` as a MusicXML document.
+
+    With `layout` (the default) the page layout the file records is written too: paper size,
+    margins and staff scaling, system spacing, where systems and pages break, measure widths
+    and the positions of page 1's text. `layout=False` leaves all of that to the reader.
+
+    With `grand_staff` (the default) a piano brace pair whose second staff is unnamed is written
+    as one part of two staves, as Finale NotePad does; without it every staff is its own part.
 
     Raises:
         ExportError: a duration has no MusicXML note type, or the divisions
             needed to express the score's durations exceed the guard.
     """
     root = ET.Element("score-partwise", version=MUSICXML_VERSION)
-    _append_identification(root, score)
+    _append_identification(root, score, layout=layout)
+    if layout and score.layout is not None:
+        _append_defaults(root, score.layout)
+        dropped = _append_credits(root, score.layout, score)
+    else:
+        dropped = []
 
-    _append_part_list(root, score)
+    units = _units(score, grand_staff=grand_staff)
+    _append_part_list(root, score, units)
 
-    for part in score.parts:
-        _append_part(root, part)
+    unit = _STAFF_UNIT if layout else None
+    widest_keys = _widest_keys(score)
+    for item in units:
+        _append_part(root, item.part, item.lower, unit=unit, widest_keys=widest_keys)
+    if dropped and score.layout is not None:
+        _append_page_words(root, score.layout, score, dropped)
 
     ET.indent(root, space="  ")
-    body = ET.tostring(root, encoding="unicode")
+    # Text from a `.mus` can carry control bytes no XML 1.0 document may hold; one would make the
+    # whole file unreadable, so they are dropped here whatever field they reached.
+    body = _INVALID_XML.sub("", ET.tostring(root, encoding="unicode"))
     return f'<?xml version="1.0" encoding="UTF-8"?>\n{_DOCTYPE}\n{body}\n'.encode()
 
 
-def _append_part_list(root: ET.Element, score: Score) -> None:
+_STAFF_HEIGHT = 96
+"""EVPU from a staff's top line to its bottom line, at the staff's own scale."""
+
+_TENTHS_PER_STAFF = 40
+_EVPU_PER_INCH = 288
+_MM_PER_INCH = 25.4
+
+
+def _number(value: float) -> str:
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _staff_height(layout: Layout | None) -> int:
+    """EVPU from top line to bottom line of the first system's staff before any reduction."""
+    return layout.systems[0].staff_height if layout and layout.systems else _STAFF_HEIGHT
+
+
+_STAFF_UNIT = _TENTHS_PER_STAFF / _STAFF_HEIGHT
+"""Tenths per EVPU of a measure's width or a gap between staves. NotePad uses the nominal 96 here
+whatever the staff's own height: 82 EVPU staves give widths 0.854 times what 40 / 82 would."""
+
+
+def _staff_scale(layout: Layout) -> float:
+    """How large the staff is drawn compared with the nominal 96 EVPU: its own height, the page
+    reduction and the first system's own reduction (1.0 when the file records none of them)."""
+    page = layout.page.percent if layout.page else 100
+    # NotePad takes the reduction of the last system the file fixes the start of, as it takes the
+    # last page's: file 4465 85 ... 100 exports at 100, file 7189
+    #  85 ... 85 and a trailing unplaced record at 100 at 85. The first system's
+    # percent fits 572 of 575 files, this one 573 (file 3367 fits neither).
+    placed = [s for s in layout.systems if s.first_measure]
+    system = (placed or list(layout.systems))[-1].percent if layout.systems else 100
+    return _staff_height(layout) / _STAFF_HEIGHT * page * system / 10_000 or 1.0
+
+
+def _append_defaults(root: ET.Element, layout: Layout) -> None:
+    """`<defaults>`: staff size, paper, system and staff spacing, all in tenths.
+
+    A staff is 40 tenths high, so its height on paper in millimetres is the scaling; paper
+    EVPU then convert at `40 / (96 * scale)` tenths each. Page-level distances (page text,
+    the space above a system) are stored already scaled by the page reduction alone.
+    """
+    scale = _staff_scale(layout)
+    unit = _STAFF_UNIT
+    per_paper = _TENTHS_PER_STAFF / (_STAFF_HEIGHT * scale)
+    defaults = ET.SubElement(root, "defaults")
+    scaling = ET.SubElement(defaults, "scaling")
+    mm = _STAFF_HEIGHT * scale * _MM_PER_INCH / _EVPU_PER_INCH
+    ET.SubElement(scaling, "millimeters").text = _number(mm)
+    ET.SubElement(scaling, "tenths").text = str(_TENTHS_PER_STAFF)
+    page = layout.page
+    if page is not None:
+        page_layout = ET.SubElement(defaults, "page-layout")
+        ET.SubElement(page_layout, "page-height").text = _number(page.height * per_paper)
+        ET.SubElement(page_layout, "page-width").text = _number(page.width * per_paper)
+        top, left, bottom, right = (
+            page.default_margins
+            or page.later_margins
+            or (
+                page.top,
+                page.left,
+                page.bottom,
+                page.right,
+            )
+        )
+        if page.default_margins is None and page.shown_top is not None:
+            top = page.shown_top
+        # NotePad writes the default page's margins; a mirrored file has them for the even
+        # pages and the first page's own for the odd ones.
+        sets = [("both", (top, left, bottom, right))]
+        if page.default_margins is not None and page.mirrored:
+            sets = [
+                ("even", (top, left, bottom, right)),
+                ("odd", (page.top, page.left, page.bottom, page.right)),
+            ]
+        for kind, (top, left, bottom, right) in sets:
+            margins = ET.SubElement(page_layout, "page-margins", type=kind)
+            for side, edge in (("left", left), ("right", right), ("top", top), ("bottom", bottom)):
+                ET.SubElement(margins, f"{side}-margin").text = _number(edge * per_paper)
+    if layout.systems:
+        reduction = (page.percent if page else 100) / 100
+        system_layout = ET.SubElement(defaults, "system-layout")
+        first = layout.systems[0]
+        margins = ET.SubElement(system_layout, "system-margins")
+        ET.SubElement(margins, "left-margin").text = _number(first.left * unit)
+        ET.SubElement(margins, "right-margin").text = _number(first.right * unit)
+        if len(layout.systems) > 1:
+            later = layout.systems[1]
+            distance = (later.top + later.above) * reduction * per_paper
+            if distance:
+                ET.SubElement(system_layout, "system-distance").text = _number(distance)
+        first_distance = (first.top + first.above) * reduction * per_paper
+        if first_distance:
+            ET.SubElement(system_layout, "top-system-distance").text = _number(first_distance)
+    if layout.staff_gap:
+        staff_layout = ET.SubElement(defaults, "staff-layout")
+        ET.SubElement(staff_layout, "staff-distance").text = _number(layout.staff_gap * unit)
+
+
+_TEXT_DEPTH = 400
+"""EVPU of paper below the top margin past which NotePad drops a *short* block set from the top:
+words laid over the music (`Solo`, `tutti`, `Fine`, `cresc.`, `Anna Br.`: 21 of 27 short blocks
+seen from 461 EVPU down) are not exported. Longer blocks (titles, credits, a verse under the
+music; piece 5973's title sits at 1165 and its credits at 1288) are, and so is
+anything above page 1's first system. Nor are blocks in the last fifth of the text area (a
+copyright line, a footnote: 2866 and 2946 of a 3082 area, kept; the words at 2459 and 2603
+dropped). Short means 11 letters or two words (`Baßschlüssel`, 12, is kept); a note name with its
+length (`Dis1 1/8`, `C2 1/4`: the labels of a theory sheet, five of five kept) is not words over
+music."""
+
+_TEXT_BELOW = 0.8
+_TEXT_SHORT = 11
+_NOTE_LABEL = re.compile(r"^[A-Ga-g](?:is|es|s)?\d")
+
+
+def _over_the_music(
+    text: PageText,
+    depth: float,
+    first_top: float | None,
+    limit: float,
+    *,
+    page_one: bool = True,
+    music_bottom: float | None = None,
+) -> bool:
+    """Whether NotePad drops this top-anchored block as words laid over the music.
+
+    A short block from 400 EVPU down and below page 1's first system is words of a measure in
+    NotePad's export (`Solo`, `Allegretto`). So is a *long* one, a verse set between the systems
+    (piece 42: 16 lines), when it lies above the last system's foot (`music_bottom`, estimated
+    from the systems the file fixes; unknown with fewer than two): of the long blocks past the
+    floor in the 347 files whose credits fell, 38 of 42 above the foot were words, and 5 of 5
+    below it were credits. A short block between the first system and 400 EVPU stays a credit
+    (`Satz: E.M.`, `Ganze Pause`: 21 files fell when it was dropped, 5 rose). An estimate past
+    the text area's limit is no estimate (a file whose pages the layout does not give: 25 systems
+    counted on one page; 5 of the 7 files that fell had such a one)."""
+    if text.bottom or depth <= max(_TEXT_DEPTH, first_top or 0) or depth >= limit:
+        return False
+    if len(text.text.strip()) <= _TEXT_SHORT and len(text.text.split()) <= 2:
+        return not _NOTE_LABEL.match(text.text.strip())
+    return page_one and music_bottom is not None and depth <= music_bottom < limit
+
+
+_ASCENT = 0.91
+_DESCENT_BOTTOM = 0.27
+"""How far *below* a 3.x block's baseline, in em, NotePad puts the `default-y` of a block set from
+the bottom (`valign="bottom"`: the foot of its box). 9 of 9 blocks of 7 files, stored y 27 to 150 at
+62 to 100 % (piece 2087: 57 + 150 x 0.68 - 8.8 = 150.2 EVPU against NotePad's 150.1). The first
+build took the 3.x bottom y as a distance *below* the margin plus 0.86 em: right only at y 27."""
+
+_EVPU_PER_POINT = 4
+_JUSTIFY = {"left": "left", "center": "center", "right": "right"}
+
+
+def _music_bottom(layout: Layout, score: Score, reduction: float) -> float | None:
+    """EVPU below the top margin where page 1's last system ends, as far as the file says: the
+    first system's top, the room each further system takes (`bottom`), and one system's staves
+    (96 EVPU a staff, one staff a part when the file does not list them)."""
+    if len(layout.systems) < 2:
+        return None
+    starts = layout.page_starts[:1]
+    shown = [s for s in layout.systems if not starts or s.first_measure < starts[0]]
+    first = layout.systems[0]
+    stack = _system_stack(layout, score)
+    gap = layout.systems[1].bottom
+    return (first.top + first.above + (len(shown) - 1) * gap + stack) * reduction
+
+
+def _system_stack(layout: Layout, score: Score) -> int:
+    """EVPU from page 1's top staff line to its bottom one: one staff a part when the file does not
+    list the staves."""
+    height = layout.systems[0].staff_height * len(score.parts)
+    return max(layout.staff_stack or 0, height)
+
+
+def _systems_rise(layout: Layout, score: Score) -> bool:
+    """Whether the second system starts above the first: the file stores more room taken away
+    (positive `bottom` and `top`) than the staves are high. NotePad then finds page 1's music all
+    over the page and writes every block set from the top as words, the title above the first
+    system too (piece 6866: 14 part files, `system-distance -92`)."""
+    if len(layout.systems) < 2:
+        return False
+    taken = layout.systems[0].bottom_stored + layout.systems[1].top_stored
+    return taken > _system_stack(layout, score)
+
+
+def _append_page_words(
+    root: ET.Element, layout: Layout, score: Score, blocks: list[tuple[int, float, str]]
+) -> None:
+    """The page text NotePad writes as words of a measure (`(page, depth, text)` each, the depth
+    in EVPU below the top margin): in the top part, at the start of the first system of that page
+    which begins below the block, else of its last one."""
+    part = root.find("part")
+    if part is None or not score.parts:
+        return
+    measures = part.findall("measure")
+    pages: list[list[int]] = [[0]]
+    for index, measure in enumerate(score.parts[0].measures[1 : len(measures)], start=1):
+        if measure.new_page:
+            pages.append([index])
+        elif measure.new_system:
+            pages[-1].append(index)
+    pitch = 0.0
+    first_top = 0.0
+    if layout.systems and layout.page is not None:
+        reduction = layout.page.percent / 100
+        first = layout.systems[0]
+        first_top = (first.top + first.above) * reduction
+        if len(layout.systems) > 1:
+            pitch = (_system_stack(layout, score) + layout.systems[1].bottom) * reduction
+    for number, depth, text in blocks:
+        systems = pages[min(number, len(pages)) - 1]
+        under = 0
+        if pitch and not _systems_rise(layout, score):
+            under = sum(first_top + at * pitch < depth for at in range(len(systems)))
+        element = measures[systems[min(under, len(systems) - 1)]]
+        direction = ET.Element("direction", placement="above")
+        ET.SubElement(ET.SubElement(direction, "direction-type"), "words").text = text
+        at = next(
+            (
+                i
+                for i, child in enumerate(element)
+                if child.tag in ("direction", "harmony", "note", "backup", "forward")
+            ),
+            len(element),
+        )
+        element.insert(at, direction)
+
+
+def _append_credits(root: ET.Element, layout: Layout, score: Score) -> list[tuple[int, float, str]]:
+    """Page text blocks as `<credit>`s, placed from the paper's bottom-left corner.
+
+    A block set on the pages after the first (running head, page number) is written once per
+    page, with `{page}` replaced by that page's number. The blocks NotePad writes as words of a
+    measure instead are returned, `(page, depth below the top margin, text)` each.
+    """
+    page = layout.page
+    dropped: list[tuple[int, float, str]] = []
+    if page is None or not page.height:
+        return dropped
+    rise = _systems_rise(layout, score)
+    reduction = page.percent / 100
+    per_paper = _TENTHS_PER_STAFF / (_STAFF_HEIGHT * _staff_scale(layout))
+    pages = 1 + sum(m.new_page for m in score.parts[0].measures) if score.parts else 1
+    for number in range(1, pages + 1):
+        # NotePad shows the later pages' margins for the whole score; a block sits on its own.
+        top, left, bottom, right = page.text_margins or (
+            (page.top, page.left, page.bottom, page.right)
+            if number == 1 or not page.later_margins
+            else page.later_margins
+        )
+        area = page.width - left - right
+        anchors = {"left": left, "center": left + area / 2, "right": page.width - right}
+        for text in layout.page_text:
+            if text.first_page == 1 and number != 1 or number < text.first_page:
+                continue
+            if text.last_page and number > text.last_page:
+                continue
+            if text.parity and number % 2 != text.parity % 2:
+                continue
+            depth = -text.y * reduction
+            limit = _TEXT_BELOW * (page.height - top - bottom)
+            if number == 1 and layout.systems:
+                first_top = (layout.systems[0].top + layout.systems[0].above) * reduction
+            else:
+                first_top = None
+            music_bottom = _music_bottom(layout, score, reduction) if number == 1 else None
+            if _over_the_music(
+                text, depth, first_top, limit, page_one=number == 1, music_bottom=music_bottom
+            ) or (rise and number == 1 and not text.bottom and depth < limit):
+                dropped.append((number, depth, text.text.replace("{page}", str(number))))
+                continue
+            edge = (
+                (-page.below_bottom if page.below_bottom else bottom)
+                if text.bottom
+                else page.height - top
+            )
+            size = text.size * reduction
+            y = (edge + text.y * reduction) * per_paper
+            if text.baseline:
+                # y places the baseline; NotePad's `default-y` is the top of the box, 0.91 em above
+                # it, or from the bottom the foot of the box, 0.27 em below it.
+                lift = -_DESCENT_BOTTOM if text.bottom else _ASCENT
+                y += lift * size * _EVPU_PER_POINT * per_paper
+            align = text.align
+            if align == "alternate":
+                # Left on even pages, right on odd ones (a page number): the right-hand block sits
+                # at the margin whatever its x; the left-hand one is x from the paper's edge, but
+                # not inside the margin (piece 838: x 328 -> 178 tenths, x 0 -> the margin).
+                align = "right" if number % 2 else "left"
+                x = (
+                    anchors["right"]
+                    if align == "right"
+                    else max(anchors["left"], text.x * reduction)
+                ) * per_paper
+            else:
+                x = (anchors[align] + text.x * reduction) * per_paper
+            if not (0 <= y <= page.height * per_paper and 0 <= x <= page.width * per_paper):
+                # A block whose position is off the paper is not exported (a title stored 7680
+                # EVPU above the top beside the real one: piece 6195, 9 files;
+                # a `Seite 2` 13 tenths below the paper). Nor one set past the paper's right edge
+                # (4 of 4 in the three NotePad sets: piece 7047's two
+                # letters at 1640 tenths of 1161, a date at 1433 of 1323).
+                continue
+            credit = ET.SubElement(root, "credit", page=str(number))
+            if "{page}" in text.text:
+                # NotePad types a block with the page-number insert.
+                ET.SubElement(credit, "credit-type").text = "page number"
+            words = ET.SubElement(credit, "credit-words")
+            words.set("default-x", _number(x))
+            words.set("default-y", _number(y))
+            words.set("font-size", _number(size))
+            words.set("justify", _JUSTIFY[align])
+            words.set("valign", "bottom" if text.bottom else "top")
+            words.text = text.text.replace("{page}", str(number))
+    return dropped
+
+
+def _append_part_list(root: ET.Element, score: Score, units: list[_Unit]) -> None:
     """The part list, with each group's brace or bracket wrapped around it.
 
     MusicXML expresses a group as a matched pair of `<part-group>` elements
@@ -91,15 +492,33 @@ def _append_part_list(root: ET.Element, score: Score) -> None:
     lets an arbitrarily deep score use few of them.
     """
     part_list = ET.SubElement(root, "part-list")
-    starting, stopping = _group_edges(score)
+    starting, stopping = _group_edges(score, units)
     open_numbers: dict[int, str] = {}
-    for index, part in enumerate(score.parts):
+    for index, item in enumerate(units):
+        part = item.part
         for group_index in starting.get(index, ()):
             number = _lowest_free(open_numbers)
             open_numbers[group_index] = number
             _append_group(part_list, score.groups[group_index], number, "start")
         score_part = ET.SubElement(part_list, "score-part", id=part.id)
-        ET.SubElement(score_part, "part-name").text = part.name or part.id
+        name = part.name or part.id
+        merged = score.groups[item.group] if item.group is not None else None
+        # A piano brace written as one part is named after the group where the group has a name:
+        # 4 of 4 merged parts whose group and staff names differ take the group's (`Klavier` over a
+        # staff named "Violine"; the staff's abbreviation "Piano" under the group's "Klv.").
+        if merged is not None and merged.name:
+            name = merged.name
+        # A positional placeholder ("Staff 3") is an identifier, not a name worth printing. An
+        # empty <part-name/> is what hides the label in MuseScore (checked by rendering):
+        # `print-object="no"` and <part-name-display> are both ignored there.
+        placeholder = re.fullmatch(r"Staff \d+", name) is not None
+        _append_part_names(
+            score_part,
+            part,
+            "" if placeholder else name,
+            placeholder,
+            merged.abbreviation if merged is not None and merged.name else "",
+        )
         # Innermost first, so groups close in the reverse of the order they
         # opened even where several end on the same part.
         for group_index in reversed(stopping.get(index, ())):
@@ -107,12 +526,55 @@ def _append_part_list(root: ET.Element, score: Score) -> None:
             ET.SubElement(part_list, "part-group", number=number, type="stop")
 
 
-def _group_edges(score: Score) -> tuple[dict[int, list[int]], dict[int, list[int]]]:
-    """Which groups start and stop at each part index, in opening order."""
-    at = {part.id: index for index, part in enumerate(score.parts)}
+def _append_part_names(
+    score_part: ET.Element, part: Part, name: str, placeholder: bool, fallback: str = ""
+) -> None:
+    """`<part-name>`, `<part-abbreviation>` and their displays, as NotePad 2012 writes them.
+
+    `print-object="no"` where the source switches the staff name off, and on the empty name of an
+    unnamed staff (NotePad writes the text "MusicXML Part" there; an empty name is what hides the
+    label in MuseScore, so the text is not copied). The display elements carry the line breaks of
+    a name set over several lines.
+    """
+    shown = part.name_printed and not placeholder
+    element = ET.SubElement(score_part, "part-name")
+    element.text = name
+    if not shown:
+        element.set("print-object", "no")
+    if part.name_display and name == part.name_display.replace("\n", " "):
+        display = ET.SubElement(ET.SubElement(score_part, "part-name-display"), "display-text")
+        display.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        display.text = part.name_display
+    if fallback or part.abbreviation:
+        abbreviation = ET.SubElement(score_part, "part-abbreviation")
+        abbreviation.text = fallback or part.abbreviation
+        if not shown:
+            abbreviation.set("print-object", "no")
+        if part.abbreviation_display and not fallback:
+            display = ET.SubElement(
+                ET.SubElement(score_part, "part-abbreviation-display"), "display-text"
+            )
+            display.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            display.text = part.abbreviation_display
+
+
+def _group_edges(
+    score: Score, units: list[_Unit]
+) -> tuple[dict[int, list[int]], dict[int, list[int]]]:
+    """Which groups start and stop at each output part index, in opening order.
+
+    A brace that became one part is not written: it would enclose a single part."""
+    at: dict[str, int] = {}
+    for index, item in enumerate(units):
+        at[item.part.id] = index
+        if item.lower is not None:
+            at[item.lower.id] = index
+    merged = {item.group for item in units if item.group is not None}
     starting: dict[int, list[int]] = {}
     stopping: dict[int, list[int]] = {}
     for group_index, group in enumerate(score.groups):
+        if group_index in merged:
+            continue
         positions = [at[part_id] for part_id in group.part_ids if part_id in at]
         if not positions:
             continue
@@ -132,9 +594,9 @@ def _lowest_free(open_numbers: dict[int, str]) -> str:
 def _append_group(part_list: ET.Element, group: PartGroup, number: str, kind: str) -> None:
     element = ET.SubElement(part_list, "part-group", number=number, type=kind)
     # Schema order: group-name, group-abbreviation, group-symbol, group-barline.
-    if group.name:
+    if group.name and group.name_shown:
         ET.SubElement(element, "group-name").text = group.name
-    if group.abbreviation:
+    if group.abbreviation and group.name_shown:
         ET.SubElement(element, "group-abbreviation").text = group.abbreviation
     if group.symbol:
         ET.SubElement(element, "group-symbol").text = group.symbol
@@ -142,18 +604,38 @@ def _append_group(part_list: ET.Element, group: PartGroup, number: str, kind: st
         ET.SubElement(element, "group-barline").text = "yes"
 
 
-def _append_identification(root: ET.Element, score: Score) -> None:
-    if score.title:
+def _shown_words(score: Score) -> set[str]:
+    """The page text this score writes as credits, words only, for what it need not repeat."""
+    if score.layout is None or score.layout.page is None or not score.layout.page.height:
+        return set()
+    return {" ".join(text.text.split()).casefold() for text in score.layout.page_text}
+
+
+def _append_identification(root: ET.Element, score: Score, *, layout: bool = True) -> None:
+    title = score.title
+    if score.title_derived and layout and " ".join(title.split()).casefold() in _shown_words(score):
+        title = ""
+    if title or score.work_number:
+        # Schema order: work-number before work-title. MuseScore shows the number as the subtitle.
         work = ET.SubElement(root, "work")
-        ET.SubElement(work, "work-title").text = score.title
-    if not score.composer:
+        if score.work_number:
+            ET.SubElement(work, "work-number").text = score.work_number
+        if title:
+            ET.SubElement(work, "work-title").text = title
+    creators = [
+        ("composer", score.composer),
+        ("lyricist", score.lyricist),
+        ("arranger", score.arranger),
+    ]
+    if not any(name for _, name in creators):
         return
     identification = ET.SubElement(root, "identification")
-    creator = ET.SubElement(identification, "creator", type="composer")
-    creator.text = score.composer
+    for kind, name in creators:
+        if name:
+            ET.SubElement(identification, "creator", type=kind).text = name
 
 
-def _divisions_for(part: Part) -> int:
+def _divisions_for(part: Part, lower: Part | None = None) -> int:
     """Divisions per quarter note that make every duration in `part` an integer.
 
     MusicXML durations are integers, so the denominators have to be cleared. A
@@ -161,14 +643,16 @@ def _divisions_for(part: Part) -> int:
     picking 1 (or any power of two) silently truncates it to zero.
     """
     denominator = 1
-    for measure in part.measures:
-        for voice in measure.voices:
-            for event in voice.events:
-                if event.is_grace:
-                    continue
-                # duration is a fraction of a whole note; a quarter is 1/4, so
-                # duration * 4 * divisions must be a whole number.
-                denominator = math.lcm(denominator, (event.duration * 4).denominator)
+    for staff in (part,) if lower is None else (part, lower):
+        for measure in staff.measures:
+            for voice in measure.voices:
+                denominator = math.lcm(denominator, (voice.offset * 4).denominator)
+                for event in voice.events:
+                    if event.is_grace:
+                        continue
+                    # duration is a fraction of a whole note; a quarter is 1/4, so
+                    # duration * 4 * divisions must be a whole number.
+                    denominator = math.lcm(denominator, (event.duration * 4).denominator)
     if denominator > _MAX_DIVISIONS:
         raise ExportError(f"durations require {denominator} divisions per quarter; refusing")
     return denominator
@@ -179,6 +663,12 @@ def _duration_in_divisions(duration: Fraction, divisions: int) -> int:
     if value.denominator != 1:
         raise ExportError(f"duration {duration} is not expressible in {divisions} divisions")
     return int(value)
+
+
+def _has_type(event: Event) -> bool:
+    """Is the written duration a note value? A hidden entry's need not be."""
+    undotted = event.written_duration / (2 - Fraction(1, 2**event.dots))
+    return undotted == _BREVE or (undotted.numerator == 1 and undotted.denominator in _NOTE_TYPES)
 
 
 def _note_type(event: Event) -> str:
@@ -200,13 +690,314 @@ def _note_type(event: Event) -> str:
     return name
 
 
-def _append_part(root: ET.Element, part: Part) -> None:
-    element = ET.SubElement(root, "part", id=part.id)
-    divisions = _divisions_for(part)
-    first = True
+def _value_name(value: Fraction) -> tuple[str, int] | None:
+    """A note value as (MusicXML type, dots), or None where it is none."""
+    for dots in range(3):
+        undotted = value / (2 - Fraction(1, 2**dots))
+        if undotted == _BREVE:
+            return "breve", dots
+        if undotted.numerator == 1 and undotted.denominator in _NOTE_TYPES:
+            return _NOTE_TYPES[undotted.denominator], dots
+    return None
+
+
+_INVISIBLE_TEXT = "\u200b"
+"""A zero-width space: text for a lyric that exists only to end the line before it."""
+
+
+def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
+    """`part` with each lyric extension given its extent: start, continue, stop.
+
+    The source marks a syllable as extended (a held word, a melisma) without saying where the
+    line ends, and a bare `<extend/>` makes a reader draw it to the end of the system -- in a
+    real file, across several bars. The line runs along the notes that follow in the same voice
+    until a rest, a note that sings a syllable of its own in that verse, or the end of the part.
+    A syllable with nothing to extend over gets no line.
+    """
+    streams: dict[int, list[tuple[int, int, Event]]] = {}
+    for m_index, measure in enumerate(part.measures):
+        for v_index, voice in enumerate(measure.voices):
+            for event in voice.events:
+                streams.setdefault(voice.number, []).append((m_index, v_index, event))
+
+    replaced: dict[int, tuple[Lyric, ...]] = {}
+
+    def add(event: Event, lyric: Lyric) -> None:
+        base = replaced.get(id(event), event.lyrics)
+        replaced[id(event)] = tuple(sorted((*base, lyric), key=lambda item: item.number))
+
+    for stream in streams.values():
+        for position, (_m, _v, event) in enumerate(stream):
+            for lyric in event.lyrics:
+                if not lyric.extend or event.is_rest:
+                    continue
+                limit = _held_note_limit(lyric.extend_length)
+                held: list[Event] = []
+                ended_at: int | None = None
+                for index in range(position + 1, len(stream)):
+                    later = stream[index][2]
+                    if later.is_rest or any(item.number == lyric.number for item in later.lyrics):
+                        break
+                    crosses_bar = (
+                        stream[index][0] != stream[index - 1][0]
+                        and part.measures[stream[index - 1][0]].barline_style is not None
+                    )
+                    if crosses_bar or len(held) >= limit:
+                        ended_at = index
+                        break
+                    held.append(later)
+                replaced[id(event)] = _swap(
+                    replaced.get(id(event), event.lyrics), lyric, "start" if held else ""
+                )
+                for index, later in enumerate(held):
+                    role = "stop" if index == len(held) - 1 else "continue"
+                    add(later, Lyric(number=lyric.number, text="", extend=True, extend_role=role))
+                if held and ended_at is not None:
+                    # MuseScore draws the line until the verse's next lyric, whatever `stop`
+                    # says (checked by rendering): a hidden one on the next note ends it there.
+                    # The text must be real: a blank hidden lyric is dropped on import. A zero-
+                    # width space is kept and shows nothing even where MuseScore draws invisible
+                    # items in grey (an `x` did, under every verse of a refrain).
+                    add(
+                        stream[ended_at][2],
+                        Lyric(number=lyric.number, text=_INVISIBLE_TEXT, hidden=True),
+                    )
+    _offset_verse_numbers(streams, replaced)
+    numbered = _number_slurs(part, slur_base)
+    if not replaced and not numbered:
+        return part
+    return replace(
+        part,
+        measures=tuple(
+            replace(
+                measure,
+                voices=tuple(
+                    replace(
+                        voice,
+                        events=tuple(_rebuilt(event, replaced, numbered) for event in voice.events),
+                    )
+                    for voice in measure.voices
+                ),
+            )
+            for measure in part.measures
+        ),
+    )
+
+
+def _rebuilt(
+    event: Event,
+    lyrics: dict[int, tuple[Lyric, ...]],
+    slurs: dict[int, tuple[tuple[str, int], ...]],
+) -> Event:
+    changes: dict[str, object] = {}
+    if id(event) in lyrics:
+        changes["lyrics"] = lyrics[id(event)]
+    if id(event) in slurs:
+        changes["slurs"] = slurs[id(event)]
+    return replace(event, **changes) if changes else event  # type: ignore[arg-type]
+
+
+_MAX_SLUR_NUMBER = 16
+"""MusicXML allows slur numbers 1-16."""
+
+
+def _number_slurs(part: Part, base: int = 1) -> dict[int, tuple[tuple[str, int], ...]]:
+    """Slur ends with MusicXML numbers: the lowest not held by a slur that is still open.
+
+    Ids arrive from the source; numbers are assigned in the order the notes are written, so two
+    slurs open at once never share one (a count handed out in shape order collided in 32 of
+    1,487 files) and a staff with no overlap uses 1 throughout. A slur that finds all 16 taken is
+    dropped, and its stop with it.
+    """
+    open_numbers: dict[int, int] = {}
+    shape_of: dict[tuple[int, int], int] = {}
+    out: dict[int, tuple[tuple[str, int], ...]] = {}
     for measure in part.measures:
-        _append_measure(element, measure, divisions, emit_divisions=first)
+        for voice in measure.voices:
+            for event in voice.events:
+                if not event.slurs:
+                    continue
+                marks: list[tuple[str, int]] = []
+                # Stops first, so a note that ends one slur and begins another can reuse its number.
+                for role, shape in sorted(event.slurs, key=lambda mark: mark[0] != "stop"):
+                    if role == "stop":
+                        number = open_numbers.pop(shape, None)
+                        if number is not None:
+                            marks.append(("stop", number))
+                        continue
+                    taken = set(open_numbers.values())
+                    free = next(
+                        (n for n in range(base, _MAX_SLUR_NUMBER + 1) if n not in taken), None
+                    )
+                    if free is None:
+                        continue
+                    open_numbers[shape] = free
+                    shape_of[(id(event), free)] = shape
+                    marks.append(("start", free))
+                out[id(event)] = tuple(marks)
+    # A slur whose stop came before its start in writing order is still open here: a start with
+    # no stop would be dropped or stretched by a reader, so it goes.
+    unmatched = {
+        (key, number) for (key, number), shape in shape_of.items() if shape in open_numbers
+    }
+    return {
+        key: tuple(mark for mark in marks if (key, mark[1]) not in unmatched or mark[0] != "start")
+        for key, marks in out.items()
+    }
+
+
+_VERSE_NUMBER = re.compile(r"\d{1,2}\.")
+_VERSE_NUMBER_OFFSET = -20
+"""Tenths of a staff space (two spaces) to move a verse number left of its note.
+
+MuseScore centres a lyric under its note, so a verse number set as the first syllable sits
+*under* the first note; hymn books print it *before* it. `relative-x` is honoured by MuseScore
+(checked by rendering); `justify` and `default-x` are not."""
+
+
+def _offset_verse_numbers(
+    streams: dict[int, list[tuple[int, int, Event]]], replaced: dict[int, tuple[Lyric, ...]]
+) -> None:
+    """Move each verse's leading number ("1.") before its note, in `replaced`."""
+    seen: set[int] = set()
+    for stream in streams.values():
+        for _m, _v, event in stream:
+            lyrics = replaced.get(id(event), event.lyrics)
+            changed = False
+            updated = []
+            for lyric in lyrics:
+                first = lyric.number not in seen and not lyric.hidden and bool(lyric.text.strip())
+                if first:
+                    seen.add(lyric.number)
+                if first and _VERSE_NUMBER.fullmatch(lyric.text):
+                    lyric = replace(lyric, offset_x=_VERSE_NUMBER_OFFSET)
+                    changed = True
+                updated.append(lyric)
+            if changed:
+                replaced[id(event)] = tuple(updated)
+
+
+_EVPU_PER_HELD_NOTE = 70
+"""Heuristic: how many EVPUs of extension line one held note is taken to cover.
+
+The file gives only a length (54, 83, 129, 136 ... in the sample file, where a line holds one to
+three notes), not which notes it reaches, so the count is estimated from the length. Without a
+length (a 2011-era file) a line is not capped except by a rest or the next syllable."""
+
+
+def _held_note_limit(length: int) -> int:
+    if not length:
+        return 1 << 30
+    return max(1, -(-length // _EVPU_PER_HELD_NOTE))
+
+
+def _swap(lyrics: tuple[Lyric, ...], target: Lyric, role: str) -> tuple[Lyric, ...]:
+    """`lyrics` with `target` given `role` as its extension role."""
+    return tuple(
+        replace(item, extend_role=role)
+        if item.number == target.number and item.text == target.text
+        else item
+        for item in lyrics
+    )
+
+
+def _is_pickup(part: Part) -> bool:
+    """Is the first measure shorter than its time signature -- an upbeat?"""
+    first = part.measures[0] if part.measures else None
+    if first is None or first.time is None or not first.voices:
+        return False
+    nominal = Fraction(first.time.beats, first.time.beat_type)
+    actual = max(
+        (sum((e.duration for e in voice.events), Fraction(0)) for voice in first.voices),
+        default=nominal,
+    )
+    return 0 < actual < nominal
+
+
+_LINE_START_BASE = 41.0
+_LINE_START_PER_ACCIDENTAL = 17.0
+_LINE_START_TIME = 30.0
+
+
+def _line_start_width(key: int, first_of_piece: bool) -> float:
+    """Tenths NotePad adds to the width of a measure that opens a system: the clef, the key
+    signature (per accidental) and, on the piece's first measure, the time signature. Medians
+    over the 140 NotePad exports: 41 + 17 per accidental, and 30 more for the time signature."""
+    return (
+        _LINE_START_BASE
+        + _LINE_START_PER_ACCIDENTAL * abs(key)
+        + (_LINE_START_TIME if first_of_piece else 0.0)
+    )
+
+
+def _widest_keys(score: Score) -> list[int]:
+    """The widest key signature (accidentals) any part shows at each measure.
+
+    A system's first measure is as wide on every staff, and NotePad makes room for the widest key
+    signature of its staves: file 223 exports 330 tenths for a first measure whose top staff
+    has no key and whose trumpets have two sharps, where the top staff alone gives 291.
+    """
+    widest = [0] * max((len(part.measures) for part in score.parts), default=0)
+    for part in score.parts:
+        key = 0
+        for index, measure in enumerate(part.measures):
+            key = key if measure.key_fifths is None else measure.key_fifths
+            widest[index] = max(widest[index], abs(key))
+    return widest
+
+
+def _append_part(
+    root: ET.Element,
+    part: Part,
+    lower: Part | None = None,
+    *,
+    unit: float | None = None,
+    widest_keys: list[int] | None = None,
+) -> None:
+    """One `<part>`; with `lower`, a grand staff: `part` is staff 1 and `lower` staff 2."""
+    element = ET.SubElement(root, "part", id=part.id)
+    part = _with_extension_roles(part)
+    if lower is not None:
+        lower = _with_extension_roles(lower, _LOWER_NUMBER_BASE + 1)
+    divisions = _divisions_for(part, lower)
+    pickup = _is_pickup(part)
+    first = True
+    key = 0
+    for index, measure in enumerate(part.measures):
+        key = key if measure.key_fifths is None else measure.key_fifths
+        _append_measure(
+            element,
+            measure,
+            divisions,
+            lead=(
+                _line_start_width(max(abs(key), widest_keys[index]) if widest_keys else key, first)
+                if measure.new_system or first
+                else 0.0
+            ),
+            emit_divisions=first,
+            transpose=part.transpose if first else None,
+            pickup=first and pickup,
+            unit=unit,
+            lower=lower.measures[index] if lower is not None else None,
+        )
         first = False
+    _renumber_voices(element)
+
+
+def _renumber_voices(part: ET.Element) -> None:
+    """Number the voices a part uses from 1 without gaps, staff by staff, as Finale NotePad does.
+
+    A `<voice>` is only a label within its part: layers 1 and 3 are written as voices 1 and 2,
+    and the lower staff of a grand staff counts on from the upper's last voice.
+    """
+    used = [
+        ((note.findtext("staff", "1"), int(voice.text or "1")), voice)
+        for note in part.iter("note")
+        for voice in note.findall("voice")
+    ]
+    numbers = {key: str(n) for n, key in enumerate(sorted({key for key, _ in used}), start=1)}
+    for key, voice in used:
+        voice.text = numbers[key]
 
 
 _DYNAMICS_PLACEMENT = "below"
@@ -231,7 +1022,31 @@ is for.
 """
 
 
-def _append_expressions(element: ET.Element, measure: Measure) -> None:
+def _append_expressions(
+    element: ET.Element, measure: Measure, divisions: int, staff: int | None = None
+) -> None:
+    onsets, total = [], 0
+    if measure.voices:
+        for event in measure.voices[0].events:
+            onsets.append(total)
+            total += _duration_in_divisions(event.duration, divisions)
+    _append_expression_list(element, measure.expressions, staff, divisions, tuple(onsets), total)
+
+
+def _put_staff(parent: ET.Element, staff: int | None) -> None:
+    """`<staff>` where the schema wants it, as the last child of a direction or harmony."""
+    if staff is not None:
+        ET.SubElement(parent, "staff").text = str(staff)
+
+
+def _append_expression_list(
+    element: ET.Element,
+    expressions: tuple[Expression, ...],
+    staff: int | None = None,
+    divisions: int = 1,
+    onsets: tuple[int, ...] = (),
+    total: int = 0,
+) -> None:
     """Emit this staff's markings.
 
     Three cases, and the third is why they are not all `<words>`:
@@ -243,31 +1058,236 @@ def _append_expressions(element: ET.Element, measure: Measure) -> None:
     * an unidentified music-font glyph is **dropped**, because printing it
       literally is worse than omitting it. The IR keeps it either way.
 
-    `velocity` is deliberately not emitted. MusicXML carries playback on
-    `<sound dynamics="...">` as a percentage of MIDI velocity 90, and converting
-    Finale's own scale to that is a claim this project has not verified. The
-    reader keeps the number; the exporter drops it at the edge, which is the
-    split `ir` records.
+    What a marking plays (`_put_playback`) goes into its direction, or stands alone as
+    `<sound>` where nothing is printed. A `velocity` without `plays_velocity` is not emitted.
+
+    `onsets` and `total` are the note starts and the length of the measure's first voice in
+    divisions, for `_direction_offset`.
     """
-    for expression in measure.expressions:
-        if expression.is_rehearsal:
-            # `<rehearsal>`, not `<words>`: the two are different elements and a
-            # consumer treats them differently -- a rehearsal mark is a
-            # navigation target, and players jump to it.
-            direction = ET.SubElement(element, "direction", placement="above")
-            mark = ET.SubElement(ET.SubElement(direction, "direction-type"), "rehearsal")
-            mark.text = expression.text
-        elif expression.marking:
-            direction = ET.SubElement(element, "direction", placement=_DYNAMICS_PLACEMENT)
-            dynamics = ET.SubElement(ET.SubElement(direction, "direction-type"), "dynamics")
-            if expression.marking in _MUSICXML_DYNAMICS:
-                ET.SubElement(dynamics, expression.marking)
-            else:
-                ET.SubElement(dynamics, "other-dynamics").text = expression.marking
-        elif prints_as_words(expression):
-            direction = ET.SubElement(element, "direction", placement="above")
-            words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
-            words.text = expression.text
+    for expression in expressions:
+        kind = _direction_type(expression)
+        at = _direction_offset(expression, divisions, onsets, total)
+        if kind is None:
+            _put_playback(element, expression, at)
+            continue
+        dynamic = kind.find("dynamics") is not None
+        direction = ET.SubElement(
+            element, "direction", placement=_DYNAMICS_PLACEMENT if dynamic else "above"
+        )
+        direction.append(kind)
+        if at:
+            # `sound="yes"`: what the marking plays starts there as well.
+            ET.SubElement(direction, "offset", sound="yes").text = str(at)
+        _put_staff(direction, staff)
+        _put_playback(direction, expression)
+
+
+def _direction_type(expression: Expression) -> ET.Element | None:
+    """The `<direction-type>` a marking prints, or None where it prints nothing."""
+    kind = ET.Element("direction-type")
+    frame = {"enclosure": expression.enclosure} if expression.enclosure else {}
+    if expression.is_rehearsal:
+        # `<rehearsal>`, not `<words>`: the two are different elements and a
+        # consumer treats them differently -- a rehearsal mark is a
+        # navigation target, and players jump to it.
+        ET.SubElement(kind, "rehearsal", frame).text = expression.text
+    elif expression.sign:
+        ET.SubElement(kind, expression.sign)
+    elif expression.marking:
+        dynamics = ET.SubElement(kind, "dynamics")
+        if expression.marking in _MUSICXML_DYNAMICS:
+            ET.SubElement(dynamics, expression.marking)
+        else:
+            ET.SubElement(dynamics, "other-dynamics").text = expression.marking
+    elif expression.metronome is not None:
+        _put_metronome(kind, expression.metronome)
+    elif expression.text and prints_as_words(expression):
+        ET.SubElement(kind, "words", frame).text = expression.text
+    else:
+        return None
+    return kind
+
+
+def _direction_offset(
+    expression: Expression, divisions: int, onsets: tuple[int, ...], total: int
+) -> int:
+    """Divisions from the start of the measure to the marking.
+
+    The file's position is where the mark was put by hand, a little beside the beat; rounding to
+    the score's divisions brings most of them back on it. One at or past the end of the
+    measure goes to the last note: an offset of the whole measure would be the next one's start.
+    """
+    at = round(expression.offset * 4 * divisions)
+    return at if at < total or not at else max(onsets, default=0)
+
+
+def _put_playback(parent: ET.Element, expression: Expression, at: int = 0) -> None:
+    """`<sound>` for what a marking plays: a tempo, or a key velocity in percent of 90."""
+    sound = {}
+    if expression.tempo:
+        sound["tempo"] = str(expression.tempo)
+    if expression.plays_velocity and expression.velocity:
+        sound["dynamics"] = str(round(expression.velocity * 100 / _FORTE_VELOCITY))
+    if sound:
+        played = ET.SubElement(parent, "sound", sound)
+        if at:
+            ET.SubElement(played, "offset").text = str(at)
+
+
+_FORTE_VELOCITY = 90
+"""MusicXML: `<sound dynamics>` is a percentage of the default forte value, 90 for MIDI."""
+
+
+def _put_metronome(direction_type: ET.Element, mark: MetronomeMark) -> None:
+    """A printed `<metronome>`: `q. = 55`, or a metric modulation `q. = q`."""
+    attributes = {"parentheses": "yes"} if mark.parentheses else {}
+    metronome = ET.SubElement(direction_type, "metronome", attributes)
+    ET.SubElement(metronome, "beat-unit").text = mark.beat_unit
+    for _ in range(mark.dots):
+        ET.SubElement(metronome, "beat-unit-dot")
+    if mark.per_minute is not None:
+        ET.SubElement(metronome, "per-minute").text = str(mark.per_minute)
+    elif mark.beat_unit2 is not None:
+        ET.SubElement(metronome, "beat-unit").text = mark.beat_unit2
+        for _ in range(mark.dots2):
+            ET.SubElement(metronome, "beat-unit-dot")
+
+
+def _append_tempos(
+    element: ET.Element, measure: Measure, divisions: int, staff: int | None = None
+) -> None:
+    """Playback tempo changes (the Tempo tool) as `<sound tempo>`, with nothing printed.
+
+    The score does not print them (a printed `q = 60` is a text expression, exported as words),
+    so there is no `<metronome>`, hidden or not; the empty `<words>` is the `<direction-type>`
+    the schema asks for, which lets `<offset>` place a change inside the measure (MuseScore
+    ignores the offset of a bare measure-level `<sound>`).
+    """
+    spoken = {e.tempo for e in measure.expressions if e.tempo and not e.offset}
+    for tempo in measure.tempos:
+        if not tempo.offset and round(tempo.bpm) in spoken:
+            # A tempo word at the start of the measure already carries this tempo in its own
+            # `<sound tempo>` (Finale NotePad 2012 writes no metronome at all).
+            continue
+        direction = ET.SubElement(element, "direction", placement="above")
+        ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
+        bpm = f"{tempo.bpm:g}"
+        at = int(tempo.offset * 4 * divisions)
+        if at:
+            ET.SubElement(direction, "offset").text = str(at)
+        _put_staff(direction, staff)
+        ET.SubElement(direction, "sound", tempo=bpm)
+
+
+def _wedge_positions(measure: Measure, divisions: int) -> list[tuple[Wedge, int, bool]]:
+    """Each wedge end as `(wedge, position in divisions, at the measure's end)`.
+
+    The source places a hairpin end by a graphical position that falls between notes, and a
+    MuseScore re-entry of the same pieces puts it on a note: a start goes to the last note start
+    at or before its position and a stop to the first note start at or after it, else to the end
+    of the measure (6 hairpins in one 3/4 piece, ends at 0.0 and 3.0 quarters against source
+    positions 0.0-0.55 and 2.2-2.9; "nearest note" got 2 of the 6 stops wrong). Only notes count,
+    not rests. A stop in its start's measure is moved past the start. The first voice gives the note
+    starts and the measure's length.
+    """
+    onsets: list[int] = []
+    cursor = 0
+    if measure.voices:
+        for event in measure.voices[0].events:
+            if event.pitches:
+                onsets.append(cursor)
+            cursor += _duration_in_divisions(event.duration, divisions)
+    total = cursor
+    spots: list[tuple[Wedge, int]] = []
+    for wedge in measure.wedges:
+        target = wedge.offset * 4 * divisions
+        if wedge.kind == "stop":
+            at = next((onset for onset in onsets if onset >= target), total)
+        else:
+            at = max((onset for onset in onsets if onset <= target), default=0)
+        spots.append((wedge, at))
+    # A start never moves before a stop that precedes it in the source: a diminuendo that begins
+    # where a crescendo ends would otherwise snap back past that end on a long note. Not when
+    # that would push it to the measure's end (one note held through both): it then shares the
+    # note with the hairpin before it, as the re-entries draw it, under its own number.
+    bounded: list[tuple[Wedge, int]] = []
+    for wedge, at in spots:
+        if wedge.kind != "stop":
+            floor = max(
+                [a for s, a in spots if s.kind == "stop" and s.offset <= wedge.offset] or [0]
+            )
+            if at < floor < total:
+                at = floor
+        bounded.append((wedge, at))
+    spots = bounded
+    out: list[tuple[Wedge, int]] = []
+    for wedge, at in spots:
+        if wedge.kind == "stop":
+            # A start of this number placed earlier in the measure opens the hairpin this stop ends.
+            starts = [
+                a
+                for s, a in spots
+                if s.kind != "stop" and s.number == wedge.number and s.offset < wedge.offset
+            ]
+            if starts and at <= max(starts):
+                at = next((onset for onset in onsets if onset > max(starts)), total)
+        out.append((wedge, at))
+    ordered = sorted(out, key=lambda end: (end[1], end[0].kind != "stop"))
+    return [(wedge, at, at >= total and wedge.kind == "stop") for wedge, at in ordered]
+
+
+def _append_wedges(
+    element: ET.Element,
+    measure: Measure,
+    divisions: int,
+    *,
+    late: bool,
+    staff: int | None = None,
+) -> None:
+    """Emit this staff's hairpin ends as `<wedge>` directions.
+
+    A stop at the end of the measure is written `late`, after the notes; the others come before
+    them with an `<offset>` to their position.
+    """
+    for wedge, at, at_end in _wedge_positions(measure, divisions):
+        if at_end != late:
+            continue
+        direction = ET.SubElement(element, "direction", placement=_DYNAMICS_PLACEMENT)
+        mark = ET.SubElement(ET.SubElement(direction, "direction-type"), "wedge")
+        mark.set("type", wedge.kind)
+        mark.set("number", str(wedge.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))
+        if at and not at_end:
+            ET.SubElement(direction, "offset").text = str(at)
+        _put_staff(direction, staff)
+
+
+def _append_octave_shifts(
+    element: ET.Element,
+    measure: Measure,
+    divisions: int,
+    *,
+    late: bool,
+    staff: int | None = None,
+) -> None:
+    """Emit this staff's 8va/8vb line ends as `<octave-shift>` directions.
+
+    A stop at or after the end of the measure is written `late`, after the notes; the others come
+    before them with an `<offset>` to their position.
+    """
+    total = _voice_length(measure.voices[0], divisions) if measure.voices else 0
+    for mark in measure.octave_shifts:
+        at = round(mark.offset * 4 * divisions)
+        at_end = mark.kind == "stop" and at >= total
+        if at_end != late:
+            continue
+        direction = ET.SubElement(element, "direction", placement="above")
+        shift = ET.SubElement(ET.SubElement(direction, "direction-type"), "octave-shift")
+        shift.set("type", mark.kind)
+        shift.set("size", "8")
+        shift.set("number", str(mark.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))
+        if at and not at_end:
+            ET.SubElement(direction, "offset").text = str(at)
+        _put_staff(direction, staff)
 
 
 def prints_as_words(expression: Expression) -> bool:
@@ -280,7 +1300,13 @@ def prints_as_words(expression: Expression) -> bool:
     rule stated once is what makes that check mean anything. Whether the rule
     itself is right is pinned by the unit tests, not here.
     """
-    return not expression.is_rehearsal and not expression.marking and not _is_glyph(expression.text)
+    return (
+        not expression.is_rehearsal
+        and not expression.marking
+        and not expression.sign
+        and expression.metronome is None
+        and (expression.literal or not _is_glyph(expression.text))
+    )
 
 
 def _is_glyph(text: str) -> bool:
@@ -288,36 +1314,155 @@ def _is_glyph(text: str) -> bool:
 
 
 def _append_measure(
-    parent: ET.Element, measure: Measure, divisions: int, *, emit_divisions: bool
+    parent: ET.Element,
+    measure: Measure,
+    divisions: int,
+    *,
+    emit_divisions: bool,
+    transpose: tuple[int, int, int] | None = None,
+    pickup: bool = False,
+    unit: float | None = None,
+    lead: float = 0.0,
+    lower: Measure | None = None,
 ) -> None:
-    element = ET.SubElement(parent, "measure", number=str(measure.number))
+    """One measure; with `lower`, the same bar of a grand staff's second staff follows the
+    first, after a `<backup>` to the bar's start. Marks that belong to the bar (repeats,
+    barlines, text jumps, tempo, layout) are taken from the upper staff only."""
+    upper = 1 if lower is not None else None
+    if measure.label is not None:
+        element = ET.SubElement(parent, "measure", number=measure.label)
+        if not measure.counted:
+            element.set("implicit", "yes")
+    elif pickup:
+        # An upbeat is measure 0 and "implicit": MuseScore then neither numbers it nor flags it
+        # as an irregular measure, and the last bar completes it.
+        element = ET.SubElement(parent, "measure", number="0", implicit="yes")
+    else:
+        element = ET.SubElement(parent, "measure", number=str(measure.number))
+    if unit is not None:
+        if measure.width is not None:
+            element.set("width", _number(measure.width * unit + lead if measure.width else 0))
+        if measure.new_system or measure.new_page:
+            ET.SubElement(
+                element, "print", {"new-page" if measure.new_page else "new-system": "yes"}
+            )
     _append_barline(element, measure, "left")
-    _append_attributes(element, measure, divisions, emit_divisions=emit_divisions)
-    for words in measure.directions:
-        # Before the notes: the marking applies to the measure, and a direction
-        # placed after them would read as belonging to the next bar.
-        direction = ET.SubElement(element, "direction", placement="above")
-        ET.SubElement(ET.SubElement(direction, "direction-type"), "words").text = words
-    _append_expressions(element, measure)
+    _append_attributes(
+        element,
+        measure,
+        divisions,
+        emit_divisions=emit_divisions,
+        transpose=transpose,
+        lower=lower,
+        multi_rest=measure.multi_rest if unit is not None else None,
+    )
+    # A two-staff part whose upper staff hides text repeats shows them from the lower one.
+    jumps = measure.directions or (lower.directions if lower is not None else ())
+    _append_jumps(element, [jump for jump in jumps if not jump.at_end])
+    _append_staff_body(element, measure, divisions, upper, tempos=True)
+    if lower is not None:
+        spent = _voice_end(measure.voices[-1], divisions) if measure.voices else 0
+        _append_backup(element, spent)
+        # A once-only mark of the top part is NotePad's to repeat on a piano pair's second staff
+        # (file 3850: every `rit.`, `accel.` and tempo word twice in the one part).
+        # A metronome is not: NotePad writes it once in 11 of 11 measures where the one mark would
+        # land on both staves (piece 2474, piece 2472, piece 2473).
+        repeated = tuple(e for e in measure.expressions if e.top_only and e.metronome is None)
+        if repeated:
+            lower = replace(lower, expressions=repeated + lower.expressions)
+        _append_staff_body(element, lower, divisions, 2)
 
+    _append_jumps(element, [jump for jump in jumps if jump.at_end])
+    _append_barline(element, measure, "right")
+
+
+def _append_jumps(element: ET.Element, jumps: list[Jump]) -> None:
+    """Text repeats: the segno or coda sign or the words, with what playback does there."""
+    for jump in jumps:
+        sound = dict(jump.sound)
+        if not jump.words and not jump.sign:
+            ET.SubElement(element, "sound", sound)
+            continue
+        direction = ET.SubElement(element, "direction", placement="above")
+        kind = ET.SubElement(direction, "direction-type")
+        if jump.sign:
+            ET.SubElement(kind, jump.sign)
+        else:
+            ET.SubElement(kind, "words").text = jump.words
+        if sound:
+            ET.SubElement(direction, "sound", sound)
+
+
+def _voice_length(voice: Voice, divisions: int) -> int:
+    return sum((_duration_in_divisions(e.duration, divisions) for e in voice.events), 0)
+
+
+def _voice_end(voice: Voice, divisions: int) -> int:
+    """Where the cursor stands after the voice: its offset in the measure plus its length."""
+    return _duration_in_divisions(voice.offset, divisions) + _voice_length(voice, divisions)
+
+
+def _append_backup(element: ET.Element, spent: int) -> None:
+    if spent:
+        backup = ET.SubElement(element, "backup")
+        ET.SubElement(backup, "duration").text = str(spent)
+
+
+def _append_clef(
+    attributes: ET.Element, sign: str, line: int | None, octave: int, staff: int | None
+) -> None:
+    clef = ET.SubElement(attributes, "clef")
+    if staff is not None:
+        clef.set("number", str(staff))
+    ET.SubElement(clef, "sign").text = sign
+    if line is not None:
+        ET.SubElement(clef, "line").text = str(line)
+    if octave:
+        ET.SubElement(clef, "clef-octave-change").text = str(octave)
+
+
+def _append_mid_clef(element: ET.Element, change: MidClef, staff: int | None) -> None:
+    attributes = ET.SubElement(element, "attributes")
+    _append_clef(attributes, change.sign, change.line, change.octave, staff)
+
+
+def _append_staff_body(
+    element: ET.Element,
+    measure: Measure,
+    divisions: int,
+    staff: int | None,
+    *,
+    tempos: bool = False,
+) -> None:
+    """One staff's markings and voices for the measure; `staff` is None outside a grand staff."""
+    _append_expressions(element, measure, divisions, staff)
+    if tempos:
+        _append_tempos(element, measure, divisions, staff)
+    _append_wedges(element, measure, divisions, late=False, staff=staff)
+    _append_octave_shifts(element, measure, divisions, late=False, staff=staff)
+    clefs = list(measure.mid_clefs)
     for index, voice in enumerate(measure.voices):
         if index:
-            # Voices are written in sequence, so the cursor must be rewound to the
-            # start of the measure before each one after the first.
-            spent = sum(
-                (
-                    _duration_in_divisions(e.duration, divisions)
-                    for e in measure.voices[index - 1].events
-                ),
-                0,
-            )
-            if spent:
-                backup = ET.SubElement(element, "backup")
-                ET.SubElement(backup, "duration").text = str(spent)
+            # Voices are written in sequence, so the cursor must be rewound to the start of the
+            # measure before each one after the first -- or to where a second voice begins.
+            start = _duration_in_divisions(voice.offset, divisions)
+            moved = start - _voice_end(measure.voices[index - 1], divisions)
+            if moved > 0:
+                forward = ET.SubElement(element, "forward")
+                ET.SubElement(forward, "duration").text = str(moved)
+            else:
+                _append_backup(element, -moved)
+        cursor = voice.offset
         for event in voice.events:
-            _append_event(element, event, voice, divisions)
-
-    _append_barline(element, measure, "right")
+            # A clef change goes before the first note of the first voice at or after it.
+            while not index and clefs and clefs[0].offset <= cursor:
+                _append_mid_clef(element, clefs.pop(0), staff)
+            _append_event(element, event, voice, divisions, staff)
+            cursor += event.duration
+        while not index and clefs:
+            _append_mid_clef(element, clefs.pop(0), staff)
+    _append_wedges(element, measure, divisions, late=True, staff=staff)
+    _append_octave_shifts(element, measure, divisions, late=True, staff=staff)
 
 
 def _append_barline(element: ET.Element, measure: Measure, location: str) -> None:
@@ -346,6 +1491,8 @@ def _append_barline(element: ET.Element, measure: Measure, location: str) -> Non
         ET.SubElement(barline, "bar-style").text = style
     for ending in endings:
         attrs = {"number": ",".join(str(n) for n in ending.numbers), "type": ending.type}
+        if ending.hidden:
+            attrs["print-object"] = "no"
         ET.SubElement(barline, "ending", attrs).text = _ending_text(ending)
     if repeat:
         attrs = {"direction": "forward" if left else "backward"}
@@ -359,22 +1506,48 @@ def _append_barline(element: ET.Element, measure: Measure, location: str) -> Non
 def _ending_text(ending: Ending) -> str:
     """What the bracket reads as: "1." for one pass, "1., 2." for several.
 
-    MusicXML takes the displayed text separately from `number`, and leaving it
-    empty makes a reader invent its own. Finale can store custom text
-    (`repeatEndingText`), which three corpus documents use and this does not
-    read; the derived form matches what the others display.
+    Only the start carries it. The text a `.mus` stores is used as it is, empty where the
+    bracket has none; for a `.musx`, whose custom text (`repeatEndingText`, three corpus
+    documents) is not read, the form derived from the numbers matches what the others display.
     """
+    if ending.type != "start":
+        return ""
+    if ending.text is not None:
+        return ending.text
     return ", ".join(f"{number}." for number in ending.numbers)
 
 
 def _append_attributes(
-    element: ET.Element, measure: Measure, divisions: int, *, emit_divisions: bool
+    element: ET.Element,
+    measure: Measure,
+    divisions: int,
+    *,
+    emit_divisions: bool,
+    transpose: tuple[int, int, int] | None = None,
+    lower: Measure | None = None,
+    multi_rest: int | None = None,
 ) -> None:
+    """`<attributes>`; with `lower` (a grand staff) the clefs carry staff numbers and the lower
+    staff's own key or time signature is written, numbered, only where it differs. `multi_rest`
+    is the bar count of a multi-measure rest that starts here, last in the schema's order."""
+    # A second staff's key and time are written only where they differ from the first's.
+    lower_key = (
+        lower is not None
+        and lower.key_fifths is not None
+        and (lower.key_fifths != measure.key_fifths or lower.is_minor != measure.is_minor)
+    )
+    lower_time = lower is not None and lower.time is not None and lower.time != measure.time
+    lower_clef = lower is not None and lower.clef_sign is not None
     needed = (
         emit_divisions
+        or transpose is not None
         or measure.key_fifths is not None
         or measure.time is not None
         or measure.clef_sign is not None
+        or lower_key
+        or lower_time
+        or lower_clef
+        or multi_rest is not None
     )
     if not needed:
         return
@@ -386,23 +1559,78 @@ def _append_attributes(
         key = ET.SubElement(attributes, "key")
         ET.SubElement(key, "fifths").text = str(measure.key_fifths)
         ET.SubElement(key, "mode").text = "minor" if measure.is_minor else "major"
+    if lower is not None and lower_key:
+        key = ET.SubElement(attributes, "key", number="2")
+        ET.SubElement(key, "fifths").text = str(lower.key_fifths)
+        ET.SubElement(key, "mode").text = "minor" if lower.is_minor else "major"
     if measure.time is not None:
-        time = ET.SubElement(attributes, "time")
-        ET.SubElement(time, "beats").text = str(measure.time.beats)
-        ET.SubElement(time, "beat-type").text = str(measure.time.beat_type)
-    if measure.clef_sign is not None:
-        clef = ET.SubElement(attributes, "clef")
-        ET.SubElement(clef, "sign").text = measure.clef_sign
-        if measure.clef_line is not None:
-            ET.SubElement(clef, "line").text = str(measure.clef_line)
+        _append_time(attributes, measure.time)
+    if lower is not None and lower_time and lower.time is not None:
+        _append_time(attributes, lower.time, number="2")
+    if lower is not None and emit_divisions:
+        ET.SubElement(attributes, "staves").text = "2"
+    for staff, clef_measure in ((1, measure), (2, lower)):
+        if clef_measure is None or clef_measure.clef_sign is None:
+            continue
+        _append_clef(
+            attributes,
+            clef_measure.clef_sign,
+            clef_measure.clef_line,
+            clef_measure.clef_octave,
+            staff if lower is not None else None,
+        )
+    if transpose is not None:
+        diatonic, chromatic, octave_change = transpose
+        transposing = ET.SubElement(attributes, "transpose")
+        ET.SubElement(transposing, "diatonic").text = str(diatonic)
+        ET.SubElement(transposing, "chromatic").text = str(chromatic)
+        if octave_change:
+            ET.SubElement(transposing, "octave-change").text = str(octave_change)
+    if multi_rest is not None:
+        style = ET.SubElement(attributes, "measure-style")
+        ET.SubElement(style, "multiple-rest").text = str(multi_rest)
 
 
-def _append_event(element: ET.Element, event: Event, voice: Voice, divisions: int) -> None:
+def _append_event(
+    element: ET.Element, event: Event, voice: Voice, divisions: int, staff: int | None = None
+) -> None:
+    for harmony in event.harmonies:
+        _append_harmony(element, harmony, staff)
+    _append_expression_list(element, event.expressions, staff)
     if event.is_rest:
-        _append_note(element, event, voice, divisions, pitch=None, chord=False)
+        _append_note(element, event, voice, divisions, pitch=None, chord=False, staff=staff)
         return
     for index, pitch in enumerate(event.pitches):
-        _append_note(element, event, voice, divisions, pitch=pitch, chord=bool(index))
+        _append_note(element, event, voice, divisions, pitch=pitch, chord=bool(index), staff=staff)
+
+
+def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = None) -> None:
+    """A `<harmony>` before the note it sits over: root, kind, optional bass."""
+    if harmony.kind == "words":
+        # A chord with no playback to name its quality: root letter and printed suffix, as words.
+        accidental = {1: "#", -1: "b", 2: "##", -2: "bb"}.get(harmony.root_alter, "")
+        direction = ET.SubElement(element, "direction", placement="above")
+        words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
+        words.text = harmony.root_step + accidental + (harmony.text or "")
+        _put_staff(direction, staff)
+        return
+    node = ET.SubElement(element, "harmony")
+    root = ET.SubElement(node, "root")
+    ET.SubElement(root, "root-step").text = harmony.root_step
+    if harmony.root_alter:
+        ET.SubElement(root, "root-alter").text = str(harmony.root_alter)
+    kind = ET.SubElement(node, "kind")
+    kind.text = harmony.kind
+    # Chord text is the file's own spelling; only plain ASCII survives reading, so it is
+    # offered as `text` and the semantic kind stays authoritative.
+    if harmony.text:
+        kind.set("text", harmony.text)
+    if harmony.bass_step is not None:
+        bass = ET.SubElement(node, "bass")
+        ET.SubElement(bass, "bass-step").text = harmony.bass_step
+        if harmony.bass_alter:
+            ET.SubElement(bass, "bass-alter").text = str(harmony.bass_alter)
+    _put_staff(node, staff)
 
 
 def _append_note(
@@ -413,13 +1641,26 @@ def _append_note(
     *,
     pitch: Pitch | None,
     chord: bool,
+    staff: int | None = None,
 ) -> None:
+    typed = not event.is_measure_rest and (not event.hidden or _has_type(event))
+    if pitch is None and event.hidden and not typed and not event.is_measure_rest:
+        # A hidden spacer only moves the cursor, as Finale NotePad writes it.
+        forward = ET.SubElement(element, "forward")
+        ET.SubElement(forward, "duration").text = str(
+            _duration_in_divisions(event.duration, divisions)
+        )
+        return
     note = ET.SubElement(element, "note")
+    if event.hidden:
+        note.set("print-object", "no")
     # Schema order: grace, chord, pitch or rest, duration, tie, voice, type...
     # A grace note takes no metric time, and the schema requires duration > 0, so
     # it is expressed by omitting duration rather than by writing zero.
     if event.is_grace:
-        ET.SubElement(note, "grace")
+        grace = ET.SubElement(note, "grace")
+        if event.grace_slash and not event.beams:
+            grace.set("slash", "yes")
     if chord:
         ET.SubElement(note, "chord")
     if pitch is None:
@@ -442,21 +1683,39 @@ def _append_note(
     # <tie> is the sounding instruction; <tied> inside <notations> is the visual
     # slur. Both are required for a tie to survive a round trip through most
     # applications.
-    if event.tie_end:
+    tie_end, tie_start = _ties(event, pitch)
+    if tie_end:
         ET.SubElement(note, "tie", type="stop")
-    if event.tie_start:
+    if tie_start:
         ET.SubElement(note, "tie", type="start")
-    ET.SubElement(note, "voice").text = str(voice.number)
-    if not event.is_measure_rest:
+    ET.SubElement(note, "voice").text = str(voice.number + (_LOWER_VOICE_BASE if staff == 2 else 0))
+    if typed:
         ET.SubElement(note, "type").text = _note_type(event)
     for _ in range(event.dots):
         ET.SubElement(note, "dot")
+    if pitch is not None:
+        _append_accidental(note, pitch)
     if event.tuplet_ratio is not None:
         modification = ET.SubElement(note, "time-modification")
         # actual-notes over normal-notes is the inverse of the sounded ratio: a
         # triplet sounds 2/3, and is 3 notes in the time of 2.
-        ET.SubElement(modification, "actual-notes").text = str(event.tuplet_ratio.denominator)
-        ET.SubElement(modification, "normal-notes").text = str(event.tuplet_ratio.numerator)
+        actual, normal, counted = event.tuplet_counts or (
+            event.tuplet_ratio.denominator,
+            event.tuplet_ratio.numerator,
+            event.written_duration,
+        )
+        ET.SubElement(modification, "actual-notes").text = str(actual)
+        ET.SubElement(modification, "normal-notes").text = str(normal)
+        unit = _value_name(counted) if counted is not None else None
+        # The counted note value, where the note itself is another (a quarter in an eighth triplet).
+        if unit is not None and typed and unit != (_note_type(event), event.dots):
+            ET.SubElement(modification, "normal-type").text = unit[0]
+            for _ in range(unit[1]):
+                ET.SubElement(modification, "normal-dot")
+    if event.stem and pitch is not None:
+        ET.SubElement(note, "stem").text = event.stem
+    # <staff> follows the notehead elements and precedes <beam>.
+    _put_staff(note, staff)
     # Schema order puts <beam> after <time-modification> and before
     # <notations>. Only on a chord's principal note: the beam belongs to the
     # stem, and the schema allows at most eight per note.
@@ -466,27 +1725,28 @@ def _append_note(
     # One <notations> holds both, in schema order: tied before articulations.
     # A chord's marks belong to the event, so only its principal note carries
     # them -- repeating per pitch would print the staccato three times.
-    marks = () if chord else event.articulations
-    digits = () if chord else event.fingerings
-    if event.tie_start or event.tie_end or marks or digits:
+    signs = () if chord else event.signs or _plain_signs(event)
+    # An arpeggio runs through the chord, so each of its notes says so.
+    arpeggio = pitch is not None and any(s.kind == "arpeggiate" for s in event.signs)
+    slurs = () if chord else event.slurs
+    ornaments = () if chord else event.ornaments
+    drawn_fermatas = () if chord else event.fermatas
+    tuplets = () if chord else event.tuplets
+    if tie_start or tie_end or signs or slurs or ornaments or arpeggio or drawn_fermatas or tuplets:
         notations = ET.SubElement(note, "notations")
-        if event.tie_end:
+        if tie_end:
             ET.SubElement(notations, "tied", type="stop")
-        if event.tie_start:
+        if tie_start:
             ET.SubElement(notations, "tied", type="start")
-        if marks:
-            articulations = ET.SubElement(notations, "articulations")
-            for name in marks:
-                ET.SubElement(articulations, name)
-        if digits:
-            # All of a chord's fingerings sit on its principal note rather than
-            # one per pitch. Enigma attaches them to the entry, not to a note,
-            # so which finger goes with which pitch is not stored -- and
-            # MusicXML allows several <fingering> in one <technical> for exactly
-            # this case.
-            technical = ET.SubElement(notations, "technical")
-            for digit in digits:
-                ET.SubElement(technical, "fingering").text = digit
+        for role, number in slurs:
+            ET.SubElement(notations, "slur", type=role, number=str(number))
+        for mark in tuplets:
+            _append_tuplet(notations, mark)
+        _append_signs(notations, signs, ornaments)
+        for kind in drawn_fermatas:
+            ET.SubElement(notations, "fermata", type=kind)
+        if arpeggio:
+            ET.SubElement(notations, "arpeggiate")
     # Schema order puts <lyric> last, after <notations>. Only on a chord's
     # principal note: the syllable is sung once, not once per pitch.
     if not chord:
@@ -494,9 +1754,169 @@ def _append_note(
             _append_lyric(note, lyric)
 
 
+def _append_tuplet(notations: ET.Element, mark: TupletMark) -> None:
+    """`<tuplet>`; a bracket that depends on the beams is left to the reader, as NotePad does."""
+    element = ET.SubElement(notations, "tuplet", type=mark.role, number=str(mark.level))
+    if mark.role != "start":
+        return
+    if mark.bracket is not None:
+        element.set("bracket", "yes" if mark.bracket else "no")
+    if not mark.show_number:
+        element.set("show-number", "none")
+    for name, side in (("actual", mark.actual), ("normal", mark.normal)):
+        unit = _value_name(side[1]) if side is not None else None
+        if side is None or unit is None:
+            continue
+        node = ET.SubElement(element, f"tuplet-{name}")
+        ET.SubElement(node, "tuplet-number").text = str(side[0])
+        ET.SubElement(node, "tuplet-type").text = unit[0]
+        for _ in range(unit[1]):
+            ET.SubElement(node, "tuplet-dot")
+
+
+_ACCIDENTAL_NAMES = {
+    -2: "flat-flat",
+    -1: "flat",
+    0: "natural",
+    1: "sharp",
+    2: "double-sharp",
+}
+"""Alteration of the written pitch -> the sign printed for it."""
+
+
+def _append_accidental(note: ET.Element, pitch: Pitch) -> None:
+    name = _ACCIDENTAL_NAMES.get(pitch.alteration) if pitch.accidental_shown else None
+    if name is None:
+        return
+    accidental = ET.SubElement(note, "accidental")
+    accidental.text = name
+    if pitch.accidental_parentheses:
+        accidental.set("parentheses", "yes")
+
+
+def _ties(event: Event, pitch: Pitch | None) -> tuple[bool, bool]:
+    """(tie ends here, tie starts here) for one note of the event."""
+    if pitch is not None and any(p.tie_start or p.tie_end for p in event.pitches):
+        return pitch.tie_end, pitch.tie_start
+    return event.tie_end, event.tie_start
+
+
+def _plain_signs(event: Event) -> tuple[Sign, ...]:
+    """`articulations` and `fingerings` of an event that was built without `signs`."""
+    marks = tuple(
+        Sign(kind="fermata", name=name, type="upright")
+        if name == "fermata"
+        else Sign(kind="articulation", name=name)
+        for name in event.articulations
+    )
+    # All of a chord's fingerings sit on its principal note: Enigma attaches them to the entry,
+    # not to a note, and MusicXML allows several <fingering> in one <technical>.
+    return marks + tuple(
+        Sign(kind="technical", name="fingering", text=digit) for digit in event.fingerings
+    )
+
+
+def _append_signs(
+    notations: ET.Element, signs: tuple[Sign, ...], ornaments: tuple[str, ...]
+) -> None:
+    """Ornaments, technical marks, articulations, dynamics and fermatas of one note."""
+    extra = tuple(
+        Sign(kind="ornament", name=name)
+        for name in ornaments
+        if not any(s.name == name for s in signs)
+    )
+    for kind, group in (
+        ("ornament", "ornaments"),
+        ("technical", "technical"),
+        ("articulation", "articulations"),
+        ("dynamic", "dynamics"),
+    ):
+        members = [s for s in (*signs, *extra) if s.kind == kind]
+        if not members:
+            continue
+        parent = ET.SubElement(notations, group)
+        for sign in members:
+            if sign.name == "wavy-line" and not sign.type:
+                # The trill line drawn on one note starts and ends there.
+                for end in ("start", "stop"):
+                    ET.SubElement(parent, sign.name, type=end, number="1")
+                continue
+            node = ET.SubElement(parent, sign.name)
+            if sign.name == "tremolo":
+                node.set("type", "single")
+                node.text = sign.text
+            elif sign.name == "fingering":
+                node.text = sign.text
+            elif sign.type:
+                node.set("type", sign.type)
+                if sign.name == "wavy-line":
+                    node.set("number", "1")
+            # <dynamics> takes the placement, not its members.
+            if sign.placement and kind != "dynamic":
+                node.set("placement", sign.placement)
+        if kind == "dynamic" and members[0].placement:
+            parent.set("placement", members[0].placement)
+    for sign in signs:
+        if sign.kind == "fermata":
+            ET.SubElement(notations, "fermata", type=sign.type or "upright")
+
+
+_HARD_SPACE = "\xa0"
+
+
+def _elided(lyric: Lyric) -> list[tuple[str, str]]:
+    """(syllabic, text) of each syllable sung on the note.
+
+    Finale joins elided syllables with a hard space inside one syllable (spec 7.3). Only the
+    first can continue a word from before and only the last can go on after the note.
+    """
+    parts = [part for part in lyric.text.split(_HARD_SPACE) if part]
+    if len(parts) < 2:  # noqa: PLR2004
+        return [(lyric.syllabic, lyric.text)]
+    first = "end" if lyric.syllabic in ("end", "middle") else "single"
+    last = "begin" if lyric.syllabic in ("begin", "middle") else "single"
+    syllabics = [first, *["single"] * (len(parts) - 2), last]
+    return list(zip(syllabics, parts, strict=True))
+
+
 def _append_lyric(note: ET.Element, lyric: Lyric) -> None:
     element = ET.SubElement(note, "lyric", number=str(lyric.number))
-    ET.SubElement(element, "syllabic").text = lyric.syllabic
-    ET.SubElement(element, "text").text = lyric.text
-    if lyric.extend:
-        ET.SubElement(element, "extend")
+    if lyric.hidden:
+        element.set("print-object", "no")
+    if lyric.offset_x:
+        element.set("relative-x", str(lyric.offset_x))
+    if lyric.text:
+        for index, (syllabic, part) in enumerate(_elided(lyric)):
+            if index:
+                ET.SubElement(element, "elision").text = " "
+            ET.SubElement(element, "syllabic").text = syllabic
+            text = ET.SubElement(element, "text")
+            text.text = part
+            if lyric.font:
+                text.set("font-family", lyric.font)
+    if lyric.extend_role:
+        ET.SubElement(element, "extend", type=lyric.extend_role)
+
+
+def _append_time(attributes: ET.Element, time: TimeSignature, number: str | None = None) -> None:
+    """`<beats>`/`<beat-type>`; a composite signature keeps its grouping where it can.
+
+    Groups that share a beat type print as one additive numerator (`<beats>3+4</beats>` over
+    4). Groups of different beat types keep the summed form: MusicXML allows a beats and
+    beat-type pair per group, but MuseScore 4.7 reads only the last pair (2/4 + 1/8 became a
+    1/8 signature over a 5/8 measure when this was tried).
+    """
+    element = ET.SubElement(attributes, "time")
+    if number is not None:
+        element.set("number", number)
+    if time.symbol is not None:
+        element.set("symbol", time.symbol)
+    if time.hidden:
+        element.set("print-object", "no")
+    beat_types = {beat_type for _, beat_type in time.groups}
+    if len(beat_types) == 1:
+        ET.SubElement(element, "beats").text = "+".join(str(beats) for beats, _ in time.groups)
+        ET.SubElement(element, "beat-type").text = str(beat_types.pop())
+        return
+    ET.SubElement(element, "beats").text = str(time.beats)
+    ET.SubElement(element, "beat-type").text = str(time.beat_type)

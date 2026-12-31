@@ -18,16 +18,19 @@ tuplet scaling by supplying that one mapping -- nothing here changes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence, Set
-from dataclasses import dataclass
+from collections.abc import Hashable, Iterator, Mapping, Sequence, Set
+from dataclasses import dataclass, field
 from fractions import Fraction
+from itertools import groupby
 
-from finale_file_parser.enigma.document import EnigmaDocument, Record
+from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.models import CorruptScoreError
 
 __all__ = [
     "EntryChain",
+    "PlacedTuplets",
     "entry_chain",
+    "place_tuplets",
     "Tuplet",
     "read_tuplet",
     "sounded_durations",
@@ -35,6 +38,13 @@ __all__ = [
 ]
 
 _TUPLET_TAG = "tupletDef"
+
+_BRACKET = 0x2000
+_BRACKET_UNBEAMED = 0x8000
+_BRACKET_CURVE = 0x1000
+_SHOW_NUMBER = 0x0001
+"""Bits of the `TP` flag word (spec section 8, `TP`): NotePad's `bracket` follows the first three in
+10,267 of 10,341 tuplets, `show-number="none"` the last in 589 of 589."""
 
 
 def _scalar(record: Record, name: str) -> str | None:
@@ -59,6 +69,32 @@ class Tuplet:
     symbolic_duration: int
     reference_number: int
     reference_duration: int
+
+    last_entry: int = 0
+    """Index in the frame, from 0, of the tuplet's last entry; 0 where the file does not say
+    (2005, most of 2006): the end then follows from the written durations."""
+
+    flags: int | None = None
+    """The record's flag word; None where the source has none. See `bracket` and `shows_number`."""
+
+    @property
+    def bracket(self) -> str:
+        """How the bracket is drawn: `yes`, `no`, `unbeamed` (only where no beam joins the notes)
+        or `curve` (another shape, probably a slur). `unbeamed` too where the file does not say."""
+        if self.flags is None:
+            return "unbeamed"
+        if self.flags & _BRACKET:
+            return "unbeamed" if self.flags & _BRACKET_UNBEAMED else "yes"
+        return "curve" if self.flags & _BRACKET_CURVE else "no"
+
+    @property
+    def shows_number(self) -> bool:
+        return self.flags is None or bool(self.flags & _SHOW_NUMBER)
+
+    @property
+    def normal_number(self) -> Fraction:
+        """How many notes of the symbolic duration the tuplet lasts: 2 for a triplet."""
+        return self.ratio * self.symbolic_number
 
     @property
     def ratio(self) -> Fraction:
@@ -122,6 +158,8 @@ def read_tuplet(record: Record) -> Tuplet:
         symbolic_duration=field("symbolicDur"),
         reference_number=field("refNum"),
         reference_duration=field("refDur"),
+        last_entry=field_int(record.fields.get("lastEntry")) or 0,
+        flags=field_int(record.fields.get("flags")),
     )
 
 
@@ -152,9 +190,94 @@ def tuplets_by_entry(document: EnigmaDocument) -> dict[int, tuple[Tuplet, ...]]:
     return {entnum: tuple(items) for entnum, items in out.items()}
 
 
+@dataclass
+class PlacedTuplets:
+    """Where every tuplet of a chain starts and stops, and which ones each entry is under."""
+
+    covering: dict[int, tuple[Tuplet, ...]]
+    """Entry -> the tuplets in force at it, outermost first. Entries under none are absent."""
+
+    starts: dict[int, list[tuple[int, Tuplet]]]
+    """Entry -> (level, tuplet) of the tuplets starting there; nested ones have their own levels."""
+
+    stops: dict[int, list[int]]
+    """Entry -> the levels that stop there."""
+
+    unfilled: set[int] = field(default_factory=set)
+    """Entries under a tuplet whose notes add up to more or less than the tuplet's own count."""
+
+
+def _runs(chain: EntryChain, frames: Mapping[int, Hashable] | None) -> Iterator[list[int]]:
+    """The chain's entries, one list per frame."""
+    if frames is None:
+        yield list(chain.order)
+        return
+    for _, run in groupby(chain.order, key=frames.get):
+        yield list(run)
+
+
+def _tuplet_end(run: list[int], start: int, tuplet: Tuplet, chain: EntryChain) -> int:
+    """Position in the frame `run` of the last entry of a tuplet that starts at `start`."""
+    if start < tuplet.last_entry < len(run):
+        return tuplet.last_entry
+    left = tuplet.span
+    for at in range(start, len(run)):
+        if run[at] not in chain.grace_notes:
+            left -= chain.written_edu.get(run[at], 0)
+            if left <= 0:
+                return at
+    return len(run) - 1
+
+
+def place_tuplets(
+    chain: EntryChain,
+    tuplets: Mapping[int, Sequence[Tuplet]],
+    frames: Mapping[int, Hashable] | None = None,
+) -> PlacedTuplets:
+    """Resolve each tuplet's extent within its frame; see `sounded_durations`."""
+    placed = PlacedTuplets({}, {}, {})
+    for run in _runs(chain, frames):
+        active: list[tuple[Tuplet, int, int]] = []  # (tuplet, position of its last entry, level)
+        for at, entnum in enumerate(run):
+            if entnum not in chain.grace_notes:
+                for tuplet in tuplets.get(entnum, ()):
+                    level = min(set(range(1, len(active) + 2)) - {each[2] for each in active})
+                    active.append((tuplet, _tuplet_end(run, at, tuplet, chain), level))
+                    placed.starts.setdefault(entnum, []).append((level, tuplet))
+                if active:
+                    placed.covering[entnum] = tuple(each[0] for each in active)
+            for _, end, level in reversed(active):
+                if end <= at:
+                    placed.stops.setdefault(entnum, []).append(level)
+            active = [each for each in active if each[1] > at]
+        _mark_unfilled(run, chain, placed)
+    return placed
+
+
+def _mark_unfilled(run: list[int], chain: EntryChain, placed: PlacedTuplets) -> None:
+    """Note the entries of `run` under a tuplet that its notes do not fill exactly."""
+    open_tuplets: dict[int, tuple[Tuplet, list[int], list[Fraction]]] = {}
+    for entnum in run:
+        for level, tuplet in placed.starts.get(entnum, ()):
+            open_tuplets[level] = (tuplet, [], [])
+        # Written time as each tuplet counts it: scaled by the tuplets nested inside it.
+        length = Fraction(chain.written_edu.get(entnum, 0))
+        for level in sorted(open_tuplets, reverse=True):
+            tuplet, entries, lengths = open_tuplets[level]
+            if entnum not in chain.grace_notes:
+                entries.append(entnum)
+                lengths.append(length)
+                length *= tuplet.ratio
+        for level in placed.stops.get(entnum, ()):
+            tuplet, entries, lengths = open_tuplets.pop(level)
+            if sum(lengths) != tuplet.span:
+                placed.unfilled.update(entries)
+
+
 def sounded_durations(
     chain: EntryChain,
     tuplets: Mapping[int, Sequence[Tuplet]],
+    frames: Mapping[int, Hashable] | None = None,
 ) -> dict[int, Fraction]:
     """Sounded duration in EDU for every entry in `chain`.
 
@@ -167,10 +290,17 @@ def sounded_durations(
     by accumulating written durations from its starting entry until its span is
     consumed. Counting entries instead would break on any tuplet whose notes are
     not all the same length.
-    """
-    active: list[tuple[Fraction, int]] = []  # (ratio, remaining written EDU)
-    out: dict[int, Fraction] = {}
 
+    **A tuplet ends where its frame ends.** With `frames` (entry number -> the frame's key,
+    such as (staff, measure, layer)) a tuplet whose span is not used up when the next entry
+    belongs to another frame is dropped. A `.mus` file's entry links run from one frame's
+    last entry into the next frame's first, and a measure's last tuplet can be shorter than
+    its span (two eighths of a 3:2 triplet before the barline): without this the leftover
+    scaled the first rest of the next measure, which NotePad leaves unscaled (DECISIONS
+    2026-12-26, "tuplets stop at the frame").
+    """
+    covering = place_tuplets(chain, tuplets, frames).covering
+    out: dict[int, Fraction] = {}
     for entnum in chain.order:
         written = chain.written_edu.get(entnum)
         if written is None:
@@ -178,21 +308,10 @@ def sounded_durations(
         if entnum in chain.grace_notes:
             out[entnum] = Fraction(0)
             continue
-        for tuplet in tuplets.get(entnum, ()):
-            active.append((tuplet.ratio, tuplet.span))
-
         ratio = Fraction(1)
-        for tuplet_ratio, _ in active:
-            ratio *= tuplet_ratio
+        for tuplet in covering.get(entnum, ()):
+            ratio *= tuplet.ratio
         out[entnum] = written * ratio
-
-        # Retire tuplets once their written span is consumed. Done after scaling
-        # so the entry that exhausts a tuplet is still scaled by it.
-        active = [
-            (tuplet_ratio, remaining - written)
-            for tuplet_ratio, remaining in active
-            if remaining - written > 0
-        ]
     return out
 
 

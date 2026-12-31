@@ -20,7 +20,8 @@ _WHOLE_EDU = 4096
 _LONGEST_EDU = 8192
 """The longest base note value read: a breve."""
 
-_MAX_DURATION_EDU = 2 * _LONGEST_EDU - 1
+_SHORTEST_EDU = 32
+MAX_DURATION_EDU = 2 * _LONGEST_EDU - 1
 """Refuse anything a breve cannot reach even fully dotted -- a longa and beyond."""
 _DIATONIC_STEPS = 7
 
@@ -75,6 +76,11 @@ class Note:
 
     tie_start: bool
     tie_end: bool
+    show_accidental: bool = False
+    """Finale prints an accidental on the note."""
+
+    parentheses: bool = False
+    """The printed accidental is in parentheses (only with `show_accidental`)."""
 
     @property
     def diatonic_step(self) -> int:
@@ -106,7 +112,7 @@ def read_entry(record: Record) -> Entry:
     if record.tag != "entry":
         raise MalformedEntryError(f"expected an <entry> record, got <{record.tag}>")
     entnum = _int(record.attrs.get("entnum"), "entnum")
-    duration = _duration(record)
+    duration = _hidden_duration(record) if "isHidden" in record.fields else _duration(record)
     notes = _notes(record)
     num_notes = _int(_scalar(record, "numNotes"), "numNotes")
     if num_notes != len(notes):
@@ -126,7 +132,7 @@ def duration_from_edu(edu: int) -> Duration:
     # The limit belongs on the base value, not on the total: every dotted note
     # exceeds its own base, so testing the total rejected a dotted whole (6144)
     # for being "larger than a whole note".
-    if edu <= 0 or edu > _MAX_DURATION_EDU:
+    if edu <= 0 or edu > MAX_DURATION_EDU:
         raise MalformedEntryError(f"dura {edu} is out of range")
     base_edu = _LONGEST_EDU
     while base_edu > edu:
@@ -153,6 +159,21 @@ def _duration(record: Record) -> Duration:
     return duration_from_edu(_int(_scalar(record, "dura"), "dura"))
 
 
+def _hidden_duration(record: Record) -> Duration:
+    """The duration of a hidden entry, which need not be a note value (70 or 122 EDU).
+
+    Its `base` is then the longest note value it holds; only `edu` says how long it is.
+    """
+    edu = _int(_scalar(record, "dura"), "dura")
+    try:
+        return duration_from_edu(edu)
+    except MalformedEntryError:
+        if not 0 < edu <= MAX_DURATION_EDU:
+            raise
+        longest = max((v.value for v in NoteValue if v.value <= edu), default=_SHORTEST_EDU)
+        return Duration(edu=edu, base=NoteValue(longest), dots=0)
+
+
 def _notes(record: Record) -> tuple[Note, ...]:
     raw = record.fields.get("note")
     records: tuple[Record, ...]
@@ -173,6 +194,8 @@ def _note(record: Record) -> Note:
         harm_alt=_int(_scalar(record, "harmAlt"), "harmAlt"),
         tie_start="tieStart" in record.fields,
         tie_end="tieEnd" in record.fields,
+        show_accidental="showAcci" in record.fields,
+        parentheses="showAcci" in record.fields and "parenAcci" in record.fields,
     )
 
 

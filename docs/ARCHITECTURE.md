@@ -1210,9 +1210,9 @@ because it was lost.
 `etfspec.pdf` anchors `harm_lev` absolutely — "the harmonic value 0 will always be the tonic of the
 current key **in the octave from middle C to the C above**" — so `harm_lev` alone places the written
 octave and a shifted value always needs undoing. `spell_note` adds
-`written_octave_correction(interval)`: the folded octaves, returned, **for a downward
-transposition**. An upward one (a xylophone, sounding an octave above what it reads) shows no fold;
-that asymmetry rests on one instrument and is the weakest part of the rule.
+`written_octave_correction(interval, concert_key)`: since 2026-12-15 `7 * ((concert tonic letter +
+interval) // 7)` for a downward transposition (the written tonic's octave follows the *concert* tonic)
+and the interval's whole octaves for an upward one; see `docs/DECISIONS.md`.
 
 Adjudicated against published written ranges rather than against Finale, since every corpus `.musx`
 was produced by Finale *from* its `.mus`. **Each instrument is measured against its own range** —

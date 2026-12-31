@@ -115,18 +115,29 @@ dynamics are still named, because the description does that on its own.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from fractions import Fraction
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
+from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.text import plain_text
 from finale_file_parser.formats.dynamics import (
     DYNAMICS_CATEGORY,
     described_dynamic,
     dynamic_for,
 )
-from finale_file_parser.ir import Expression
+from finale_file_parser.ir import Expression, MetronomeMark
 
-__all__ = ["SCORE_WIDE_STAFF", "expressions_by_measure"]
+__all__ = [
+    "EVERY_STAFF",
+    "SCORE_WIDE_STAFF",
+    "expressions_by_measure",
+    "staff_expressions_by_entry",
+]
+
+EVERY_STAFF = 0
+"""The `staffAssign` the row-based eras write for every score expression: not a staff, and read
+as "all of them" (a Finale-made export puts each on every part)."""
 
 SCORE_WIDE_STAFF = -1
 """The `staffAssign` a score expression carries instead of a staff number.
@@ -139,7 +150,9 @@ treat it as a staff.
 """
 
 _ASSIGN = "measExprAssign"
+_STAFF_ASSIGN = "staffExprAssign"
 _DEF = "textExprDef"
+_SHAPE_DEF = "shapeExprDef"
 _CATEGORY = "markingsCategory"
 _TEXT = "expression"
 
@@ -172,6 +185,7 @@ resolve the id against. That is why the description is the primary signal -- a
 
 def expressions_by_measure(
     document: EnigmaDocument,
+    placed_staves: set[int] | None = None,
 ) -> dict[tuple[int, int], tuple[Expression, ...]]:
     """The markings the score places, keyed by `(staff, measure)`.
 
@@ -179,9 +193,10 @@ def expressions_by_measure(
     """
     categories = _categories(document)
     definitions = _definitions(document)
+    shapes = _definitions(document, _SHAPE_DEF)
     texts = _texts(document)
 
-    on_a_staff = _staffed(document)
+    on_a_staff = _staffed(document, placed_staves)
     labels = _rehearsal_labels(document, definitions, texts)
 
     out: dict[tuple[int, int], list[Expression]] = {}
@@ -193,47 +208,214 @@ def expressions_by_measure(
         measure = field_int(record.attrs.get("cmper"))
         staff = field_int(record.fields.get("staffAssign"))
         expr_id = field_int(record.fields.get("textExprID"))
-        if measure is None or staff is None or expr_id is None:
+        shape_id = field_int(record.fields.get("shapeExprID"))
+        if measure is None or staff is None or (expr_id is None and shape_id is None):
+            continue
+        if expr_id is None:
+            # A drawn shape: nothing to print here, but it can play something.
+            played = _playback(shapes.get(shape_id or 0))
+            if played is not None and _plays(played):
+                out.setdefault((staff, measure), []).append(_placed(played, record))
             continue
         definition = definitions.get(expr_id)
         if definition is None:
             continue
-        if staff == SCORE_WIDE_STAFF and (measure, expr_id) in on_a_staff:
+        if (
+            staff == SCORE_WIDE_STAFF
+            and (measure, expr_id) in on_a_staff
+            and record.fields.get("keep") != "1"
+        ):
             # The same expression is already placed on a real staff in this
             # measure, so the score-wide copy would print it twice. 102 of the
             # corpus's 746 list assignments are this shape.
             continue
         found = texts.get(expr_id)
-        printed = found.printed if found is not None else ""
-        # A rehearsal mark prints a label the file does not store; everything
+        # A rehearsal mark of a `.musx` prints a label the file does not store; everything
         # else prints what its text record says.
         label = labels.get(measure) if found is not None and found.is_rehearsal else None
-        text = label if label is not None else printed
         category = categories.get(field_int(definition.fields.get("categoryID")), "")
-        marking = _marking(
-            printed,
-            category=category,
-            in_music_font=found.in_music_font if found is not None else False,
-            description=str(definition.fields.get("descStr") or ""),
-        )
-        # Keep it if there is something to print *or* something to call it. An
-        # expression with neither is not a marking -- 461 corpus assignments
-        # resolve to a definition with no text record and no naming description,
-        # and a rehearsal mark whose style is unreadable has no label to print.
-        if not text and marking is None:
-            continue
-        out.setdefault((staff, measure), []).append(
-            Expression(
-                text=text,
-                category=category,
+        for item in _expressions(definition, found, label, category):
+            out.setdefault((staff, measure), []).append(_placed(item, record))
+    return {where: tuple(items) for where, items in out.items()}
+
+
+def _placed(expression: Expression, record: Record) -> Expression:
+    """`expression` with what its assignment to a measure says of its place."""
+    return replace(
+        expression,
+        score_wide=field_int(record.fields.get("staffAssign")) in (SCORE_WIDE_STAFF, EVERY_STAFF),
+        layer=field_int(record.fields.get("layer")),
+        offset=Fraction(field_int(record.fields.get("position")) or 0, _EDU_PER_WHOLE),
+    )
+
+
+def _expressions(
+    definition: Record, found: _Text | None, label: str | None, category: str
+) -> list[Expression]:
+    """What one use of a definition prints and plays; empty where that is nothing.
+
+    Two for words that end in a tempo sign (`_split_tempo_tail`), else at most one.
+    """
+    printed = found.printed if found is not None else ""
+    played = _playback(definition) or Expression(text="", category=category)
+    played = replace(played, category=category)
+    enclosure = definition.fields.get("enclosure")
+    shape = str(enclosure) if enclosure else None
+    if label is None and enclosure is not None and _is_rehearsal_label(printed):
+        label = printed
+    if label is not None:
+        # A rectangle or square is what a rehearsal mark has anyway.
+        rounded = shape if shape in ("oval", "circle") else None
+        return [replace(played, text=label, is_rehearsal=True, enclosure=rounded)]
+    if found is not None and found.symbol and printed in _FERMATAS:
+        return [replace(played, fermata=_FERMATAS[printed])]
+    if found is not None and found.symbol and printed in _JUMP_SIGNS:
+        return [replace(played, sign=_JUMP_SIGNS[printed])]
+    marking = _marking(
+        printed,
+        category=category,
+        in_music_font=found.in_music_font if found is not None else False,
+        description=str(definition.fields.get("descStr") or ""),
+    )
+    mark = found.metronome if found is not None else None
+    out: list[Expression] = []
+    if mark is None and marking is None:
+        head, tail = _split_tempo_tail(printed)
+        if tail is not None:
+            if head:
+                out.append(Expression(text=head, category=category, enclosure=shape))
+            printed, mark = "", tail
+    if found is not None and found.symbol and marking is None and mark is None:
+        # One glyph in a music font that names no dynamic: the tempo-change signs, the accent
+        # glyphs this project does not name (`S`, `§`). NotePad exports none of them as words
+        # (file 6728: 7 `S`, no words). A lone `S` in a text font is a
+        # word and stays (file 6466).
+        printed = ""
+    # An expression with nothing to print, no name and nothing to play is not a marking: 461
+    # corpus assignments resolve to a definition with no text record and no naming description.
+    if printed or marking is not None or mark is not None or _plays(played):
+        out.append(
+            replace(
+                played,
+                text=printed,
                 marking=marking,
-                velocity=field_int(definition.fields.get("value")),
-                score_wide=staff == SCORE_WIDE_STAFF,
-                is_rehearsal=label is not None,
-                layer=field_int(record.fields.get("layer")),
+                metronome=mark,
+                literal=found is not None and found.literal,
+                enclosure=shape,
             )
         )
-    return {where: tuple(items) for where, items in out.items()}
+    return out
+
+
+_EDU_PER_WHOLE = 4096
+_EDU_PER_QUARTER = 1024
+_PLAYS_TEMPO = 1
+_PLAYS_VELOCITY = 2
+
+
+def _playback(definition: Record | None) -> Expression | None:
+    """What a definition plays, as an expression with no text; `None` without a definition.
+
+    A `.mus` definition says what its value is (`playType`): beats per minute, the beat being
+    `beat` EDU long, or a key velocity. The others (transposition, program change, controllers)
+    are not carried. A `.musx` value is kept as `velocity`, without the claim that it plays.
+    """
+    if definition is None:
+        return None
+    value = field_int(definition.fields.get("value"))
+    kind = field_int(definition.fields.get("playType"))
+    if kind is None:
+        return Expression(text="", category="", velocity=value)
+    if value and kind == _PLAYS_VELOCITY:
+        return Expression(text="", category="", velocity=value, plays_velocity=True)
+    if value and kind == _PLAYS_TEMPO:
+        beat = field_int(definition.fields.get("beat")) or _EDU_PER_QUARTER
+        tempo = (2 * value * beat + _EDU_PER_QUARTER) // (2 * _EDU_PER_QUARTER)
+        if 0 < tempo <= _MAX_TEMPO:
+            return Expression(text="", category="", tempo=tempo)
+    return Expression(text="", category="")
+
+
+def _plays(expression: Expression) -> bool:
+    return bool(expression.tempo or expression.plays_velocity)
+
+
+_FERMATAS = {"U": "upright", "u": "inverted"}
+"""The music font's fermata, above and below the staff: a text of this one letter puts a fermata
+on a note (NotePad writes one in 772 of 781 measures with such a mark)."""
+
+
+_JUMP_SIGNS = {"%": "segno", "\xde": "coda"}
+"""The same two music-font characters as in a text repeat (`mus_document._REPEAT_SIGNS`)."""
+
+
+_TEMPO_TAIL = re.compile(
+    "^(.*?)\\s*([whqex\xa9](?: ?k)?\\s*\xc8"
+    "\\s*[0-9\xbc\xc1\xaa\xa3\xa2\xb0\xa4\xa6\xa5\xbb]{1,3})$",
+    re.DOTALL,
+)
+"""Words followed by a Maestro tempo sign in the same text (`Tranquillo qÈÁ¼¼`: `Tranquillo` in
+the text font, then quarter = 100 in Maestro). 0xC8 is Maestro's equals sign, no letter of these
+texts' words; NotePad 2012 writes the words and a `<metronome>`."""
+
+
+def _split_tempo_tail(text: str) -> tuple[str, MetronomeMark | None]:
+    """`text` as its words and the tempo sign that ends it, if one does."""
+    found = _TEMPO_TAIL.match(text)
+    if found is None:
+        return text, None
+    mark = parse_metronome(found.group(2).encode("latin-1"))
+    return (found.group(1), mark) if mark is not None else (text, None)
+
+
+_MAX_TEMPO = 400
+_MAX_LABEL = 2
+
+
+def _is_rehearsal_label(printed: str) -> bool:
+    """Is this text, which has a frame, a rehearsal mark rather than framed words?
+
+    A `.mus` stores a rehearsal mark's letter as plain text and says only that there is a frame
+    around it (`DT` flag 0x08, `De`). One or two characters (`A`, `12`, `1.`) are a label, more
+    (`Vers 1`, `Solo`) are words: so NotePad 2012 has them, 3,419 of 3,419.
+    """
+    return 0 < len(printed) <= _MAX_LABEL and any(c.isalnum() for c in printed)
+
+
+def staff_expressions_by_entry(document: EnigmaDocument) -> dict[int, tuple[Expression, ...]]:
+    """Staff expressions (ETF `ED`): markings attached to one entry, keyed by entry number.
+
+    A `staffExprAssign` names the same definition and text as a score expression
+    (`measExprAssign.textExprID`): `ED(0,1460) 4 -3 -171` is expression 4, offset (-3, -171). It
+    belongs to an entry rather than a measure, so it sits on that note. A rehearsal mark is not
+    read here (its label is a measure property), and nor is an entry that no staff places.
+    """
+    categories = _categories(document)
+    definitions = _definitions(document)
+    shapes = _definitions(document, _SHAPE_DEF)
+    texts = _texts(document)
+    out: dict[int, list[Expression]] = {}
+    for record in document.details.of_tag(_STAFF_ASSIGN):
+        high = field_int(record.attrs.get("cmper1"))
+        low = field_int(record.attrs.get("cmper2"))
+        entry = None if high is None or low is None else (high << 16) | low
+        expr_id = field_int(record.fields.get("textExprID"))
+        if entry is None:
+            continue
+        if expr_id is None:
+            played = _playback(shapes.get(field_int(record.fields.get("shapeExprID")) or 0))
+            if played is not None and _plays(played):
+                out.setdefault(entry, []).append(played)
+            continue
+        definition = definitions.get(expr_id)
+        found = texts.get(expr_id)
+        if definition is None or (found is not None and found.is_rehearsal):
+            continue
+        category = categories.get(field_int(definition.fields.get("categoryID")), "")
+        items = _expressions(definition, found, None, category)
+        if items:
+            out.setdefault(entry, []).extend(items)
+    return {entry: tuple(items) for entry, items in out.items()}
 
 
 def _rehearsal_labels(
@@ -294,13 +476,16 @@ def _letter(position: int) -> str:
     return letters
 
 
-def _staffed(document: EnigmaDocument) -> set[tuple[int, int]]:
+def _staffed(
+    document: EnigmaDocument, placed_staves: set[int] | None = None
+) -> set[tuple[int, int]]:
     """(measure, expression id) pairs already assigned to a real staff.
 
     A score expression is drawn once; where the document also assigns the same
     expression to a staff in that measure, the score-wide copy is redundant.
     """
     out: set[tuple[int, int]] = set()
+    known = {field_int(r.attrs.get("cmper")) for r in document.others.of_tag("staffSpec")}
     for record in document.others.of_tag(_ASSIGN):
         if "part" in record.attrs:
             continue
@@ -308,6 +493,14 @@ def _staffed(document: EnigmaDocument) -> set[tuple[int, int]]:
         measure = field_int(record.attrs.get("cmper"))
         expr_id = field_int(record.fields.get("textExprID"))
         if staff is None or staff < 0 or measure is None or expr_id is None:
+            continue
+        if staff and placed_staves is not None and staff not in placed_staves:
+            # A copy on a staff no part is made from (a part file keeps the whole score's marks)
+            # shows nothing, so the score-wide copy beside it is not redundant.
+            continue
+        if staff and known and staff not in known:
+            # A staff-list number no `DC` defines (file 118: 41), not a staff: it does not
+            # stand for the score-wide copy beside it, which NotePad prints (`Vers I`).
             continue
         out.add((measure, expr_id))
     return out
@@ -327,9 +520,9 @@ def _categories(document: EnigmaDocument) -> dict[int | None, str]:
     return out
 
 
-def _definitions(document: EnigmaDocument) -> dict[int, Record]:
+def _definitions(document: EnigmaDocument, tag: str = _DEF) -> dict[int, Record]:
     out: dict[int, Record] = {}
-    for record in document.others.of_tag(_DEF):
+    for record in document.others.of_tag(tag):
         if "part" in record.attrs:
             continue
         cmper = field_int(record.attrs.get("cmper"))
@@ -381,6 +574,17 @@ class _Text:
     is_rehearsal: bool
     """The text is the `^rehearsal()` insert, so the label has to be worked out."""
 
+    metronome: MetronomeMark | None = None
+    """A `.mus` tempo mark set in a music font (`enigma.metronome`)."""
+
+    symbol: bool = False
+    """A `.mus` text of one glyph set in a music-symbol font. One that names no dynamic (the
+    fermata `u`, the tempo-change signs, the accent `S`) is a sign, not a word
+    (`mus_document._in_symbol_font`)."""
+
+    literal: bool = False
+    """A `.mus` text of punctuation in a text font: printed as words, not taken for a glyph."""
+
 
 def _texts(document: EnigmaDocument) -> dict[int, _Text]:
     """Expression number -> what its text record says.
@@ -400,5 +604,23 @@ def _texts(document: EnigmaDocument) -> dict[int, _Text]:
             printed=plain_text(markup),
             in_music_font=bool(_MUSIC_FONT.search(markup)),
             is_rehearsal=bool(_REHEARSAL.search(markup)),
+            symbol=record.fields.get("symbol") == "1",
+            literal=record.fields.get("literal") == "1",
+            metronome=_read_metronome(str(record.fields.get("metronome") or "")),
         )
     return out
+
+
+def _read_metronome(field: str) -> MetronomeMark | None:
+    """The `;`-joined mark `mus_document._metronome_field` stores in an expression record."""
+    if not field:
+        return None
+    unit, dots, per_minute, unit2, dots2, parentheses = field.split(";")
+    return MetronomeMark(
+        unit,
+        int(dots),
+        int(per_minute) if per_minute else None,
+        unit2 or None,
+        int(dots2),
+        parentheses == "1",
+    )

@@ -1,4 +1,11 @@
+> The current reference for the `.mus` format is [`mus-spec.md`](mus-spec.md); this file holds background and evidence.
+
 # The transposition octave: where it is, and why Finale does not need it
+
+> **Superseded in part (2026-12-15).** Section 3's rule -- the interval's folded octaves -- was key
+> blind and wrong for any transposing staff whose concert tonic carries the written tonic across a C;
+> the xylophone exemption was wrong too. The rule is now `7 * ((tonic + interval) // 7)` and is
+> adjudicated against NotePad's own export, see `docs/DECISIONS.md` (2026-12-15).
 
 This project recorded, for several sessions, that a `.mus` "cannot supply the transposition octave"
 and that 2,491 written pitches therefore came out an octave wrong. The first half is true and is now
@@ -112,3 +119,21 @@ because the comparison lines a D4 up against a D5.
 
 So a `.mus` gives the same written pitch as its `.musx` on every transposing staff in the corpus.
 The octave was never missing from it, and no `UNTRANSLATED` entry is needed for transposition.
+
+## 6. Round 10 (2026-12-26): what else moves a written octave
+
+Measured on all 7,395 NotePad exports (r9 baseline), per matched part, as the octave-multiple
+difference between our note and NotePad's at the same measure and onset. The cause of the 224
+files with `pitch < 0.99` or `notes < 0.9` (83 octave, 5 other shifts; the rest are notes, voices
+and part order, not pitch):
+
+| cause | parts / files | where it is in the bytes |
+| --- | --- | --- |
+| 8va / 8vb lines | ~180 parts, ~75 files | `Sx` type 5 (8va, MusicXML `down`) and type 4 (8vb, `up`): staff `+6`, measure `+8`, EDU `u32` at `+10`; the end's measure `+38`, EDU `+40`. NotePad writes the notes under a line at their *sounding* pitch (+12 / -12) and the line as `<octave-shift size="8">`. Shape counts equal the exports' line counts in 7,331 of 7,395 files |
+| upward transposition under 1 octave (E-flat clarinet, interval -2) | 29 parts | the 2026-12-15 rule applies to upward intervals too: `7 * ((tonic + interval) // 7)`, so concert C or D (tonic 0, 1) gives -7 and E and up 0 |
+| tenor-voice word 0x?0F9 at `IS+20` | 3 files | read as interval 3, alteration -7 it was dropped (`_MAX_ALTERATION`); NotePad writes an octave `<transpose>` and the pitch an octave below the stored one, exactly what the octave word 0x0E40 gets |
+| 8-below clef (character 86), no transposition | 17 staves | written as stored; the old rule of the second clef byte `IS+13` lowered them (wrong in 17 of 18). Character 86 is a G clef |
+
+Left over: file 2815 and file 2809 (staff 4 with `IS+23` = 0x80, NotePad 8-9 semitones below the
+stored pitch, cause not found), and file 3513, where NotePad exports a
+B-flat clarinet whose staff stores no transposition word.

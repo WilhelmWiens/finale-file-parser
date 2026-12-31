@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from finale_file_parser.enigma import blast
+from finale_file_parser.enigma import blast, mus_entries
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.mus_entries import (
     harm_lev_octave_shift,
@@ -338,3 +338,120 @@ def test_a_labelled_pool_that_is_not_entry_slots_raises(tmp_path: Path) -> None:
     path.write_bytes(_dcl_file(b"\x01\x02\x03", "big"))
     with pytest.raises(CorruptScoreError, match="does not tile as entry slots"):
         read_mus_entries(path)
+
+
+def test_a_deleted_entry_slot_is_skipped_not_fatal() -> None:
+    """A `.mus` is written in place: a deleted entry keeps its number and loses the rest."""
+    live = _entry_slot(1, dura=1024, flag=SETBIT | NOTEBIT, notes=[(48, SETBIT)])
+    free = (7).to_bytes(4, "little") + bytes(SLOT - 4)
+    other = _entry_slot(9, dura=512, flag=SETBIT | NOTEBIT, notes=[(80, SETBIT)])
+    pool = live + free + other
+    assert mus_entries._looks_like_entry_pool(pool)
+    records = mus_entries._read_pool(pool, "little")
+    assert [r.attrs["entnum"] for r in records] == ["1", "9"]
+
+
+def test_a_pool_of_nothing_but_free_slots_is_not_an_entry_pool() -> None:
+    """Sniffing must not accept a zeroed stream as the entry pool."""
+    assert not mus_entries._looks_like_entry_pool(bytes(SLOT * 3))
+
+
+def test_a_slot_without_setbit_and_with_content_still_fails() -> None:
+    live = _entry_slot(1, dura=1024, flag=SETBIT | NOTEBIT, notes=[(48, SETBIT)])
+    broken = _entry_slot(2, dura=1024, flag=NOTEBIT, notes=[(48, SETBIT)])
+    assert not mus_entries._looks_like_entry_pool(live + broken)
+
+
+def _three_note_entry(entnum: int) -> bytes:
+    """An entry of three notes: a first slot and one continuation slot (index 1)."""
+    first = _entry_slot(
+        entnum,
+        dura=1024,
+        flag=SETBIT | NOTEBIT,
+        notes=[(0x0010, SETBIT), (0x0020, SETBIT), (0x0030, SETBIT)],
+    )
+    cont = _slot(
+        entnum, 1, (0x0030).to_bytes(2, "little") + SETBIT.to_bytes(4, "little") + b"\x00" * 26
+    )
+    return first + cont
+
+
+def _orphan(entnum: int, index: int, trailer: bytes = b"\x80\x05") -> bytes:
+    """A continuation slot left behind when notes were removed: no notes, only the trailer."""
+    return _slot(entnum, index, bytes(SLOT - 6 - len(trailer)) + trailer)
+
+
+def test_an_orphaned_continuation_slot_is_skipped_only_by_the_lenient_walk() -> None:
+    """Removing notes from an entry leaves its last continuation slot behind, cleared."""
+    second = _entry_slot(2, dura=512, flag=SETBIT | NOTEBIT, notes=[(80, SETBIT)])
+    pool = _three_note_entry(1) + _orphan(1, 2) + second
+    assert not mus_entries._looks_like_entry_pool(pool)
+    assert mus_entries._looks_like_entry_pool(pool, lenient=True)
+    records = mus_entries._read_pool(pool, "little", lenient=True)
+    assert [r.attrs["entnum"] for r in records] == ["1", "2"]
+
+
+@pytest.mark.parametrize(
+    "orphan",
+    [
+        _slot(1, 2, (0x0040).to_bytes(2, "little") + bytes(SLOT - 8)),  # still holds a note
+        _orphan(5, 2),  # another entry's number
+        _orphan(1, 3),  # not the next slot index
+    ],
+)
+def test_a_continuation_slot_that_is_not_an_orphan_stays_rejected(orphan: bytes) -> None:
+    second = _entry_slot(2, dura=512, flag=SETBIT | NOTEBIT, notes=[(80, SETBIT)])
+    pool = _three_note_entry(1) + orphan + second
+    assert not mus_entries._looks_like_entry_pool(pool, lenient=True)
+
+
+def test_a_stale_deleted_slot_with_no_notes_is_skipped_by_the_lenient_walk() -> None:
+    """A deleted entry may keep a link or a duration; SETBIT and the note count are gone."""
+    live = _entry_slot(1, dura=1024, flag=SETBIT | NOTEBIT, notes=[(48, SETBIT)])
+    stale = _entry_slot(7, dura=0x20, flag=0, notes=[])
+    other = _entry_slot(9, dura=512, flag=SETBIT | NOTEBIT, notes=[(80, SETBIT)])
+    pool = live + stale + other
+    assert not mus_entries._looks_like_entry_pool(pool)
+    records = mus_entries._read_pool(pool, "little", lenient=True)
+    assert [r.attrs["entnum"] for r in records] == ["1", "9"]
+
+
+def test_a_slot_without_setbit_that_still_counts_notes_is_rejected_even_leniently() -> None:
+    live = _entry_slot(1, dura=1024, flag=SETBIT | NOTEBIT, notes=[(48, SETBIT)])
+    broken = _entry_slot(2, dura=1024, flag=NOTEBIT, notes=[(48, SETBIT)])
+    assert not mus_entries._looks_like_entry_pool(live + broken, lenient=True)
+
+
+def test_a_rest_moved_off_the_midline_is_marked_and_still_counts_its_note(tmp_path: Path) -> None:
+    """NOTEBIT clear, FLOATREST clear: the typed reader keeps the note (as the `.musx` does), the
+    record says `positionedRest` so a MusicXML writer can make it a rest."""
+    pool = (
+        _entry_slot(1, dura=512, flag=SETBIT, notes=[(0x0000, SETBIT)])
+        + _entry_slot(2, dura=512, flag=SETBIT | NOTEBIT, notes=[(0x0000, SETBIT)])
+        + _pool(150)
+    )
+    path = tmp_path / "positioned.mus"
+    path.write_bytes(_mus_file(pool))
+    records = read_mus_entry_records(path)
+    assert "positionedRest" in records[0].fields
+    assert records[0].fields["numNotes"] == "1"
+    assert "positionedRest" not in records[1].fields
+    assert not read_mus_entries(path)[0].is_rest
+
+
+def test_the_second_voice_bits_are_surfaced(tmp_path: Path) -> None:
+    """`CNTLRBIT` (V2 launch) and `CNTLBIT` (voice 2 note) mark a second voice that sounds with the
+    launching entry; `to_ir` needs both to give it its own voice."""
+    pool = (
+        _entry_slot(1, dura=1024, flag=SETBIT | 0x20000000, notes=[])
+        + _entry_slot(2, dura=512, flag=SETBIT | NOTEBIT | 0x10000000, notes=[(0x0000, SETBIT)])
+        + _entry_slot(3, dura=512, flag=SETBIT | NOTEBIT, notes=[(0x0000, SETBIT)])
+        + _pool(150)
+    )
+    path = tmp_path / "v2.mus"
+    path.write_bytes(_mus_file(pool))
+    records = read_mus_entry_records(path)
+    assert "v2Launch" in records[0].fields
+    assert "voice2" in records[1].fields
+    assert "v2Launch" not in records[2].fields
+    assert "voice2" not in records[2].fields

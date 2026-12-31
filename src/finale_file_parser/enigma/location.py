@@ -190,6 +190,7 @@ def locate_entries(doc: EnigmaDocument) -> dict[int, tuple[EntryLocation, ...]]:
     entries_by_num = {_int(e.attrs.get("entnum"), "entnum"): e for e in doc.entries.of_tag("entry")}
     key_by_measure = effective_keys(doc)
 
+    unkeyed = unkeyed_staves(doc)
     placements = _Placements()
     for gfhold in doc.details.of_tag("gfhold"):
         # Score records only. A linked-part gfhold would place the same entries
@@ -207,7 +208,8 @@ def locate_entries(doc: EnigmaDocument) -> dict[int, tuple[EntryLocation, ...]]:
             raise MalformedScoreError(
                 f"gfhold places entries in measure {measure}, which has no measSpec key"
             )
-        key_signature = key_by_measure[measure]
+        # A staff that ignores the key reads its notes against C (`mus_document._INSTFLAG_NO_KEY`).
+        key_signature = 0 if staff in unkeyed else key_by_measure[measure]
         for layer, field_name in enumerate(_FRAME_FIELDS, start=1):
             frame_value = gfhold.fields.get(field_name)
             if not isinstance(frame_value, str) or frame_value in ("", "0"):
@@ -226,6 +228,15 @@ def locate_entries(doc: EnigmaDocument) -> dict[int, tuple[EntryLocation, ...]]:
             f"{len(orphans)} orphan entry(ies) not placed by any frame: {sorted(orphans)}"
         )
     return {entnum: tuple(places) for entnum, places in placements.by_entry.items()}
+
+
+def unkeyed_staves(doc: EnigmaDocument) -> set[int]:
+    """The staves whose notes ignore the key signature (`staffSpec` `noKey`)."""
+    return {
+        int(r.attrs["cmper"])
+        for r in doc.others.of_tag("staffSpec")
+        if "part" not in r.attrs and "noKey" in r.fields
+    }
 
 
 def effective_keys(doc: EnigmaDocument) -> dict[int, int]:

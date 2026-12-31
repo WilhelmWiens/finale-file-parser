@@ -35,6 +35,7 @@ from finale_file_parser.enigma.mus_others import (
     TAG_STAFF_SPEC,
     MusOther,
 )
+from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows
 from finale_file_parser.enigma.pitch import read_transposition
 from finale_file_parser.enigma.to_ir import build_score
 from finale_file_parser.enigma.tuplet import tuplets_by_entry
@@ -1055,3 +1056,258 @@ def test_the_tag_map_names_the_raw_tags_the_adapter_reads() -> None:
         "tupletDef": TAG_TUPLET_DEF,
         "lyrDataVerse": TAG_LYRIC_VERSE,
     }
+
+
+def test_a_row_era_staff_reads_its_transposition_as_two_signed_six_bit_fields() -> None:
+    """Words seen across 27,184 staves: 0x0042 B-flat, 0x8202 a ninth, 0x00BD A clarinet."""
+    from finale_file_parser.enigma.mus_document import _row_staff_transposition
+
+    def read(word: int) -> tuple[str | None, str | None]:
+        payload = bytes(20) + word.to_bytes(2, "little") + bytes(60)
+        fields = _row_staff_transposition(payload)
+        record = fields.get("transposition")
+        if record is None or isinstance(record, (str, tuple)):
+            return (None, None)
+        keysig = record.fields["keysig"]
+        assert not isinstance(keysig, (str, tuple))
+        adjust, interval = keysig.fields.get("adjust"), keysig.fields.get("interval")
+        return (str(adjust), str(interval) if interval is not None else None)
+
+    assert read(0x0000) == (None, None)
+    assert read(0x0042) == ("2", "1")
+    assert read(0x8202) == ("2", "8")
+    assert read(0x00BD) == ("-3", "2")  # clarinet in A: four-bit sign-magnitude would say -5
+    assert read(0x00FF) == ("-1", "3")  # French horn: four bits would say -7
+    assert read(0x0E40) == ("0", "-7")  # piccolo, sounds an octave higher
+
+
+def test_a_row_era_tenor_word_is_read_as_an_octave_staff() -> None:
+    """0x00F9 (interval 3, alteration -7) would push a flat key out of range; it sits on tenor
+    voices NotePad exports with an octave `<transpose>`, so it is read as interval -7."""
+    from finale_file_parser.enigma.mus_document import _row_staff_transposition
+
+    def fields(word: int) -> dict[str, object]:
+        return dict(_row_staff_transposition(bytes(20) + word.to_bytes(2, "little") + bytes(60)))
+
+    for word in (0x00F9, 0x20F9, 0xA0F9):  # the same fields with flag bits set
+        keysig = fields(word)["transposition"].fields["keysig"].fields  # type: ignore[attr-defined]
+        assert (keysig["adjust"], keysig["interval"]) == ("0", "-7"), hex(word)
+    # Real words that do not satisfy 4 * alteration = interval (mod 7) are still read.
+    for word in (0x0042, 0x00BD, 0x00FF, 0x0E40, 0x8202, 0x0002, 0x00C2, 0x4FFF):
+        assert fields(word), hex(word)
+    # ...but only an interval that agrees with the alteration may choose an octave (0x0F02 on
+    # file 3865 is interval -4, alteration +2).
+    keysig = fields(0x0F02)["transposition"].fields["keysig"].fields  # type: ignore[attr-defined]
+    assert dict(keysig) == {"adjust": "2"}
+    keysig = fields(0x0580)["transposition"].fields["keysig"].fields  # type: ignore[attr-defined]
+    assert dict(keysig) == {"adjust": "0", "interval": "22"}
+
+
+def _u16s(*values: int) -> bytes:
+    return b"".join(value.to_bytes(2, "little") for value in values)
+
+
+def test_a_composite_time_signature_is_summed_from_its_tl_and_tu_records() -> None:
+    """MS +8 bit 0x40: `divbeat` numbers a `TL` record. 2 quarters + 1 eighth = 5 eighths."""
+    from finale_file_parser.enigma.mus_document import _composite_time
+
+    meas = _u16s(0, 0, 2, 31, 0x40, 0x0001) + bytes(4)
+    rows = MusRows(
+        others={
+            ("TL", 31): MusRowRecord(tag="TL", cmper=31, payload=_u16s(1024, 1, 512, 1, 0, 0)),
+            ("TU", 31): MusRowRecord(tag="TU", cmper=31, payload=_u16s(2, 0, 1, 1, 0, 1)),
+        },
+        byte_order="little",
+    )
+    assert _composite_time(rows, meas) == {
+        "beats": "5",
+        "divbeat": "512",
+        "compositeGroups": "2:1024+1:512",
+    }
+    plain = _u16s(0, 0, 2, 31, 0, 0x0001) + bytes(4)
+    assert _composite_time(rows, plain) == {}
+    assert _composite_time(MusRows(byte_order="little"), meas) == {}  # no TL record
+
+
+def test_a_composite_time_signature_without_tu_counts_beats_of_the_first_unit() -> None:
+    from finale_file_parser.enigma.mus_document import _composite_time
+
+    meas = _u16s(0, 0, 9, 12, 0x40, 0x0001) + bytes(4)
+    rows = MusRows(
+        others={("TL", 12): MusRowRecord(tag="TL", cmper=12, payload=_u16s(512, 1, 0, 0, 0, 0))},
+        byte_order="little",
+    )
+    assert _composite_time(rows, meas) == {
+        "beats": "9",
+        "divbeat": "512",
+        "compositeGroups": "9:512",
+    }
+
+
+def _block(
+    body: str,
+    *,
+    size: int = 12,
+    align: int = 0x28,
+    x: int = 0,
+    fonts: int = 1,
+    literal: bool = True,
+) -> adapter._PageBlock:
+    return adapter._PageBlock(body=body, literal=literal, size=size, align=align, x=x, fonts=fonts)
+
+
+def test_credits_are_read_only_from_labelled_lines() -> None:
+    blocks = [
+        _block("Text: Anna Muster Musik: Karl Fr. Beispiel", align=0x14),
+        _block("Deutsch: A. Möwe Satz: B. Meier", align=0x14),
+        _block("Melodie: Meister unbekannt"),
+        _block("Arr. A. E."),  # a later arranger: the first one wins
+        _block("Emil Muster", align=0x14),  # a bare name could be either
+    ]
+    assert adapter._page_credits(blocks) == {
+        "lyricist": "Anna Muster",
+        "composer": "Karl Fr. Beispiel",
+        "arranger": "B. Meier",
+    }
+
+
+def test_a_credit_in_a_second_font_is_not_read() -> None:
+    """A Cyrillic font read as Latin letters looks like a name: `Arr.: F Gthtgbcxbr`."""
+    assert adapter._page_credits([_block("Arr.: F Gthtgbcxbr", fonts=2)]) == {}
+
+
+def test_text_und_melodie_names_both_roles() -> None:
+    assert adapter._page_credits([_block("Text und Melodie: E. M. Muster")]) == {
+        "lyricist": "E. M. Muster",
+        "composer": "E. M. Muster",
+    }
+
+
+def test_the_title_skips_part_names_numbers_and_right_aligned_blocks() -> None:
+    blocks = [
+        _block("Violine I", size=24, align=0x00),
+        _block("Song", size=22),
+        _block("Nr. 7", size=30, align=0x14),
+        _block("V 7", size=35, align=0x00, x=2050),
+    ]
+    assert adapter._page_title(blocks, {"violine i"}) == "Song"
+
+
+def test_the_work_number_is_a_nr_block_at_the_right_edge() -> None:
+    blocks = [
+        _block("Song", size=22),
+        _block("Lb. 21", align=0x14),
+        _block("Nr. 7", align=0x00, x=2144),
+        _block("Nr. 9", align=0x14),
+    ]
+    assert adapter._page_work_number(blocks) == "Nr. 7"
+    assert adapter._page_work_number([_block("Nr. 7")]) == ""  # centred: not the book number
+    assert adapter._page_work_number([_block("Nr. 7 und 8", align=0x14)]) == ""
+
+
+def test_a_title_insert_outranks_a_smaller_literal_line() -> None:
+    """The biggest block is File Info's placeholder: the file has no literal title."""
+    blocks = [_block("", size=24, literal=False), _block("Cello", size=22, align=0x00)]
+    assert adapter._page_title(blocks, set()) == ""
+
+
+def test_the_numeric_markup_size_is_four_hex_digits_each_plus_one() -> None:
+    raw = "^\x86\x01\x01\x02\x01Title"  # 0x0010 = 16 points
+    assert adapter._markup_size(raw.encode("latin-1").decode("cp1252"), "cp1252") == 16
+    assert adapter._markup_size("^size(14)Title", "cp1252") == 14
+    assert adapter._markup_size("Title", "cp1252") == 0
+
+
+def _assign(expr: int, staff: int) -> Record:
+    return Record(
+        tag="measExprAssign",
+        attrs={"cmper": "1", "inci": str(expr)},
+        text="",
+        fields={"textExprID": str(expr), "staffAssign": str(staff)},
+    )
+
+
+def _hold(staff: int, frame: bool) -> Record:
+    fields = {"frame1": "1"} if frame else {}
+    return Record(tag="gfhold", attrs={"cmper1": str(staff), "cmper2": "1"}, text="", fields=fields)
+
+
+def _expr_rows() -> MusRows:
+    def definition(expr: int, kind: int) -> MusRowRecord:
+        return MusRowRecord(tag="DT", cmper=expr, payload=_u16s(0, 0, 0, 0, 0, kind << 8))
+
+    staves = {("IS", n): MusRowRecord(tag="IS", cmper=n, payload=bytes(12)) for n in (1, 2)}
+    return MusRows(
+        others={
+            **staves,
+            ("DT", 1): definition(1, 0x10),  # tempo word
+            ("DT", 2): definition(2, 0x08),  # rehearsal mark
+            ("DT", 3): definition(3, 0x00),  # dynamic
+            ("DT", 4): definition(4, 0x20),  # other text (rit.)
+        },
+        byte_order="little",
+    )
+
+
+def test_cp1251_text_is_recognised_inside_its_markup() -> None:
+    """A title block names its font in ASCII; those letters must not outvote the text."""
+    raw = "^font(Times New Roman,8192)^size(24)^efx(plain)Образец строки^end".encode("cp1251")
+    latin = raw.decode("cp1252")
+    assert adapter._cyrillic_if_that_reads_better(raw, latin).endswith("Образец строки^end")
+    german = "^font(Times New Roman,8192)Grüße aus Köln".encode("cp1252")
+    assert adapter._cyrillic_if_that_reads_better(german, german.decode("cp1252")).endswith("Köln")
+
+
+def test_short_cp1251_text_whose_letters_all_look_french_is_still_cyrillic() -> None:
+    raw = "^font(Times New Roman,8396) О примере -2-".encode("cp1251")
+    assert adapter._cyrillic_if_that_reads_better(raw, raw.decode("cp1252")).endswith(
+        "О примере -2-"
+    )
+    french = "^font(Times,0) Été à côté".encode("cp1252")
+    assert adapter._cyrillic_if_that_reads_better(french, french.decode("cp1252")).endswith("côté")
+
+
+def test_the_copyright_insert_is_an_empty_word_when_file_info_has_none() -> None:
+    # `^\u2039` (0x8B) is the copyright insert; its font prefix is markup, the rest is shown
+    block = adapter._PageBlock(
+        body="",
+        literal=False,
+        size=10,
+        align=0x28,
+        x=0,
+        fonts=1,
+        raw="^\u2026\x01\x01\x01\x03^\u2039 Verlag Musterton",
+    )
+    assert adapter._filled(block, {}) == "Verlag Musterton"
+    assert adapter._filled(block, {"copyright": "Mein Verlag"}) == "Mein Verlag Verlag Musterton"
+    alone = adapter._PageBlock(
+        body="", literal=False, size=10, align=0x28, x=0, fonts=1, raw="^\u2039"
+    )
+    assert adapter._filled(alone, {}) == ""
+
+
+def test_cp1251_words_among_latin_words_are_cyrillic() -> None:
+    from finale_file_parser.enigma.mus_document import _decode
+
+    raw = b"nr. 111 " + "пример строки".encode("cp1251")
+    assert _decode(raw, "cp1252") == "nr. 111 пример строки"
+    assert _decode("Über Größe".encode("cp1252"), "cp1252") == "Über Größe"
+
+
+def test_a_block_run_in_a_russian_charset_font_is_cp1251_and_the_others_keep_their_reading() -> (
+    None
+):
+    # `^font(name,N)`: N's low byte is the character set; 0xCC reads as Windows-1251 (NotePad
+    # writes `Пс. 134` for `Ïñ. 134`, and `fьr` for `für`); a charset-0 run is left alone.
+    raw = (
+        b"^font(Times New Roman,8396)^size(14)^efx(plain)"
+        + "Пс. 134".encode("cp1251")
+        + b"^font(Times New Roman,8192)^size(12)Percussion "
+        + "Für".encode("cp1252")
+    )
+    text = adapter._decode_block(raw, "cp1252", None)
+    assert "Пс. 134" in text and text.endswith("Percussion Für")
+    german = b"^font(Times New Roman,8192)^size(12)" + "Für".encode("cp1252")
+    assert adapter._decode_block(german, "cp1252", None).endswith("Für")
+    named = b"^font(Times New Roman,8396)" + "für".encode("cp1252")
+    assert adapter._decode_block(named, "cp1252", None).endswith("fьr")

@@ -23,11 +23,13 @@ knows nothing about either.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import Enum
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.text import plain_text
+from finale_file_parser.enigma.text_fonts import symbol_font_of_text
 
 __all__ = ["Lyric", "LyricKind", "Syllabic", "lyrics_by_entry", "verse_syllables"]
 
@@ -43,6 +45,16 @@ document uses one, so that path is exercised only by unit tests.
 """
 
 _HYPHEN = "-"
+_VERSE_NUMBER = re.compile(r"\d+\.")
+
+_WORDS = re.compile(r"[ \t\r\n]+")
+"""Where a syllable ends: ASCII whitespace, **not** the non-breaking space.
+
+Finale joins words with a non-breaking space into one syllable, so `1.<NBSP>Weiß` is a single
+syllable sung on one note -- the verse number rides on the first word. Across 7,397 files, with
+the text's tokens counted this way the highest syllable any note references equals the token count
+in 2,700 of 2,787 verses (97%); splitting on the NBSP as `str.split()` does is one syllable too
+many in 2,078 of them, which put the first word on the second note."""
 
 
 class LyricKind(Enum):
@@ -74,6 +86,12 @@ class Lyric:
     syllabic: Syllabic
     extend: bool
     """A word extension -- the line drawn under a held syllable (a melisma)."""
+
+    extend_length: int = 0
+    """The line's length in EVPUs where the file states one (the row-based eras), else 0."""
+
+    font: str = ""
+    """The font of a verse set in a music-symbol font (`New_1`: number-notation glyphs), else ''."""
 
 
 def verse_syllables(document: EnigmaDocument, kind: LyricKind, number: int) -> tuple[str, ...]:
@@ -133,7 +151,15 @@ def _resolve(
         text=text,
         syllabic=_syllabic(previous_continues, continues),
         extend="wext" in record.fields,
+        extend_length=field_int(record.fields.get("wext")) or 0,
+        font=_verse_font(document, kind, number),
     )
+
+
+def _verse_font(document: EnigmaDocument, kind: LyricKind, number: int) -> str:
+    """The symbol font a verse is set in, else ''."""
+    record = document.texts.get(kind.value, number)
+    return symbol_font_of_text(record.text) if record is not None else ""
 
 
 def _syllabic(after_hyphen: bool, before_hyphen: bool) -> Syllabic:
@@ -158,7 +184,19 @@ def _tokenise(
     if record is None:
         return ()
     out: list[tuple[str, bool]] = []
-    for word in plain_text(record.text).split():
+    for word in _WORDS.split(plain_text(record.text)):
+        if not word:
+            continue
+        if word.startswith(_HYPHEN):
+            # A hyphen that opens a word ("Zei - le", "im \xa0 -mer-zu") joins it to the syllable
+            # before and is no syllable of its own: the notes then take "Fol" and "ge" in turn,
+            # and NotePad shows them so (piece 7288: 85 syllables read as empty text;
+            # piece 4401: the last index never assigned). A lone NBSP stays one.
+            if out:
+                out[-1] = (out[-1][0], True)
+            word = word.lstrip(_HYPHEN)
+            if not word:
+                continue
         parts = word.split(_HYPHEN)
         # A trailing hyphen ("shin-") splits to ("shin", ""); the empty tail is
         # the mark that the word continues, not a syllable of its own.
@@ -167,7 +205,17 @@ def _tokenise(
             trailing = True
         else:
             trailing = False
+        # A doubled hyphen ("ge--we") leaves an empty part: not a syllable either (piece 7189,
+        # piece 6286, piece 6681: the last index never assigned).
+        parts = [part for part in parts if part]
         for position, part in enumerate(parts):
             last = position == len(parts) - 1
             out.append((part, trailing if last else True))
+    # "1. Mus-ter" with an ordinary space, and a range "1.-4.<NBSP>Ei-ne" anywhere: the notes
+    # take the syllable before the word and the one after it, never the number's own (30 of 30
+    # such verses in 7 files; the 2 ranges of piece 6726), and NotePad
+    # writes the word on the first note, with no "1.". So the number's index sings the word.
+    for at in range(len(out) - 1):
+        if _VERSE_NUMBER.fullmatch(out[at][0]) and (at == 0 or out[at][1]):
+            out[at] = out[at + 1]
     return tuple(out)

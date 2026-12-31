@@ -27,11 +27,13 @@ Bracket shapes are an enum this project has partial evidence for:
   are facts about the grammar of a score rather than about what this repertoire
   contains: a brace cannot span five staves or wrap another group, and a bracket
   can.
-* **8 is left unmapped.** All 20 sit nested inside another group and none is
-  named, which says it is a sub-group marker but not what it is drawn as —
-  MusicXML's `square` and `brace` are both consistent with that. The group is
-  still emitted, with its barline and extent; only the symbol is withheld, the
-  same way `enigma.articulations` declines to name a character it cannot place.
+* **2 is the ordinary bracket** -- Finale's own numbering lists "bracket with curved hooks" after
+  the thick line, before the piano brace. In the row-based eras (7,397 files) it spans one to four
+  staves and is the usual orchestral bracket of Finale 97 and 3.x, where 3 only ever spans two. The
+  2011 corpus this module was built on never used it, so it was not mapped there.
+* **8 is `square`.** All 20 sit nested inside another group in the 2011 corpus; a row-era `NG`
+  of type 8 is written by NotePad 2012 as `<group-symbol>square` (15 of 15 multi-staff ones whose
+  span could be placed, e.g. "Violine" over two violins inside the strings bracket).
 
 `groupBarlineStyle` is `group` where barlines run through the whole group, and
 absent otherwise. Only the positive is read: `.musx` writes nothing for the other
@@ -44,9 +46,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
-from finale_file_parser.enigma.text import plain_text, text_block
+from finale_file_parser.enigma.text import name_text, text_block
 
-__all__ = ["BRACKET_SYMBOLS", "StaffGroup", "staff_groups", "staff_order"]
+__all__ = ["BRACKET_SYMBOLS", "StaffGroup", "has_staff_list", "staff_groups", "staff_order"]
 
 _GROUP = "staffGroup"
 _INST_USED = "instUsed"
@@ -54,7 +56,7 @@ _SCORE_LIST = "0"
 """`staffGroup.cmper1` and `instUsed.cmper` both name an instrument list; 0 is
 the score's own. Every corpus group uses it."""
 
-BRACKET_SYMBOLS = {3: "brace", 6: "bracket"}
+BRACKET_SYMBOLS = {1: "line", 2: "bracket", 3: "brace", 6: "bracket", 8: "square"}
 """Finale bracket id -> MusicXML `<group-symbol>`.
 
 Deliberately partial; see the module docstring for what each rests on and why 8
@@ -79,6 +81,18 @@ class StaffGroup:
 
     name: str = ""
     abbreviation: str = ""
+
+    name_hidden: bool = False
+    """The source switches the group's name off (it is still the name of a merged piano part)."""
+
+    last_staff_named: bool = False
+    """The source says the group's last staff has a name of its own although `staff_names` does
+    not see it (a 2001-2005 file names its staves in `IN` records)."""
+
+
+def has_staff_list(document: EnigmaDocument) -> bool:
+    """Whether the document carries the score's own instrument list, as `staff_order` reads it."""
+    return any("part" not in r.attrs for r in document.others.all_with(_INST_USED, _SCORE_LIST))
 
 
 def staff_order(document: EnigmaDocument) -> tuple[int, ...]:
@@ -156,6 +170,8 @@ def staff_groups(document: EnigmaDocument) -> tuple[StaffGroup, ...]:
                 barline=record.fields.get("groupBarlineStyle") == _GROUP_BARLINE,
                 name=_name(document, record.fields.get("fullID")),
                 abbreviation=_name(document, record.fields.get("abbrvID")),
+                name_hidden=record.fields.get("nameHidden") == "true",
+                last_staff_named=record.fields.get("lastStaffNamed") == "true",
             )
         )
     # Outermost first, so an exporter opening groups in this order nests them
@@ -176,4 +192,4 @@ def _name(document: EnigmaDocument, field: object) -> str:
     number = field_int(field)
     if number is None or number == 0:
         return ""
-    return plain_text(text_block(document, number) or "")
+    return " ".join(name_text(text_block(document, number) or "").split())

@@ -151,3 +151,44 @@ def test_a_detail_without_an_assignment_is_ignored() -> None:
 def test_an_assignment_with_no_verse_text_is_dropped() -> None:
     doc = document(details=(assignment(2, 1, 1),))
     assert lyrics_by_entry(doc) == {}
+
+
+def test_a_non_breaking_space_joins_words_into_one_syllable() -> None:
+    """Finale sings `1.<NBSP>Ei-ne` with the number on the first word's note, not before it."""
+    doc = document(verses={1: "1. Ei-ne ist so"})
+    assert verse_syllables(doc, LyricKind.VERSE, 1) == ("1. Ei", "ne", "ist", "so")
+
+
+def test_ordinary_spaces_still_separate_syllables() -> None:
+    doc = document(verses={1: "Weiße Zei-le  auch\r\nwenn"})
+    assert verse_syllables(doc, LyricKind.VERSE, 1) == ("Weiße", "Zei", "le", "auch", "wenn")
+
+
+def test_a_verse_number_before_an_ordinary_space_sings_the_next_word() -> None:
+    """`1. Mus-ter` (plain space): the notes take indices 1, 3, 4, never 2, and NotePad writes
+    "Mus" on the first note without the number; so the number's index sings the word."""
+    doc = document(verses={1: "1. Mus-ter tes-te"})
+    assert verse_syllables(doc, LyricKind.VERSE, 1) == ("Mus", "Mus", "ter", "tes", "te")
+
+
+def test_a_verse_number_range_takes_the_word_after_it() -> None:
+    doc = document(verses={1: "1.-4.\xa0Ei-ne Zei-le"})
+    assert verse_syllables(doc, LyricKind.VERSE, 1) == ("4.\xa0Ei", "4.\xa0Ei", "ne", "Zei", "le")
+
+
+@pytest.mark.parametrize(
+    ("text", "syllables"),
+    [
+        ("Zei - le früh", ("Zei", "le", "früh")),  # a hyphen opening a word is no syllable
+        ("ge--we-sen ist", ("ge", "we", "sen", "ist")),  # nor is the gap of a doubled hyphen
+        ("-ab", ("ab",)),
+    ],
+)
+def test_stray_hyphens_take_no_syllable_index(text: str, syllables: tuple[str, ...]) -> None:
+    assert verse_syllables(document(verses={1: text}), LyricKind.VERSE, 1) == syllables
+
+
+def test_a_hyphen_opening_a_word_continues_the_syllable_before() -> None:
+    doc = document(verses={1: "Zei - le"}, details=(assignment(1, 1, 1), assignment(2, 1, 2)))
+    lyrics = lyrics_by_entry(doc)
+    assert [lyrics[1][0].syllabic, lyrics[2][0].syllabic] == [Syllabic.BEGIN, Syllabic.END]

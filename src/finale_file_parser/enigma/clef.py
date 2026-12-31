@@ -58,9 +58,20 @@ _CHARACTER_SIGNS = {
     38: ClefSign.G,
     63: ClefSign.F,
     66: ClefSign.C,
+    86: ClefSign.G,  # treble with an 8 below (`_CHARACTER_OCTAVES`)
+    116: ClefSign.F,  # bass with an 8 below
+    160: ClefSign.G,  # treble with an 8 above
+    139: ClefSign.SHAPE,  # percussion
+    214: ClefSign.SHAPE,  # percussion
 }
 """Maestro characters: '&' treble, '?' bass, 'B' the C clef. Confirmed for 38 and
 63, which are the only characters any corpus staff actually selects."""
+
+
+_CHARACTER_OCTAVES = {86: -1, 116: -1, 160: 1}
+"""Octave a clef character transposes by: 86 is the treble clef with an 8 below (tenor voice).
+Seen in one corpus file (file 5467, clef index 5, adjust -3), where NotePad 2012 exports
+`<sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change>`."""
 
 
 @dataclass(frozen=True)
@@ -81,6 +92,11 @@ class Clef:
     @property
     def is_shape(self) -> bool:
         return self.shape_id is not None
+
+    @property
+    def octave_change(self) -> int:
+        """Octaves the clef shifts what its staff shows: -1 for a clef with an 8 below."""
+        return _CHARACTER_OCTAVES.get(self.clef_char, 0) if self.clef_char is not None else 0
 
     @property
     def sign(self) -> ClefSign:
@@ -106,6 +122,12 @@ def _optional_int(record: Record, name: str) -> int | None:
         raise CorruptScoreError(f"clefDef {name}={raw!r} is not an integer") from exc
 
 
+def _clef_char(record: Record) -> int | None:
+    """The clef's character; a Mac file can store a high one sign-extended (0xFFD6 for 214)."""
+    char = _optional_int(record, "clefChar")
+    return char & 0xFF if char is not None and char >= 0xFF00 else char
+
+
 def clef_definitions(document: EnigmaDocument) -> dict[int, Clef]:
     """The document's clef table, keyed by index.
 
@@ -122,7 +144,7 @@ def clef_definitions(document: EnigmaDocument) -> dict[int, Clef]:
             continue
         out[index] = Clef(
             index=index,
-            clef_char=_optional_int(record, "clefChar"),
+            clef_char=_clef_char(record),
             adjust=_optional_int(record, "adjust") or 0,
             y_displacement=_optional_int(record, "clefYDisp") or 0,
             shape_id=_optional_int(record, "shapeID"),
@@ -144,7 +166,36 @@ def default_clefs(document: EnigmaDocument) -> dict[int, int]:
         raw = record.attrs.get("cmper")
         if raw is None:
             raise CorruptScoreError("staffSpec has no cmper")
-        out[int(raw)] = _optional_int(record, "defaultClef") or 0
+        shown = _optional_int(record, "setToClef")
+        out[int(raw)] = _optional_int(record, "defaultClef") or 0 if shown is None else shown
+    return out
+
+
+def _set_clefs(document: EnigmaDocument) -> dict[int, int]:
+    """Staves whose transposition sets the clef, which then holds in every measure."""
+    return {
+        int(record.attrs["cmper"]): clef
+        for record in document.others.of_tag(_STAFF_SPEC)
+        if "part" not in record.attrs and (clef := _optional_int(record, "setToClef")) is not None
+    }
+
+
+def mid_measure_clefs(
+    document: EnigmaDocument,
+) -> dict[tuple[int, int], tuple[tuple[int, int], ...]]:
+    """Clef changes inside a measure, as `(position in EDU, clef index)` by (staff, measure)."""
+    fixed = _set_clefs(document)
+    out: dict[tuple[int, int], tuple[tuple[int, int], ...]] = {}
+    for record in document.details.of_tag(_GFHOLD):
+        raw = record.fields.get("midClefs")
+        if "part" in record.attrs or not isinstance(raw, str):
+            continue
+        staff = int(record.attrs["cmper1"])
+        if staff not in fixed:
+            out[(staff, int(record.attrs["cmper2"]))] = tuple(
+                (int(position), int(clef))
+                for position, clef in (item.split(":") for item in raw.split(","))
+            )
     return out
 
 
@@ -156,6 +207,7 @@ def clefs_by_measure(document: EnigmaDocument) -> dict[tuple[int, int], int]:
     caller never has to distinguish "no clef" from "treble".
     """
     defaults = default_clefs(document)
+    fixed = _set_clefs(document)
     out: dict[tuple[int, int], int] = {}
     for record in document.details.of_tag(_GFHOLD):
         if "part" in record.attrs:
@@ -163,5 +215,7 @@ def clefs_by_measure(document: EnigmaDocument) -> dict[tuple[int, int], int]:
         staff = int(record.attrs["cmper1"])
         measure = int(record.attrs["cmper2"])
         clef = _optional_int(record, "clefID")
-        out[(staff, measure)] = defaults.get(staff, 0) if clef is None else clef
+        if clef is None:
+            clef = defaults.get(staff, 0)
+        out[(staff, measure)] = fixed.get(staff, clef)
     return out

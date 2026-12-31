@@ -50,6 +50,7 @@ def _clef(
         (TREBLE_CHAR, ClefSign.G),
         (BASS_CHAR, ClefSign.F),
         (C_CHAR, ClefSign.C),
+        (86, ClefSign.G),  # treble with an 8 below
         (999, ClefSign.UNKNOWN),
         (None, ClefSign.UNKNOWN),
     ],

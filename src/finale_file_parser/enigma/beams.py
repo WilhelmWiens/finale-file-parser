@@ -45,6 +45,8 @@ class BeamedNote:
     starts_group: bool
     """Enigma's `beam` bit: this entry opens a new group."""
 
+    is_grace: bool = False
+
 
 def beams_for(notes: Sequence[BeamedNote]) -> list[tuple[Beam, ...]]:
     """Beams for each note of one (staff, measure, layer), in playing order.
@@ -57,36 +59,60 @@ def beams_for(notes: Sequence[BeamedNote]) -> list[tuple[Beam, ...]]:
     for group in _groups(notes):
         if len(group) < 2:
             continue
-        levels = [_levels(notes[index]) for index in group]
+        # A rest under the beam carries the primary beam only, so it parts the others.
+        levels = [1 if notes[index].is_rest else _levels(notes[index]) for index in group]
         for level in range(1, max(levels) + 1):
             for start, end in _runs(levels, level):
                 _assign(out, group, levels, level, start, end)
+    for index, note in enumerate(notes):
+        if note.is_rest:
+            out[index] = ()
     return out
 
 
 def _groups(notes: Sequence[BeamedNote]) -> list[list[int]]:
-    """Indices of the notes in each beam group, in order."""
+    """Indices of the entries under each beam, in order: notes, and the rests between them.
+
+    The beam bit says where an entry is *not* joined to the one before, so a short rest
+    without it is passed over. A beam neither begins nor ends on a rest. Grace notes are
+    beamed among themselves and do not break the beam of the notes around them.
+    """
     groups: list[list[int]] = []
     current: list[int] = []
+    rests: list[int] = []
+    grace: list[int] = []
     for index, note in enumerate(notes):
-        if not _beamable(note):
-            current = []
+        if note.is_grace:
+            if not _beamable(note):
+                grace = []
+                continue
+            if note.starts_group or not grace:
+                grace = []
+                groups.append(grace)
+            grace.append(index)
             continue
-        if note.starts_group or not current:
-            current = []
-            groups.append(current)
-        current.append(index)
+        grace = []
+        if not _beamable(note):
+            current, rests = [], []
+        elif note.is_rest:
+            if note.starts_group:
+                current, rests = [], []
+            elif current:
+                rests.append(index)
+        else:
+            if note.starts_group or not current:
+                current = []
+                groups.append(current)
+            else:
+                current.extend(rests)
+            rests = []
+            current.append(index)
     return groups
 
 
 def _beamable(note: BeamedNote) -> bool:
-    """A rest breaks a group here.
-
-    MusicXML can beam over a rest and Finale can draw one, but Enigma's bit
-    says where groups *start*, not where they survive a rest -- so treating a
-    rest as a break is the reading the data supports.
-    """
-    return not note.is_rest and note.written_duration <= _EIGHTH * 2 and _levels(note) >= 1
+    """A note or rest short enough to stand under a beam."""
+    return note.written_duration <= _EIGHTH * 2 and _levels(note) >= 1
 
 
 def _levels(note: BeamedNote) -> int:
@@ -96,7 +122,7 @@ def _levels(note: BeamedNote) -> int:
     is written 3/16 and beams once, like the eighth it is.
     """
     base = note.written_duration * (1 << note.dots) / ((1 << (note.dots + 1)) - 1)
-    if base <= 0 or base > _EIGHTH:
+    if base <= 0 or base > _EIGHTH or base.numerator != 1:  # no note value: a hidden entry
         return 0
     count = 0
     while base <= _EIGHTH:

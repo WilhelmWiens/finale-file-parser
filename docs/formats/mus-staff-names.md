@@ -1,3 +1,5 @@
+> The current reference for the `.mus` format is [`mus-spec.md`](mus-spec.md); this file holds background and evidence.
+
 # `.mus` staff names: what is established, and the one link still missing
 
 A `.mus` has been recorded as unable to supply staff names, which also blocks group names and would

@@ -1,3 +1,5 @@
+> The current reference for the `.mus` format is [`mus-spec.md`](mus-spec.md); this file holds background and evidence.
+
 # `.mus` (Enigma Binary File) — reverse-engineering notes
 
 **Status:** shipped reader, with active research on the untranslated fields listed in
@@ -1799,3 +1801,21 @@ The 97 stem-matched `.mus`/`.musx` pairs are the key asset: the `.musx` decodes 
 (structure + text) that serves as the oracle for both cracking the LZSS variant and validating the
 decoded records. Same-stem is not a guarantee of identical content, so prefer pairs with many
 confirmed text hits when using them as ground truth.
+
+## Clefs in the row eras (Finale 98-2006)
+
+| where | meaning |
+|---|---|
+| `IS+12` (u8) | the staff's clef index (`defaultClef`): in force before the first frame hold |
+| `IS+13` (u8) | the transposition's clef, used only with bit 15 of `IS+20` ("set to clef"), then in every measure |
+| `GF+0` (u16; 3.x: `+2`) | clef index at that measure |
+| `^95(65534)` | clef table, 18-byte entries (`adjust` +0, `clefChar` +2); absent in Finale 3.x/98/2000, whose clefs are the program's |
+
+Program table, `index: (adjust, character)`: 0 (-10, 38), 1 (-4, 66), 2 (-2, 66), 3 (2, 63), 4 (-10, 214),
+5 (-3, 86), 6 (9, 116), 7 (0, 63), 8 (-12, 38), 9 (0, 66), 10 (-6, 66), 11 (-8, 66), 12 (-10, 139),
+13 (-17, 160), 14 (-5, 230).
+
+`GF+2` (3.x: `GF+8`) bit 10 (`0x0400`) makes the clef word (`GF+0`, 3.x `GF+2`) the number of a clef list, `CE(n)`, instead of a clef: 12-byte
+slots, `clef` u16 at +0, `position` u16 (EDU) at +2, vertical offset s16 at +4 (0 except on a clef moved by
+hand: -7, -3, 3 in 7 slots of the collection), percent at +6. The first slot (position 0) opens
+the measure, the others are clef changes inside it.

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
+from dataclasses import replace
 from fractions import Fraction
+from typing import Any
 
 import pytest
 from defusedxml import ElementTree as DET
@@ -14,13 +17,19 @@ from finale_file_parser.ir import (
     Ending,
     Event,
     Expression,
+    Jump,
+    Layout,
     Lyric,
     Measure,
+    PageGeometry,
+    PageText,
     Part,
     PartGroup,
     Pitch,
     Score,
+    SystemGeometry,
     TimeSignature,
+    TupletMark,
     Voice,
 )
 
@@ -151,6 +160,27 @@ def test_attributes_are_emitted_only_where_they_change() -> None:
     assert measures[1].find("attributes") is None, "unchanged attributes must not repeat"
 
 
+@pytest.mark.parametrize(
+    ("time", "expected"),
+    [
+        (TimeSignature(7, 4, groups=((3, 4), (4, 4))), [("beats", "3+4"), ("beat-type", "4")]),
+        (
+            TimeSignature(5, 8, groups=((2, 4), (1, 8))),
+            [("beats", "5"), ("beat-type", "8")],
+        ),
+        (TimeSignature(6, 8), [("beats", "6"), ("beat-type", "8")]),
+    ],
+)
+def test_a_composite_time_signature_keeps_its_grouping(
+    time: TimeSignature, expected: list[tuple[str, str]]
+) -> None:
+    measure = Measure(number=1, voices=(Voice(number=1, events=(_note(),)),), time=time)
+    root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+    element = root.find("./part/measure/attributes/time")
+    assert element is not None
+    assert [(child.tag, child.text) for child in element] == expected
+
+
 def test_second_voice_is_preceded_by_a_backup() -> None:
     measure = Measure(
         number=1,
@@ -185,16 +215,46 @@ def test_a_lyric_is_emitted_with_its_syllabic_and_text() -> None:
     assert "<text>ho</text>" in xml
 
 
-def test_a_word_extension_emits_extend() -> None:
-    score = _score(
-        Event(
-            duration=Fraction(1, 4),
-            written_duration=Fraction(1, 4),
-            pitches=(Pitch(step="C", alteration=0, octave=4),),
-            lyrics=(Lyric(number=1, text="ah", syllabic="single", extend=True),),
-        )
+def _held(*events: Event) -> list[str]:
+    root = ET.fromstring(to_musicxml(_score(*events)))
+    return [
+        ",".join(f"{e.get('type')}" for e in note.findall("lyric/extend"))
+        for note in root.iter("note")
+    ]
+
+
+def _sung(*lyrics: Lyric, rest: bool = False) -> Event:
+    return Event(
+        duration=Fraction(1, 4),
+        written_duration=Fraction(1, 4),
+        pitches=() if rest else (Pitch(step="C", alteration=0, octave=4),),
+        lyrics=lyrics,
     )
-    assert "<extend />" in to_musicxml(score).decode()
+
+
+def test_a_word_extension_runs_over_the_notes_it_holds() -> None:
+    """start on the syllable, continue through the held notes, stop on the last."""
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    assert _held(_sung(sung), _sung(), _sung()) == ["start", "continue", "stop"]
+
+
+def test_a_word_extension_over_one_held_note_starts_and_stops_there() -> None:
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    assert _held(_sung(sung), _sung()) == ["start", "stop"]
+
+
+def test_a_word_extension_ends_at_a_rest_or_the_next_syllable() -> None:
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    other = Lyric(number=1, text="oh", syllabic="single")
+    assert _held(_sung(sung), _sung(), _sung(rest=True), _sung()) == ["start", "stop", "", ""]
+    assert _held(_sung(sung), _sung(), _sung(other), _sung()) == ["start", "stop", "", ""]
+
+
+def test_a_syllable_with_nothing_to_extend_over_gets_no_line() -> None:
+    """A bare <extend/> would be drawn to the end of the system."""
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    assert _held(_sung(sung)) == [""]
+    assert _held(_sung(sung), _sung(rest=True)) == ["", ""]
 
 
 def test_a_chord_sings_its_syllable_once() -> None:
@@ -489,10 +549,39 @@ def test_an_ordinary_rest_is_not_marked_as_a_measure_rest() -> None:
     assert note.findtext("type") == "quarter"
 
 
+def test_a_jump_is_written_behind_the_notes_with_its_sound_and_a_sign_before_them() -> None:
+    jumps = (
+        Jump(sign="segno", sound=(("segno", "1"),)),
+        Jump("To Coda", sound=(("tocoda", "9"), ("time-only", "3")), at_end=True),
+        Jump(sound=(("fine", "yes"),), at_end=True),
+    )
+    measure = Measure(number=1, voices=(Voice(number=1, events=(_note(),)),), directions=jumps)
+    element = _tree(Score(parts=(Part(id="P1", name="Flute", measures=(measure,)),))).find(
+        "./part/measure"
+    )
+    assert element is not None
+    tags = [child.tag for child in element]
+    assert tags == ["attributes", "direction", "note", "direction", "sound"]
+    sign, jump = element.findall("direction")
+    assert sign.find("./direction-type/segno") is not None
+    assert [d.find("sound").attrib for d in (sign, jump)] == [
+        {"segno": "1"},
+        {"tocoda": "9", "time-only": "3"},
+    ]
+    assert element.find("sound").attrib == {"fine": "yes"}
+
+
+def test_an_ending_keeps_its_stored_text_and_is_hidden_where_the_staff_hides_it() -> None:
+    start = Ending(numbers=(1, 2), type="start", text="1.+2.", hidden=True)
+    xml = to_musicxml(_score(_note(), endings=(start, Ending((1, 2), "stop")))).decode()
+    assert '<ending number="1,2" type="start" print-object="no">1.+2.</ending>' in xml
+    assert '<ending number="1,2" type="stop"' in xml and ">1., 2.<" not in xml
+
+
 def test_a_measure_direction_is_written_above_before_the_notes() -> None:
     """A direction placed after the notes reads as belonging to the next bar."""
     measure = Measure(
-        number=1, voices=(Voice(number=1, events=(_note(),)),), directions=("D.C. al Fine",)
+        number=1, voices=(Voice(number=1, events=(_note(),)),), directions=(Jump("D.C. al Fine"),)
     )
     score = Score(parts=(Part(id="P1", name="Flute", measures=(measure,)),))
     element = _tree(score).find("./part/measure")
@@ -663,3 +752,814 @@ def test_a_rehearsal_mark_is_not_words() -> None:
     assert direction.findtext("./direction-type/rehearsal") == "A"
     assert direction.find("./direction-type/words") is None
     assert prints_as_words(mark) is False
+
+
+def test_a_word_extension_with_a_length_holds_about_that_many_notes() -> None:
+    """54 EVPUs is about one note, 136 about two: the line does not run to the end of the part."""
+    short = Lyric(number=1, text="ah", syllabic="single", extend=True, extend_length=54)
+    longer = Lyric(number=1, text="ah", syllabic="single", extend=True, extend_length=136)
+    assert _held(_sung(short), _sung(), _sung(), _sung()) == ["start", "stop", "", ""]
+    assert _held(_sung(longer), _sung(), _sung(), _sung()) == ["start", "continue", "stop", ""]
+
+
+def _hidden_after(*events: Event) -> list[bool]:
+    root = ET.fromstring(to_musicxml(_score(*events)))
+    return [
+        any(lyric.get("print-object") == "no" for lyric in note.findall("lyric"))
+        for note in root.iter("note")
+    ]
+
+
+def test_a_capped_extension_line_is_ended_by_a_hidden_lyric_on_the_next_note() -> None:
+    """MuseScore ends a line only where the verse's next lyric begins, whatever `stop` says."""
+    short = Lyric(number=1, text="ah", syllabic="single", extend=True, extend_length=54)
+    assert _hidden_after(_sung(short), _sung(), _sung()) == [False, False, True]
+
+
+def test_an_extension_line_that_ends_naturally_needs_no_hidden_lyric() -> None:
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    other = Lyric(number=1, text="oh", syllabic="single")
+    assert _hidden_after(_sung(sung), _sung(), _sung(other)) == [False, False, False]
+
+
+def test_an_extension_line_stops_at_a_double_bar() -> None:
+    """The chorus starts after a double bar: a verse's line must not run into it."""
+    sung = Lyric(number=2, text="mir", syllabic="single", extend=True)
+    first = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(_sung(sung), _sung())),),
+        barline_style="light-light",
+    )
+    second = Measure(number=2, voices=(Voice(number=1, events=(_sung(), _sung())),))
+    root = ET.fromstring(
+        to_musicxml(Score(parts=(Part(id="P1", name="Flute", measures=(first, second)),)))
+    )
+    notes = list(root.iter("note"))
+    types = [[e.get("type") for e in n.findall("lyric/extend")] for n in notes]
+    assert types == [["start"], ["stop"], [], []]
+    assert any(n.get("print-object") == "no" for n in notes[2].findall("lyric"))
+
+
+def test_a_verse_number_is_moved_before_its_note() -> None:
+    """The leading "1." of each verse is shifted left; the same text later in a verse is not."""
+    number = Lyric(number=1, text="1.", syllabic="single")
+    word = Lyric(number=1, text="Weiß", syllabic="single")
+    later = Lyric(number=1, text="2.", syllabic="single")
+    root = ET.fromstring(to_musicxml(_score(_sung(number), _sung(word), _sung(later))))
+    shifts = [lyric.get("relative-x") for lyric in root.iter("lyric")]
+    assert shifts == ["-20", None, None]
+
+
+def test_a_placeholder_part_name_is_empty_so_no_label_is_printed() -> None:
+    """MuseScore ignores `print-object="no"` on a part name; an empty name hides the label."""
+    measure = Measure(number=1, voices=(Voice(number=1, events=(_sung(),)),))
+    score = Score(
+        parts=(
+            Part(id="P1", name="Staff 1", measures=(measure,)),
+            Part(id="P2", name="Flute", measures=(measure,)),
+        )
+    )
+    root = ET.fromstring(to_musicxml(score))
+    assert [p.text for p in root.iter("part-name")] == [None, "Flute"]
+
+
+def test_a_control_character_in_text_never_reaches_the_xml() -> None:
+    """XML 1.0 cannot hold it; one stray byte would make MuseScore refuse the whole file."""
+    measure = Measure(number=1, voices=(Voice(number=1, events=(_sung(),)),))
+    score = Score(
+        parts=(Part(id="P1", name="Horn\x10\x01 1", measures=(measure,)),),
+        title="Tuba\x04 2",
+    )
+    root = ET.fromstring(to_musicxml(score))
+    assert root.findtext("work/work-title") == "Tuba 2"
+    assert root.findtext("part-list/score-part/part-name") == "Horn 1"
+
+
+def _slur_marks(*events: Event) -> list[list[tuple[str, int]]]:
+    root = ET.fromstring(to_musicxml(_score(*events)))
+    return [
+        [(s.get("type") or "", int(s.get("number") or 0)) for s in note.findall("notations/slur")]
+        for note in root.iter("note")
+    ]
+
+
+def _with_slurs(*marks: tuple[str, int]) -> Event:
+    return Event(
+        duration=Fraction(1, 4),
+        written_duration=Fraction(1, 4),
+        pitches=(Pitch(step="C", alteration=0, octave=4),),
+        slurs=marks,
+    )
+
+
+def test_overlapping_slurs_get_different_numbers_and_sequential_ones_reuse_them() -> None:
+    assert _slur_marks(
+        _with_slurs(("start", 7)),
+        _with_slurs(("start", 9)),
+        _with_slurs(("stop", 7)),
+        _with_slurs(("stop", 9), ("start", 11)),
+        _with_slurs(("stop", 11)),
+    ) == [[("start", 1)], [("start", 2)], [("stop", 1)], [("stop", 2), ("start", 1)], [("stop", 1)]]
+
+
+def test_a_slur_that_never_closes_is_dropped() -> None:
+    assert _slur_marks(_with_slurs(("start", 3)), _with_slurs()) == [[], []]
+
+
+def test_a_fermata_is_its_own_notation_not_an_articulation() -> None:
+    event = Event(
+        duration=Fraction(1, 4),
+        written_duration=Fraction(1, 4),
+        pitches=(Pitch(step="C", alteration=0, octave=4),),
+        articulations=("fermata", "accent"),
+    )
+    root = ET.fromstring(to_musicxml(_score(event)))
+    notations = root.find(".//notations")
+    assert notations is not None
+    assert [c.tag for c in notations] == ["fermata", "articulations"] or [
+        c.tag for c in notations
+    ] == ["articulations", "fermata"]
+    articulations = notations.find("articulations")
+    assert articulations is not None
+    assert [c.tag for c in articulations] == ["accent"]
+
+
+def test_composer_lyricist_and_arranger_are_creators() -> None:
+    from dataclasses import replace
+
+    score = replace(_score(_note()), composer="A", lyricist="B", arranger="C")
+    creators = {c.get("type"): c.text for c in _tree(score).iter("creator")}
+    assert creators == {"composer": "A", "lyricist": "B", "arranger": "C"}
+
+
+def test_the_work_number_precedes_the_work_title() -> None:
+    from dataclasses import replace
+
+    work = _tree(replace(_score(_note()), title="Song", work_number="Nr. 8")).find("work")
+    assert work is not None
+    assert [(c.tag, c.text) for c in work] == [("work-number", "Nr. 8"), ("work-title", "Song")]
+
+
+def test_wedge_ends_snap_to_notes_and_a_final_stop_follows_the_notes() -> None:
+    from finale_file_parser.ir import Wedge
+
+    notes = [_note() for _ in range(4)]
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=tuple(notes)),),
+        wedges=(
+            Wedge("crescendo", 1, Fraction(422, 4096)),  # just after the first note: snaps to it
+            Wedge("stop", 1, Fraction(3900, 4096)),  # past the last note: the measure's end
+        ),
+    )
+    root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+    children = [c.tag for c in root.find("part/measure")]
+    wedges = list(root.iter("wedge"))
+    assert [w.get("type") for w in wedges] == ["crescendo", "stop"]
+    assert children.index("direction") < children.index("note")
+    assert children[-1] == "direction"  # the stop comes after the notes
+    assert all(d.find("offset") is None for d in root.iter("direction"))
+
+
+def test_overlapping_wedges_on_one_staff_get_different_numbers() -> None:
+    from finale_file_parser.enigma.document import EnigmaDocument, OthersPool, Pool, Record
+    from finale_file_parser.enigma.hairpins import wedges_by_measure
+
+    def hairpin(n: int, start: int, end: int) -> Record:
+        return Record(
+            tag="hairpin",
+            attrs={"cmper": str(n)},
+            text="",
+            fields={
+                "kind": "crescendo",
+                "staff": "1",
+                "startMeasure": str(start),
+                "startEdu": "0",
+                "endMeasure": str(end),
+                "endEdu": "0",
+            },
+        )
+
+    empty = Pool(records=())
+    document = EnigmaDocument(
+        version="",
+        header=empty,
+        mappings=empty,
+        options=empty,  # type: ignore[arg-type]
+        others=OthersPool(records=(hairpin(1, 1, 3), hairpin(2, 2, 4))),
+        details=empty,  # type: ignore[arg-type]
+        entries=empty,  # type: ignore[arg-type]
+        texts=empty,  # type: ignore[arg-type]
+    )
+    wedges = wedges_by_measure(document)
+    assert [(w.kind, w.number) for w in wedges[(1, 1)]] == [("crescendo", 1)]
+    assert [(w.kind, w.number) for w in wedges[(1, 2)]] == [("crescendo", 2)]
+
+
+def test_a_wedge_start_never_moves_before_the_stop_it_follows() -> None:
+    """Dotted halves: a diminuendo from 1.4 quarters would floor to 0, before the stop at 1.5."""
+    from finale_file_parser.ir import Wedge
+
+    long = _note(duration=Fraction(3, 8), written_duration=Fraction(3, 8), dots=1)
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(long, long)),),
+        wedges=(
+            Wedge("crescendo", 1, Fraction(0)),
+            Wedge("stop", 1, Fraction(1400, 4096)),
+            Wedge("diminuendo", 1, Fraction(1450, 4096)),
+            Wedge("stop", 1, Fraction(3000, 4096)),
+        ),
+    )
+    root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+    ends = [
+        (d.find("direction-type/wedge").get("type"), d.findtext("offset"))
+        for d in root.iter("direction")
+    ]
+    assert ends == [("crescendo", None), ("stop", "3"), ("diminuendo", "3"), ("stop", None)]
+
+
+def test_hairpins_meeting_in_one_measure_get_different_numbers() -> None:
+    from finale_file_parser.enigma.document import EnigmaDocument, OthersPool, Pool, Record
+    from finale_file_parser.enigma.hairpins import wedges_by_measure
+
+    def hairpin(kind: str, start: int, end: int) -> Record:
+        return Record(
+            tag="hairpin",
+            attrs={"cmper": str(start)},
+            text="",
+            fields={
+                "kind": kind,
+                "staff": "1",
+                "startMeasure": "1",
+                "startEdu": str(start),
+                "endMeasure": "1",
+                "endEdu": str(end),
+            },
+        )
+
+    empty = Pool(records=())
+    document = EnigmaDocument(
+        version="",
+        header=empty,
+        mappings=empty,
+        options=empty,  # type: ignore[arg-type]
+        others=OthersPool(
+            records=(hairpin("crescendo", 0, 1400), hairpin("diminuendo", 1450, 3000))
+        ),
+        details=empty,  # type: ignore[arg-type]
+        entries=empty,  # type: ignore[arg-type]
+        texts=empty,  # type: ignore[arg-type]
+    )
+    numbers = {(w.kind, w.number) for w in wedges_by_measure(document)[(1, 1)]}
+    assert numbers == {("crescendo", 1), ("diminuendo", 2), ("stop", 1), ("stop", 2)}
+
+
+def test_two_hairpins_over_one_held_note_both_span_it() -> None:
+    """A whole note: the diminuendo is not pushed to the measure's end, where it would vanish."""
+    from finale_file_parser.ir import Wedge
+
+    whole = _note(duration=Fraction(1, 1), written_duration=Fraction(1, 1))
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(whole,)),),
+        wedges=(
+            Wedge("crescendo", 1, Fraction(0)),
+            Wedge("stop", 1, Fraction(1800, 4096)),
+            Wedge("diminuendo", 2, Fraction(2000, 4096)),
+            Wedge("stop", 2, Fraction(3900, 4096)),
+        ),
+    )
+    root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+    starts = [w for w in root.iter("wedge") if w.get("type") != "stop"]
+    assert [(w.get("type"), w.get("number")) for w in starts] == [
+        ("crescendo", "1"),
+        ("diminuendo", "2"),
+    ]
+
+
+def test_a_chord_symbol_is_written_before_its_note() -> None:
+    from finale_file_parser.ir import Harmony
+
+    harmony = Harmony("B", -1, "minor-seventh", text="m7", bass_step="E", bass_alter=-1)
+    root = _tree(_score(_note(harmonies=(harmony,))))
+    measure = root.find("part/measure")
+    assert measure is not None
+    children = [child.tag for child in measure]
+    assert children.index("harmony") < children.index("note")
+    node = measure.find("harmony")
+    assert node is not None
+    assert node.findtext("root/root-step") == "B"
+    assert node.findtext("root/root-alter") == "-1"
+    kind = node.find("kind")
+    assert kind is not None
+    assert (kind.text, kind.get("text")) == ("minor-seventh", "m7")
+    assert node.findtext("bass/bass-step") == "E"
+    assert node.findtext("bass/bass-alter") == "-1"
+
+
+def _laid_out_score() -> Score:
+    def measure(number: int, **kwargs: object) -> Measure:
+        return Measure(
+            number=number,
+            voices=(Voice(number=1, events=(_note(),)),),
+            **kwargs,  # type: ignore[arg-type]
+        )
+
+    layout = Layout(
+        page=PageGeometry(
+            height=3367, width=2381, top=186, left=217, bottom=30, right=117, percent=50
+        ),
+        systems=(
+            SystemGeometry(first_measure=1, top=0, above=227, percent=100),
+            SystemGeometry(first_measure=2, top=0, above=340, percent=100),
+        ),
+        system_starts=(1, 2),
+        staff_gap=129,
+        page_text=(PageText(text="Title", x=-48, y=185, size=22, align="center"),),
+    )
+    part = Part(
+        id="P1",
+        name="Flute",
+        measures=(measure(1, width=600), measure(2, new_system=True), measure(3, new_page=True)),
+    )
+    return Score(parts=(part,), layout=layout)
+
+
+def test_layout_off_is_the_export_of_a_score_without_layout() -> None:
+    plain = Score(
+        parts=tuple(
+            Part(
+                id=p.id,
+                name=p.name,
+                measures=tuple(Measure(number=m.number, voices=m.voices) for m in p.measures),
+            )
+            for p in _laid_out_score().parts
+        )
+    )
+    assert to_musicxml(_laid_out_score(), layout=False) == to_musicxml(plain)
+
+
+def test_layout_on_writes_defaults_credit_breaks_and_widths() -> None:
+    root = _tree(_laid_out_score())
+    assert root.findtext("./defaults/scaling/millimeters") == "4.23"
+    assert root.findtext("./defaults/page-layout/page-height") == "2805.83"
+    assert root.findtext("./defaults/page-layout/page-margins/left-margin") == "180.83"
+    assert root.findtext("./defaults/staff-layout/staff-distance") == "53.75"
+    credit = root.find("./credit/credit-words")
+    assert credit is not None
+    assert credit.text == "Title"
+    assert credit.get("justify") == "center"
+    measures = root.findall("./part/measure")
+    # 600 EVPU is 250 tenths, and the piece's first measure also holds the clef, key (none) and
+    # time signature NotePad counts into a system's first width: 41 + 30 tenths
+    assert measures[0].get("width") == "321"
+    assert measures[0].find("print") is None
+    assert measures[1].find("print") is not None
+    assert measures[1].find("print").get("new-system") == "yes"
+    assert measures[2].find("print").get("new-page") == "yes"
+    # print is the first child, as the schema requires
+    assert measures[1][0].tag == "print"
+
+
+def test_a_smaller_staff_height_shrinks_the_scaling_and_grows_the_page_in_tenths() -> None:
+    base = _laid_out_score()
+    assert base.layout is not None
+    small = Score(
+        parts=base.parts,
+        layout=Layout(
+            page=PageGeometry(height=3367, width=2381, percent=100),
+            systems=(SystemGeometry(first_measure=1, staff_height=82),),
+        ),
+    )
+    root = _tree(small)
+    assert root.findtext("./defaults/scaling/millimeters") == "7.23"  # 82 / 288 inch
+    assert root.findtext("./defaults/page-layout/page-height") == "1642.44"  # 3367 * 40 / 82
+    # measure widths keep the nominal 40 / 96 (NotePad does too)
+    assert root.find("./part/measure").get("width") == "321"
+
+
+def test_the_page_margins_are_those_of_the_second_page_when_there_is_one() -> None:
+    page = PageGeometry(
+        height=2880, width=2880, top=144, left=100, bottom=144, right=144,
+        later_margins=(144, 288, 144, 144),
+    )  # fmt: skip
+    layout = Layout(page=page, systems=(SystemGeometry(first_measure=1),))
+    root = _tree(Score(parts=_laid_out_score().parts, layout=layout))
+    assert root.findtext("./defaults/page-layout/page-margins/left-margin") == "120"  # 288 evpu
+
+
+def test_a_page_without_margins_still_writes_them_as_zero() -> None:
+    layout = Layout(page=PageGeometry(height=2880, width=2880), systems=())
+    root = _tree(Score(parts=_laid_out_score().parts, layout=layout))
+    assert root.findtext("./defaults/page-layout/page-margins/top-margin") == "0"
+
+
+def test_a_score_with_no_layout_exports_the_same_either_way() -> None:
+    score = _score(_note())
+    assert to_musicxml(score) == to_musicxml(score, layout=False)
+
+
+def test_a_tempo_tool_change_is_played_and_not_printed() -> None:
+    from finale_file_parser.ir import Tempo
+
+    root = _tree(_score(_note(), tempos=(Tempo(Fraction(0), 60.0), Tempo(Fraction(1, 4), 79.5))))
+    directions = root.findall("part/measure/direction")
+    assert [d.find("sound").get("tempo") for d in directions] == ["60", "79.5"]
+    assert root.find(".//metronome") is None
+    assert directions[0].findtext("direction-type/words") == ""
+    assert directions[0].find("offset") is None
+    assert directions[1].findtext("offset") is not None
+
+
+def test_a_staff_expression_is_written_before_its_note() -> None:
+    root = _tree(_score(_note(expressions=(Expression(text="a2", category=""),))))
+    measure = root.find("part/measure")
+    assert measure is not None
+    children = [child.tag for child in measure]
+    assert children.index("direction") < children.index("note")
+    assert measure.findtext("direction/direction-type/words") == "a2"
+
+
+def test_a_trill_mark_is_an_ornament() -> None:
+    root = _tree(_score(_note(ornaments=("trill-mark",))))
+    assert root.find("part/measure/note/notations/ornaments/trill-mark") is not None
+
+
+def test_layout_on_repeats_a_later_page_block_with_its_page_number() -> None:
+    score = _laid_out_score()
+    assert score.layout is not None
+    number = PageText(
+        text="- {page} -", x=0, y=10, size=12, align="center", first_page=2, bottom=True
+    )
+    score = replace(
+        score, layout=replace(score.layout, page_text=(*score.layout.page_text, number))
+    )
+    credits = [
+        (c.get("page"), c.findtext("credit-words"), c.find("credit-words").get("valign"))
+        for c in _tree(score).findall("./credit")
+    ]
+    assert credits == [("1", "Title", "top"), ("2", "- 2 -", "bottom")]
+    # NotePad types a block with the page-number insert, and only that one
+    types = [c.findtext("credit-type") for c in _tree(score).findall("./credit")]
+    assert types == [None, "page number"]
+
+
+def _grand(*, one_part: bool = True) -> Score:
+    def part(part_id: str, step: str, clef: str, line: int) -> Part:
+        measure = Measure(
+            number=1,
+            clef_sign=clef,
+            clef_line=line,
+            voices=(Voice(number=1, events=(_note(pitches=(Pitch(step, 4, 0),)),)),),
+        )
+        return Part(id=part_id, name="Piano" if part_id == "P1" else "Staff 2", measures=(measure,))
+
+    return Score(
+        parts=(part("P1", "C", "G", 2), part("P2", "E", "F", 4), part("P3", "G", "G", 2)),
+        groups=(PartGroup(part_ids=("P1", "P2"), symbol="brace", one_part=one_part),),
+    )
+
+
+def test_a_one_part_brace_pair_is_one_part_with_two_staves() -> None:
+    tree = _tree(_grand())
+    assert [p.get("id") for p in tree.findall("part")] == ["P1", "P3"]
+    assert len(tree.findall("part-list/score-part")) == 2
+    assert tree.find("part-list/part-group") is None
+    first = tree.find("part/measure")
+    assert first is not None
+    assert first.findtext("attributes/staves") == "2"
+    assert [(c.get("number"), c.findtext("sign")) for c in first.findall("attributes/clef")] == [
+        ("1", "G"),
+        ("2", "F"),
+    ]
+    assert [c.tag for c in first if c.tag in ("note", "backup")] == ["note", "backup", "note"]
+    assert [n.findtext("staff") for n in first.findall("note")] == ["1", "2"]
+    assert first.findtext("backup/duration") == first.findtext("note/duration")
+
+
+def test_a_single_staff_part_has_no_staff_numbers() -> None:
+    last = _tree(_grand()).findall("part")[1]
+    assert last.find("measure/attributes/staves") is None
+    assert last.find("measure/note/staff") is None
+    assert last.find("measure/attributes/clef").get("number") is None
+
+
+def test_a_pair_that_is_not_one_part_keeps_its_brace_and_two_parts() -> None:
+    tree = _tree(_grand(one_part=False))
+    assert len(tree.findall("part")) == 3
+    assert tree.find("part-list/part-group") is not None
+
+
+def test_grand_staff_can_be_turned_off() -> None:
+    tree = DET.fromstring(to_musicxml(_grand(), grand_staff=False).decode())
+    assert len(tree.findall("part")) == 3
+    assert tree.find("part-list/part-group") is not None
+
+
+def _with_text(*texts: PageText, **page: Any) -> Score:
+    score = _laid_out_score()
+    assert score.layout is not None and score.layout.page is not None
+    layout = replace(score.layout, page_text=texts, page=replace(score.layout.page, **page))
+    return replace(score, layout=layout)
+
+
+def _credits(score: Score) -> list[tuple[str | None, str | None]]:
+    return [(c.get("page"), c.findtext("credit-words")) for c in _tree(score).findall("./credit")]
+
+
+def test_a_3x_block_places_the_baseline_from_the_pos_margins_and_adds_the_ascent() -> None:
+    block = PageText(text="T", x=72, y=-75, size=20, align="left", baseline=True)
+    score = _with_text(block, percent=100, text_margins=(144, 144, 144, 144))
+    words = _tree(score).find("./credit/credit-words")
+    assert words is not None
+    per_paper = 40 / 96
+    assert float(words.get("default-x", "")) == round((144 + 72) * per_paper, 2)
+    expected = (3367 - 144 - 75) * per_paper + 0.91 * 20 * 4 * per_paper
+    assert abs(float(words.get("default-y", "")) - expected) < 0.01
+
+
+def test_a_3x_block_set_from_the_bottom_lifts_from_the_margin_and_sits_below_its_baseline() -> None:
+    # stored y 75 is 75 EVPU *above* the bottom margin; `default-y` is the foot of the box, 0.27 em
+    # below the baseline (piece 2087: 57 + 150 x 0.68 - 8.8 = 150.2 EVPU, NotePad 150.1)
+    block = PageText(text="Seite", x=0, y=75, size=12, align="center", bottom=True, baseline=True)
+    score = _with_text(block, percent=100, text_margins=(144, 144, 144, 144))
+    words = _tree(score).find("./credit/credit-words")
+    assert words is not None
+    per_paper = 40 / 96
+    expected = (144 + 75 - 0.27 * 12 * 4) * per_paper
+    assert abs(float(words.get("default-y", "")) - expected) < 0.01
+
+
+def test_a_block_off_the_paper_is_not_a_credit() -> None:
+    above = PageText(text="Twice", x=0, y=7680, size=24, align="center")
+    below = PageText(text="Seite 2", x=0, y=-3300, size=12, align="center")
+    on = PageText(text="Once", x=0, y=161, size=24, align="center")
+    assert _credits(_with_text(above, below, on)) == [("1", "Once")]
+
+
+def test_blocks_for_every_page_odd_pages_and_a_page_range() -> None:
+    every = PageText(text="E", x=0, y=0, size=10, align="left", first_page=0)
+    odd = PageText(text="O", x=0, y=0, size=10, align="left", first_page=0, parity=1)
+    ranged = PageText(text="R", x=0, y=0, size=10, align="left", first_page=2, last_page=2)
+    assert _credits(_with_text(every, odd, ranged)) == [
+        ("1", "E"),
+        ("1", "O"),
+        ("2", "E"),
+        ("2", "R"),
+    ]
+
+
+def test_an_alternating_block_is_left_on_even_pages_and_right_on_odd_ones() -> None:
+    number = PageText(
+        text="{page}", x=0, y=48, size=12, align="alternate", first_page=2, bottom=True
+    )
+    score = _with_text(number)
+    part = score.parts[0]
+    third = replace(part.measures[-1], number=4, new_page=True)
+    score = replace(score, parts=(replace(part, measures=(*part.measures, third)),))
+    words = [c.find("credit-words") for c in _tree(score).findall("./credit")]
+    assert [(w.get("justify"), w.text) for w in words if w is not None] == [
+        ("left", "2"),
+        ("right", "3"),
+    ]
+
+
+def test_words_over_the_music_are_not_credits_but_a_line_at_the_foot_is() -> None:
+    over = PageText(text="Solo", x=0, y=-500, size=10, align="left")
+    foot = PageText(text="(c)", x=0, y=-2900, size=10, align="left")
+    title = PageText(text="Title", x=0, y=-100, size=10, align="left")
+    score = _with_text(title, over, foot, percent=100)
+    assert _credits(score) == [("1", "Title"), ("1", "(c)")]
+
+
+def test_long_deep_blocks_and_note_labels_are_credits_over_the_music() -> None:
+    long_line = PageText(text="Deutsch: E. Beispiel", x=0, y=-1288, size=10, align="left")
+    label = PageText(text="Dis1 1/8", x=0, y=-1678, size=10, align="left")
+    short = PageText(text="tutti", x=0, y=-1288, size=10, align="left")
+    score = _with_text(long_line, label, short, percent=100)
+    assert _credits(score) == [("1", "Deutsch: E. Beispiel"), ("1", "Dis1 1/8")]
+
+
+def _with_systems(*texts: PageText, systems: int = 3) -> Score:
+    """Page 1 of 3 systems, each 793 EVPU apart, the first at 207 below the top margin."""
+    score = _with_text(*texts, percent=100)
+    assert score.layout is not None
+    row = tuple(
+        SystemGeometry(first_measure=1 + i, top=207 if i == 0 else 0, bottom=793)
+        for i in range(systems)
+    )
+    return replace(score, layout=replace(score.layout, systems=row, page_starts=()))
+
+
+def test_a_line_between_the_systems_is_words_but_a_line_under_the_last_system_is_a_credit() -> None:
+    between = PageText(
+        text="Hier steht eine erste Zeile, die etwas sagt", x=0, y=-1100, size=10, align="left"
+    )
+    under = PageText(
+        text="zwei - te Zei - le ge - trennt, mit Sil - ben", x=0, y=-2300, size=10, align="left"
+    )
+    title = PageText(text="Übung", x=0, y=100, size=24, align="center")
+    score = _with_systems(title, between, under)
+    assert _credits(score) == [
+        ("1", "Übung"),
+        ("1", "zwei - te Zei - le ge - trennt, mit Sil - ben"),
+    ]
+
+
+def test_a_short_word_between_the_first_system_and_400_evpu_stays_a_credit() -> None:
+    credit = PageText(text="Satz: E.M.", x=0, y=-300, size=10, align="left")
+    assert _credits(_with_systems(credit)) == [("1", "Satz: E.M.")]
+
+
+def _words(score: Score) -> list[tuple[str | None, str | None]]:
+    part = _tree(score).find("part")
+    assert part is not None
+    return [(m.get("number"), w.text) for m in part.findall("measure") for w in m.iter("words")]
+
+
+def test_a_dropped_block_is_written_as_words_of_the_top_part() -> None:
+    tutti = PageText(text="tutti", x=0, y=-1288, size=10, align="left")
+    score = _with_text(tutti, percent=100)
+    assert _credits(score) == []
+    assert "tutti" in [text for _, text in _words(score)]
+
+
+def test_systems_stacked_upward_make_a_title_above_them_words() -> None:
+    title = PageText(text="Kleine Übung hier", x=0, y=100, size=16, align="center")
+    foot = PageText(text="Verlag", x=0, y=50, size=8, align="left", bottom=True)
+    score = _with_systems(title, foot)
+    assert score.layout is not None
+    stacked = tuple(
+        replace(system, top_stored=91, bottom_stored=113) for system in score.layout.systems
+    )
+    score = replace(score, layout=replace(score.layout, systems=stacked))
+    assert _credits(score) == [("1", "Verlag")]
+    assert "Kleine Übung hier" in [text for _, text in _words(score)]
+
+
+def test_a_title_read_off_the_page_is_not_repeated_as_the_work_title() -> None:
+    score = _with_text(PageText(text="Title", x=0, y=0, size=10, align="left"))
+    derived = replace(score, title="Title", title_derived=True)
+    assert _tree(derived).find("work/work-title") is None
+    stored = replace(score, title="Title")
+    work_title = _tree(stored).find("work/work-title")
+    assert work_title is not None and work_title.text == "Title"
+    off = to_musicxml(derived, layout=False)
+    assert b"<work-title>Title</work-title>" in off
+
+
+def test_the_staff_scale_takes_the_last_placed_systems_reduction() -> None:
+    score = _laid_out_score()
+    assert score.layout is not None
+    systems = (
+        replace(score.layout.systems[0], percent=90),
+        replace(score.layout.systems[1], percent=100),
+    )
+    scaled = replace(score, layout=replace(score.layout, systems=systems))
+    full = replace(score, layout=replace(score.layout, systems=systems[::-1]))
+
+    def mm(s: Score) -> float:
+        return float(_tree(s).findtext("defaults/scaling/millimeters", ""))
+
+    assert mm(scaled) > mm(full)
+
+
+def _multi_rest_score() -> Score:
+    def part(name: str, count: int | None) -> Part:
+        bars = tuple(
+            Measure(
+                number=n,
+                voices=(Voice(number=1, events=(_note(),)),),
+                width=0 if n in (3, 4) else 300,
+                multi_rest=count if n == 2 else None,
+            )
+            for n in range(1, 6)
+        )
+        return Part(id=name, name=name, measures=bars)
+
+    return Score(parts=(part("P1", 3), part("P2", None)), layout=Layout())
+
+
+def test_a_multi_measure_rest_is_written_on_its_first_bar_as_notepad_does() -> None:
+    root = _tree(_multi_rest_score())
+    found = [
+        (m.get("number"), r.text)
+        for m in root.iterfind("part[1]/measure")
+        for r in m.iterfind("attributes/measure-style/multiple-rest")
+    ]
+    assert found == [("2", "3")]
+    assert root.find("part[2]//multiple-rest") is None
+    attributes = root.find("part[1]/measure[2]/attributes")
+    assert attributes is not None and [c.tag for c in attributes] == ["measure-style"]
+
+
+def test_the_multi_measure_rest_belongs_to_the_layout_option() -> None:
+    root = DET.fromstring(to_musicxml(_multi_rest_score(), layout=False).decode())
+    assert root.find(".//multiple-rest") is None
+
+
+def test_a_metronome_expression_is_a_printed_metronome_with_its_tempo() -> None:
+    from finale_file_parser.ir import MetronomeMark
+
+    mark = Expression(
+        text="q.=55", category="", metronome=MetronomeMark("quarter", 1, 55), tempo=83
+    )
+    root = _tree(_score(_note(), expressions=(mark,)))
+    direction = root.find("./part/measure/direction")
+    assert direction is not None
+    metronome = direction.find("./direction-type/metronome")
+    assert metronome is not None
+    assert metronome.get("print-object") is None
+    assert metronome.findtext("beat-unit") == "quarter"
+    assert metronome.find("beat-unit-dot") is not None
+    assert metronome.findtext("per-minute") == "55"
+    assert direction.find("./direction-type/words") is None
+    sound = direction.find("sound")
+    assert sound is not None
+    assert sound.get("tempo") == "83"
+    assert prints_as_words(mark) is False
+
+
+def test_a_once_only_metronome_is_not_repeated_on_the_second_staff() -> None:
+    grand = _grand()
+    from finale_file_parser.ir import MetronomeMark
+
+    note = MetronomeMark("quarter", 0, per_minute=112)
+    mark = Expression(text="", category="", metronome=note)
+    word = Expression(text="rit.", category="")
+    marks = tuple(replace(e, top_only=True) for e in (mark, word))
+    top = replace(
+        grand.parts[0], measures=(replace(grand.parts[0].measures[0], expressions=marks),)
+    )
+    first = _tree(replace(grand, parts=(top, *grand.parts[1:]))).find("part/measure")
+    assert first is not None
+    staves = [
+        d.findtext("staff")
+        for d in first.findall("direction")
+        if d.find("direction-type/words") is not None
+    ]
+    assert staves == ["1", "2"]
+    assert len(first.findall("direction/direction-type/metronome")) == 1
+
+
+def test_a_printed_signature_carries_its_symbol_and_visibility() -> None:
+    common = _tree(_score(_note(), time=TimeSignature(4, 4, symbol="common"))).find(".//time")
+    assert common is not None and common.get("symbol") == "common"
+    unseen = _tree(_score(_note(), time=TimeSignature(4, 4, hidden=True))).find(".//time")
+    assert unseen is not None and unseen.get("print-object") == "no"
+
+
+def test_an_uncounted_measure_is_implicit_and_a_counted_pickup_is_not() -> None:
+    """The source's numbering decides; the length only where it says nothing."""
+    four = TimeSignature(4, 4)
+    uncounted = _tree(_score(_note(), time=four, label="0", counted=False)).find(".//measure")
+    counted = _tree(_score(_note(), time=four, label="1")).find(".//measure")
+    silent = _tree(_score(_note(), time=four)).find(".//measure")
+    assert uncounted is not None and counted is not None and silent is not None
+    assert (uncounted.get("number"), uncounted.get("implicit")) == ("0", "yes")
+    assert (counted.get("number"), counted.get("implicit")) == ("1", None)
+    assert (silent.get("number"), silent.get("implicit")) == ("0", "yes")
+
+
+def test_a_tuplet_is_written_with_its_own_numbers_bracket_and_ends() -> None:
+    """Six in the time of four sixteenths, not three in two."""
+    sixteenth = Fraction(1, 16)
+    note = _note(
+        duration=Fraction(1, 24),
+        written_duration=sixteenth,
+        tuplet_ratio=Fraction(2, 3),
+        tuplet_counts=(6, 4, sixteenth),
+    )
+    start = TupletMark("start", bracket=True, show_number=False)
+    root = _tree(
+        _score(
+            replace(note, tuplets=(start,)),
+            *[note] * 4,
+            replace(note, tuplets=(TupletMark("stop"),)),
+        )
+    )
+    assert root.findtext(".//time-modification/actual-notes") == "6"
+    assert root.findtext(".//time-modification/normal-notes") == "4"
+    assert root.find(".//normal-type") is None
+    first, last = root.findall(".//tuplet")
+    assert (first.get("bracket"), first.get("show-number")) == ("yes", "none")
+    assert last.get("type") == "stop"
+
+
+def test_a_tuplet_counted_in_another_value_states_it() -> None:
+    """A quarter inside a triplet of eighths that lasts one quarter."""
+    start = TupletMark("start", actual=(3, EIGHTH), normal=(1, QUARTER))
+    root = _tree(
+        _score(
+            _note(
+                duration=Fraction(1, 6),
+                tuplet_ratio=Fraction(2, 3),
+                tuplet_counts=(3, 2, EIGHTH),
+                tuplets=(start,),
+            )
+        )
+    )
+    assert root.findtext(".//time-modification/normal-type") == "eighth"
+    assert root.findtext(".//tuplet/tuplet-actual/tuplet-type") == "eighth"
+    assert root.findtext(".//tuplet/tuplet-normal/tuplet-number") == "1"

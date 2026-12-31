@@ -1,3 +1,5 @@
+> The current reference for the `.mus` format is [`mus-spec.md`](mus-spec.md); this file holds background and evidence.
+
 # Expressions, and how a dynamic is written
 
 Status: **identified, and now named.** Measured 2026-08-15 against 401 corpus
@@ -89,11 +91,13 @@ than setting a level:
 | --- | --- | --- | --- |
 | `ê` | 0xEA | forte piano | `fp` |
 | `Z` | 0x5A | forzando | `fz` |
-| `S` | 0x53 | sforzando | *not claimed* |
-| `§` | 0xA7 | sforzato | *not claimed* |
+| `S` | 0x53 | sforzando | `sf` (from NotePad's `.mus` exports, 2026-12-19) |
+| `§` | 0xA7 | sforzato | `sfz` (same) |
 | `\x8d` | 0x8D | sforzato | *not claimed* |
 
-**Three are deliberately unnamed.** `§` and `\x8d` have the *same* `descStr`, so
+**One is deliberately unnamed.** (`S` and `§` are named from NotePad's exports of `.mus` files, see `docs/DECISIONS.md`, 2026-12-19; the file itself cannot say it.)
+
+The original reasoning, kept for the unnamed one: `§` and `\x8d` have the *same* `descStr`, so
 the file does not say which is which, and *sforzando* is written `sf` and `sfz`
 both. Naming them needs evidence this project does not have.
 
@@ -427,6 +431,22 @@ Measured across 1,794 records. These are *shapes*, not identifications — the
 | `+14` | 0 ×1275, 1 ×519 | flag |
 | `+18` | 1 ×921, 4 ×444, 0 ×410, 5 ×19 | small enum |
 
+**`+0` is a key into the text pool, in files that were edited.** It reads as a "plain counter" in a
+fresh file (`0x13, 0x14, 0x15`), and then it is the definition's number plus a constant. The pool
+text a definition prints is `+0 - K` for one `K` per file (`K` = 211 in the band-template family, 4 in piece 3058, 0 in
+piece 748). `K` is found from the dynamics (kind-0 definitions whose playback level
+is a graded level and whose pool text is that glyph). Once definitions were deleted or added the
+number and the key part ways: in file 1082 definitions 1-24 follow number + 3 and
+25-35 follow the key (`Lento`, `Tempo 1`, `Soli`, `Tutti` where the number gave `6`, `Lento`,
+`Risoluto`, `8`; NotePad prints `Soli` and `Tutti`), while in file 677 definition 42
+(key 254) prints the pool's text 42 (`Tempo di marcia`) and the key gives `Maestoso`. Definitions
+made after the pool was last numbered have keys past it (`Fröhlich` 44-46, keys 75-77: `D.C. al
+Fine`, a 1x/2x/3x text, `Fine`; piece 3058 20: `Pizz`); they print the next texts no
+key names. `mus_document._better_numbering` reads each definition both ways and keeps what fits its
+kind byte (+11: 0x08 rehearsal label, 0x10 tempo word, 0x20 other words), with the neighbours voting
+where both fit. Why the keys and the pool drift is **not** known. A tempo word's playback word
+(`+4`) is its tempo: `Moderato` 120, `Adagio` 70 (NotePad's `<sound tempo>`).
+
 **No offset holds the record's own cmper** — the best is 2.1%, which is noise.
 So `DT` carries no `textIDKey`-style pointer to its text, and the link to the
 `^expression(n)` section is likely positional. That is untested.
@@ -465,3 +485,61 @@ byte order.
 A third, learned the expensive way here: **read the fields the record already
 has before reaching for an external source.** `descStr` named all ten dynamics
 and was sitting in a record this project had been parsing for weeks.
+
+### The key is the pool number plus an offset that grows (round 9)
+
+In the files whose texts are in the pool, a `DT` row's first word is the pool text's number plus an offset
+(5 in piece 4836, 211 in the band template). The offset is not one constant for the file: it grows by the number of
+pool texts deleted below the key. In piece 4836 definitions 1-32 are 5 apart; the graded dynamics `f`, `P`, `p` of
+keys 94, 104, 114 are pool texts 51, 61, 71 (43 apart); keys 129-137 are texts 79-87 (50 apart), and the NotePad export
+reads definitions 61-64 as `ritenuto`, `tutti`, `a2`, `decresc.` (pool 84-87 = key - 50). One offset for the file
+(`enigma.mus_document._key_expression_texts`) gets the library and the first definitions right and the later ones wrong
+in some 330 files (593 of 13,233 single-mark measures checked against NotePad). Where the pool repeats the same texts
+as copies (piece 2970: one block of 14 words eleven times), the offset cannot be told from the words, and a fit by the
+dynamics alone lowered the score (see DECISIONS, round 9).
+
+### The key is a text block (round 12)
+
+The `DT` first word is the number of a `TX` row. `TX` +0 is the pool number and `TX` +24 (`uint16`) says
+what it numbers: `xp` = `^expression(N)`, `bl` = `^block(N)` (older files: a year-like number, expression text). See `mus_document._linked_expression_texts`;
+the offsets above are what deleted texts did to `key - number`.
+
+### Symbol fonts
+
+An inline `DT` text (no font command) takes its font from the low byte of the first word: 0 = Maestro in the library
+definitions, but any number can name a symbol font (`Petrucci` = 6 for the fermata `u` in file 3742, key `0x1C06`).
+
+### Tempo marks in a music font are `<metronome>` (round 9)
+
+A tempo text set in Maestro or Petrucci is a run of music-font bytes (`enigma.metronome`): the note glyph `q` (0x71), `k`
+(0x6B) the dot, 0xC8 the equals sign and the number as Maestro digit codes (0xBC `0`, 0xC1 `1`, 0xAA `2`, 0xA3 `3`,
+0xA2 `4`, 0xB0 `5`, 0xA4 `6`, 0xA6 `7`, 0xA5 `8`, 0xBB `9`; ASCII digits after 0xF2, which is `q =` in one glyph). `71 c8 c1 c1 aa`
+is `q = 112`, `71 6b c8 b0 b0` is `q. = 55`, `71 6b c8 71` is `q. = q` (two beat units, no number), `28 71 c8 a6 aa 29` is
+`(q = 72)`. NotePad exports them as `<metronome>` (`<beat-unit>`, `<beat-unit-dot/>`, `<per-minute>`, `parentheses="yes"`)
+with `<sound tempo>` = the definition's playback word times the first unit in quarters (`q. = 55`, playback 55: `tempo="83"`;
+`q. = q` at 86: 129). Every one of the 25 files checked reads off the digits the export has.
+
+### `ED` incidences: bit 15 of the last word
+
+An entry expression is five words `[id, x, y, 0, flags]`. Flags `0x8000` was set on 293 of 296 incidences in the 140-file set;
+the clear ones are not drawn and NotePad does not export them (file 4296: rehearsal letters A-E on notes,
+`0x8000` on five of nine, and those five are exactly the exported `<rehearsal>`s). A kind-8 definition with a lone letter or
+number is a rehearsal mark on an entry just as it is on a measure.
+
+### Maestro letter runs
+
+`sp` (0x73 0x70, playback 45) is exported as `<p/>` (`sound dynamics="50"`: 44 of 44 marks in 19 files); `fsp` as
+nothing (6 of 6).
+
+## 2001-2005 `.mus`: kind byte and pool tempo marks (2026-12-28)
+
+A `DT` definition whose kind byte has bit 0x10 plays a tempo (value = tempo). If its text resolves to a lone dynamics glyph, the
+text is not the one it prints, and it is not a dynamic. A tempo mark set in a music font may sit in the text pool with font or size
+commands inside the run (`q`, size command, `= 100`); the printed characters spell the mark (`enigma.metronome`).
+
+
+## `DC` staff lists, `RU` text repeats and `IS` byte 23 (2026-12-28)
+
+`DC`: `uint16` staff numbers. A first word `0xFFFF` is the top staff (printed once), and words after it are
+further places (`0xFFFE` bottom staff). `RU` +10 low byte 0: every staff. `IS` byte 23: bit 0x01 name not
+printed, bit 0x02 text repeats not shown, 0x02 with 0x08 also no score-wide marks.

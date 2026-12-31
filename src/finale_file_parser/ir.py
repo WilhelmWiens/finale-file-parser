@@ -20,18 +20,24 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 __all__ = [
+    "MetronomeMark",
     "Beam",
     "Ending",
     "Event",
     "Expression",
+    "Harmony",
     "Lyric",
     "Measure",
+    "OctaveShift",
     "Part",
     "PartGroup",
     "Pitch",
     "Score",
+    "Sign",
     "TimeSignature",
     "Voice",
+    "Tempo",
+    "Wedge",
 ]
 
 
@@ -48,6 +54,16 @@ class Pitch:
     alteration: int
     """Semitones from the natural: -1 flat, 0 natural, +1 sharp."""
 
+    accidental_shown: bool = False
+    """An accidental is printed before the note; which one follows from `alteration`."""
+
+    accidental_parentheses: bool = False
+
+    tie_start: bool = False
+    tie_end: bool = False
+    """Which notes of a chord are tied. Where no pitch of an event says, the event's own
+    `tie_start` / `tie_end` hold for all."""
+
 
 @dataclass(frozen=True)
 class TimeSignature:
@@ -55,6 +71,16 @@ class TimeSignature:
 
     beats: int
     beat_type: int
+    groups: tuple[tuple[int, int], ...] = ()
+    """The printed groups of a composite signature as (beats, beat type), 3/4 + 4/4 as
+    ((3, 4), (4, 4)); `beats`/`beat_type` then hold the measure's whole length (7/4).
+    Empty for an ordinary signature."""
+
+    symbol: str | None = None
+    """`common` or `cut` where the signature is printed as `C` or cut `C`."""
+
+    hidden: bool = False
+    """In force but not printed on this staff."""
 
 
 @dataclass(frozen=True)
@@ -85,6 +111,92 @@ class Lyric:
     extend: bool = False
     """A word extension: the line drawn under a syllable held across notes."""
 
+    extend_length: int = 0
+    """The extension line's length in EVPUs where the source gives one, else 0 (unknown)."""
+
+    offset_x: int = 0
+    """Horizontal shift in tenths of a staff space (negative = left), written as `relative-x`."""
+
+    font: str = ""
+    """A music-symbol font the text is set in (`New_1`), written as `font-family`; else ''."""
+
+    hidden: bool = False
+    """Not printed: a placeholder that ends an extension line in a reader which ignores
+    `<extend type="stop">` (MuseScore ends a line only where the verse's next lyric begins)."""
+
+    extend_role: str = ""
+    """Where this note sits in an extension line -- "start", "continue" or "stop" -- or "" for
+    none. Set by the exporter, which can see the notes that follow; the source only says that a
+    syllable is extended, not for how long."""
+
+
+@dataclass(frozen=True)
+class Harmony:
+    """A chord symbol printed above one event: root, quality, and an optional bass."""
+
+    root_step: str
+    """Letter name of the root, ``A``-``G``."""
+
+    root_alter: int
+    """Semitones from the natural: -1 flat, +1 sharp."""
+
+    kind: str
+    """A MusicXML `kind-value` -- ``major``, ``minor``, ``dominant``, ``other`` ..."""
+
+    text: str | None = None
+    """The suffix as printed (``7``, ``min``), where the source gives it as plain characters.
+    None when the suffix is drawn from symbols this project cannot read; `kind` still stands."""
+
+    bass_step: str | None = None
+    """Letter of a slash-chord bass, or None."""
+
+    bass_alter: int = 0
+
+
+@dataclass(frozen=True)
+class TupletMark:
+    """One end of a tuplet, as drawn: bracket and number."""
+
+    role: str
+    """`start` or `stop`."""
+
+    level: int = 1
+    """1 for a tuplet by itself; nested ones have their own."""
+
+    bracket: bool | None = None
+    """Drawn, not drawn, or None: left to the reader."""
+
+    unless_beamed: bool = False
+    """The bracket is drawn only where none of the notes is under a beam. A reader of the source
+    resolves this into `bracket` once the beams are known."""
+
+    show_number: bool = True
+    actual: tuple[int, Fraction] | None = None
+    normal: tuple[int, Fraction] | None = None
+    """The tuplet's two sides as (count, note value), set where they need stating: three eighths
+    in the time of one quarter, or a tuplet inside another."""
+
+
+@dataclass(frozen=True)
+class Sign:
+    """One sign drawn on a note or rest."""
+
+    kind: str
+    """`articulation`, `technical`, `ornament`, `fermata`, `arpeggiate` or `dynamic`: the
+    MusicXML `<notations>` group."""
+
+    name: str
+    """The MusicXML element (`staccato`, `up-bow`, `tremolo`, `mf`, ...)."""
+
+    placement: str = ""
+    """`above`, `below`, or "" to leave the side to the reader."""
+
+    type: str = ""
+    """`upright`/`inverted` of a fermata, `up`/`down` of a strong accent."""
+
+    text: str = ""
+    """A fingering's digit, a tremolo's number of strokes."""
+
 
 @dataclass(frozen=True)
 class Event:
@@ -111,6 +223,9 @@ class Event:
     dots: int = 0
     tie_start: bool = False
     tie_end: bool = False
+    hidden: bool = False
+    """Finale does not show the entry (a written-out trill kept for playback, a spacer).
+    Its written duration need not be a note value."""
     is_grace: bool = False
     """A grace note: it is written and played, but occupies no metric time.
 
@@ -119,9 +234,23 @@ class Event:
     MusicXML represents it by omitting duration entirely rather than by writing
     zero, which its schema rejects.
     """
+    grace_slash: bool = False
+    """A grace note drawn with a slash, where it stands alone with its flag (not beamed)."""
+
     tuplet_ratio: Fraction | None = None
     """Sounded over written, when this event is inside a tuplet. 2/3 for a
     triplet. None outside one."""
+
+    tuplet_counts: tuple[int, int, Fraction | None] | None = None
+    """(actual, normal, note value they count): 6 in the time of 4 sixteenths, which the ratio
+    alone gives as 3 in 2. None outside a tuplet or where only the ratio is known."""
+
+    fermatas: tuple[str, ...] = ()
+    """Fermatas written as a text expression, `upright` or `inverted`; one written as an
+    articulation is in `articulations`."""
+
+    tuplets: tuple[TupletMark, ...] = ()
+    """Tuplets starting or stopping at this event."""
 
     lyrics: tuple[Lyric, ...] = ()
     """Syllables sung on this event, one per verse, in verse order."""
@@ -143,9 +272,30 @@ class Event:
     """Which finger plays this note, one entry per fingered pitch, in document
     order. Digits rather than numbers: MusicXML prints the text as given."""
 
+    slurs: tuple[tuple[str, int], ...] = ()
+    """Slur ends on this event, as ("start" | "stop", number): the number pairs a start with
+    its stop, so two slurs open together stay distinct."""
+
     articulations: tuple[str, ...] = ()
     """MusicXML articulation names -- "staccato", "accent", "tenuto",
     "strong-accent", "breath-mark" -- in document order."""
+
+    harmonies: tuple[Harmony, ...] = ()
+    """Chord symbols attached to this event, in document order."""
+
+    ornaments: tuple[str, ...] = ()
+    """MusicXML ornament names on this event -- ``trill-mark``."""
+
+    stem: str = ""
+    """`up`, `down` or `double` where the file fixes it; "" where the program chooses."""
+
+    signs: tuple[Sign, ...] = ()
+    """Signs with their side and form. Where there are any, they say everything `articulations`
+    and `fingerings` do, and an exporter writes these instead."""
+
+    expressions: tuple[Expression, ...] = ()
+    """Staff expressions (Finale `ED`) attached to this entry: dynamics and words printed at
+    this note, as against `Measure.expressions`, which belong to the measure."""
 
     @property
     def is_rest(self) -> bool:
@@ -166,6 +316,12 @@ class Voice:
 
     events: tuple[Event, ...] = ()
 
+    offset: Fraction = Fraction(0)
+    """Where the first event starts in the measure, as a fraction of a whole note. 0 for a
+    voice that fills the measure from its start; a second voice (Finale's "V2 launch") starts
+    where the entry that launched it does, and a measure can hold several voices of one number,
+    each with its own offset."""
+
 
 @dataclass(frozen=True)
 class Ending:
@@ -177,6 +333,51 @@ class Ending:
     type: str
     """`start` where the bracket opens; at its close, `stop` if it ends in a
     downward hook and `discontinue` if it just stops being drawn."""
+
+    text: str | None = None
+    """What the bracket reads as; None where the source does not say (then it is made of the
+    numbers), empty for a bracket without a text."""
+
+    hidden: bool = False
+    """Not printed on this staff; the repeat structure is the same on every staff."""
+
+
+@dataclass(frozen=True)
+class Jump:
+    """One text repeat of a measure: "Fine", "D.C. al Coda", the segno or coda sign."""
+
+    words: str = ""
+    """What is printed; empty for a sign, or for a jump that prints nothing."""
+
+    sign: str = ""
+    """`segno`, `coda` or empty."""
+
+    sound: tuple[tuple[str, str], ...] = ()
+    """What playback does, as attributes of MusicXML's `<sound>`; see `enigma.jumps`."""
+
+    at_end: bool = False
+    """It stands at the end of the measure rather than at its start."""
+
+
+_BEAT_QUARTERS = {"whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5, "16th": 0.25}
+
+
+@dataclass(frozen=True)
+class MetronomeMark:
+    """One metronome mark: `beat_unit` (with `dots`) per minute, or equal to a second unit."""
+
+    beat_unit: str
+    dots: int
+    per_minute: int | None = None
+    beat_unit2: str | None = None
+    dots2: int = 0
+    parentheses: bool = False
+
+    @property
+    def quarters(self) -> float:
+        """The first beat unit in quarter notes (a dotted quarter is 1.5)."""
+        value = _BEAT_QUARTERS[self.beat_unit]
+        return value * (2 - 0.5**self.dots)
 
 
 @dataclass(frozen=True)
@@ -224,6 +425,15 @@ class Expression:
     attaches it to the staff rather than to one layer -- which is how 1,708 of
     the corpus's 6,672 assigned dynamics are placed."""
 
+    tempo: int | None = None
+    """Quarter notes per minute, where playback takes on a tempo here (a `.mus` definition of
+    playback type 1: `Moderato`, 120). The exporter writes it as `<sound tempo>` inside the
+    marking's direction, as Finale NotePad 2012 does (file 1082)."""
+
+    metronome: MetronomeMark | None = None
+    """A tempo mark set in a music font (`q = 112`), which Finale NotePad 2012 exports as a
+    `<metronome>` and not as words (`enigma.metronome`)."""
+
     is_rehearsal: bool = False
     """A rehearsal mark, whose `text` this project computed rather than read.
 
@@ -239,6 +449,30 @@ class Expression:
     `<words>`.
     """
 
+    plays_velocity: bool = False
+    """`velocity` is a key velocity (0 to 127) that playback takes on here: a `.mus` definition of
+    playback type 2. An exporter may write it as playback; without the flag the number is only
+    what the definition holds."""
+
+    offset: Fraction = Fraction(0)
+    """Distance from the start of the measure, as a fraction of a whole note, for a marking on a
+    measure. The file's own position, which is where the mark was put by hand and not snapped to
+    a note. Zero for a marking on an entry."""
+
+    enclosure: str | None = None
+    """The frame around the text: `rectangle`, `square`, `oval` or `circle`. None for no frame,
+    and for a rehearsal mark in the usual rectangle or square."""
+
+    fermata: str | None = None
+    """`upright` or `inverted` where the text is a music font's fermata. `enigma.to_ir` moves it
+    to the note it stands at (`Event.fermatas`)."""
+
+    sign: str = ""
+    """`segno` or `coda` where the text is that character of a music font; it only prints."""
+
+    literal: bool = False
+    """Punctuation in a text font (`#`, `.`, `(`): written as `<words>`, not dropped as a glyph."""
+
     score_wide: bool = False
     """The file attached this to a **staff list** rather than to one staff.
 
@@ -249,6 +483,63 @@ class Expression:
     that. What the staff list actually selects is not decoded -- see
     `to_ir._place_score_wide`.
     """
+
+    top_only: bool = False
+    """This is the single copy of a score-wide marking, put on the topmost part. An exporter
+    that merges a piano pair into one part repeats it on the pair's second staff."""
+
+
+@dataclass(frozen=True)
+class Wedge:
+    """One end of a hairpin, placed within a measure."""
+
+    kind: str
+    """``crescendo`` or ``diminuendo`` where the hairpin starts, ``stop`` where it ends."""
+
+    number: int
+    """Pairs a start with its stop; hairpins open together on a staff have different numbers."""
+
+    offset: Fraction
+    """Distance from the start of the measure, as a fraction of a whole note. The source's
+    position, not snapped to a note: an exporter that needs a note boundary chooses one."""
+
+
+@dataclass(frozen=True)
+class OctaveShift:
+    """One end of an 8va or 8vb line, placed within a measure."""
+
+    kind: str
+    """``down`` where an 8va starts (MusicXML's name: the notes are written an octave below where
+    they sound), ``up`` where an 8vb starts, ``stop`` where the line ends."""
+
+    number: int
+    """Pairs a start with its stop."""
+
+    offset: Fraction
+    """Distance from the start of the measure, as a fraction of a whole note."""
+
+
+@dataclass(frozen=True)
+class Tempo:
+    """A playback tempo change, placed within a measure."""
+
+    offset: Fraction
+    """Distance from the start of the measure, as a fraction of a whole note."""
+
+    bpm: float
+    """Quarter notes per minute."""
+
+
+@dataclass(frozen=True)
+class MidClef:
+    """A clef change inside a measure."""
+
+    offset: Fraction
+    """Position in the measure, as a fraction of a whole note."""
+
+    sign: str
+    line: int | None = None
+    octave: int = 0
 
 
 @dataclass(frozen=True)
@@ -264,21 +555,49 @@ class Measure:
 
     is_minor: bool = False
     time: TimeSignature | None = None
+    """The signature as *printed*, where one is. The measure can be shorter: a pickup of one
+    quarter is printed 4/4. Its real length is that of its voices."""
+
+    label: str | None = None
+    """The measure's number as counted by the source, "0" or "X1", "X2", ... where it is not
+    `counted`; None where the source does not say and `number` stands."""
+
+    counted: bool = True
+    """False for a measure outside the numbering: a pickup, the second half of a split measure."""
+
     clef_sign: str | None = None
     """``G``, ``F``, ``C``, or ``percussion``."""
 
     clef_line: int | None = None
+    clef_octave: int = 0
+    """MusicXML `clef-octave-change`: -1 for a clef with an 8 below. The pitches are the sounding
+    ones as stored, which is how NotePad exports them."""
 
-    directions: tuple[str, ...] = ()
-    """Words printed over this measure -- "Fine", "D.C. al Coda". Text only:
-    what a jump *does* is not modelled, because Enigma's is not read; see
-    `enigma.jumps`."""
+    mid_clefs: tuple[MidClef, ...] = ()
+    """Clef changes inside this measure, in order."""
+
+    multi_rest: int | None = None
+    """On the first bar of a multi-measure rest, the number of bars it covers (`XI` rows);
+    exported as `<measure-style><multiple-rest>`. Set only with a layout."""
+
+    directions: tuple[Jump, ...] = ()
+    """Text repeats at this measure -- "Fine", "D.C. al Coda", the segno; see `enigma.jumps`."""
 
     expressions: tuple[Expression, ...] = ()
     """Markings placed on *this staff* at this measure -- dynamics, tempo words,
     technique text. Unlike `directions` these differ between parts, and unlike
     the expression library every document ships, these are the ones the score
     actually uses; see `enigma.expressions`."""
+
+    tempos: tuple[Tempo, ...] = ()
+    """Playback tempo changes in this measure. Score-wide, so only the top part carries them."""
+
+    wedges: tuple[Wedge, ...] = ()
+    """Crescendo and diminuendo hairpins starting or stopping in *this staff's* measure."""
+
+    octave_shifts: tuple[OctaveShift, ...] = ()
+    """8va and 8vb lines starting or stopping in *this staff's* measure. The notes under a line
+    already carry their sounding pitch."""
 
     barline_style: str | None = None
     """MusicXML `bar-style` for this measure's right barline -- `light-light`
@@ -299,6 +618,16 @@ class Measure:
     """Ending brackets opening or closing at this measure. A single-measure
     ending does both, so this can hold two."""
 
+    new_system: bool = False
+    """The source file starts a staff system at this measure."""
+
+    new_page: bool = False
+    """The source file starts a page at this measure."""
+
+    width: int | None = None
+    """The measure's engraved width in EVPU at the staff's own scale (the stored measure space
+    times its system's horizontal stretch), or None where the file does not say."""
+
 
 @dataclass(frozen=True)
 class Part:
@@ -307,6 +636,22 @@ class Part:
     id: str
     name: str
     measures: tuple[Measure, ...] = ()
+
+    abbreviation: str = ""
+    """The abbreviated name, where the source gives one."""
+
+    name_display: str = ""
+    abbreviation_display: str = ""
+    """`name` / `abbreviation` with their line breaks (`\\n`), where they have any; the plain
+    fields join the lines with a space."""
+
+    name_printed: bool = True
+    """False where the source switches the staff name off."""
+
+    transpose: tuple[int, int, int] | None = None
+    """MusicXML's `<transpose>` as (diatonic, chromatic, octave-change), where the source
+    states the staff's interval, else None. Either way the measures' `key_fifths` are the
+    *written* key."""
 
 
 @dataclass(frozen=True)
@@ -326,6 +671,171 @@ class PartGroup:
     name: str = ""
     abbreviation: str = ""
 
+    name_shown: bool = True
+    """False where the source switches the group's name off: `name` then only names a merged
+    piano part and is not written beside the bracket."""
+
+    one_part: bool = False
+    """A two-staff piano brace whose second staff carries no name of its own: one instrument
+    on two staves (a grand staff). An exporter whose format has a multi-staff part writes the
+    two parts of `part_ids` as one; one without may keep them apart and draw the brace."""
+
+
+@dataclass(frozen=True)
+class PageGeometry:
+    """Paper size, margins and staff scale, all in EVPU (288 to the inch)."""
+
+    height: int
+    width: int
+    top: int = 0
+    left: int = 0
+    bottom: int = 0
+    right: int = 0
+    """Margins as positive distances in from each edge of the paper."""
+
+    percent: int = 100
+    """Page reduction: the staff is drawn at this percent of its nominal size."""
+
+    later_margins: tuple[int, int, int, int] | None = None
+    """Top, left, bottom, right margins of the second page, where the file has one. NotePad
+    exports these, not the first page's, as the score's page margins."""
+
+    shown_top: int | None = None
+    """The top margin NotePad exports, where it is not the stored one."""
+
+    default_margins: tuple[int, int, int, int] | None = None
+    """Top, left, bottom, right margins of the document's default page (as positive distances),
+    which NotePad exports as the score's page margins whatever the page specs say. The even
+    pages' when `mirrored`."""
+
+    default_bottom_sign: int = 1
+    """-1 where the file stores the default page's bottom margin negative (below the paper's
+    edge), which NotePad writes out negative as well; the exporter keeps it positive."""
+
+    mirrored: bool = False
+    """The file has separate margins for even and odd pages; the odd ones are the first page's."""
+
+    below_bottom: int = 0
+    """The distance the bottom margin lies *below* the paper's edge: the stored bottom margin when
+    it is negative (0 otherwise). Page text set from the bottom counts from there."""
+
+    line: tuple[int, int] | None = None
+    """Left and right margin the staves are laid out between, where that is not the margins
+    the page exports (a 3.x file's `PO`)."""
+
+    text_margins: tuple[int, int, int, int] | None = None
+    """Top, left, bottom, right margins page text is set from, where they are not the margins
+    the page exports (a 3.x file's `PO`)."""
+
+    fit_margins: tuple[int, int, int, int] | None = None
+    """Top, left, bottom, right margins the pages after the first are filled between (a 3.x
+    file's `PO` of page 2)."""
+
+
+@dataclass(frozen=True)
+class SystemGeometry:
+    """Margins of one staff system, in EVPU of the staff's own scale."""
+
+    first_measure: int
+    """The first measure Finale fixes on this system; 0 where Finale lays it out itself."""
+
+    next_measure: int = 0
+    """The first measure of the next system, when Finale fixes it; otherwise 0."""
+
+    stretch: int = 10000
+    """How far the system's measures are stretched to fill the line, in hundredths of a percent."""
+
+    top: int = 0
+    left: int = 0
+    right: int = 0
+    bottom: int = 0
+    """Distances from the system's staves to the edges of its area, positive."""
+
+    above: int = 0
+    """A further distance above the system (`top` and `above` together place its first staff),
+    in EVPU of the page rather than of the staff."""
+
+    percent: int = 100
+    """This system's own reduction, applied on top of the page's."""
+
+    stack: int | None = None
+    """EVPU from this system's first shown staff's top line to the last one's bottom line, when
+    the file lists the staves the system shows (Finale hides the empty ones per system)."""
+
+    staff_height: int = 96
+    """EVPU from the top line of a staff to its bottom line before any reduction (96 is the
+    nominal staff; a file can set a smaller one, which shrinks everything drawn on it)."""
+
+    top_stored: int = 0
+    bottom_stored: int = 0
+    """`top` and `bottom` with the sign the file stores. Room is stored negative; a positive value
+    takes room away, so that the next system starts higher (piece 6866: 91 and 113)."""
+
+
+@dataclass(frozen=True)
+class PageText:
+    """A text block set on page 1, positioned as Finale positions it."""
+
+    text: str
+    x: int
+    """EVPU from the left margin (`align` left), the centre of the text area (centre) or the
+    right margin (right)."""
+
+    y: int
+    """EVPU above the top margin; negative is below it."""
+
+    size: int
+    """Point size, 0 where the block does not say."""
+
+    align: str
+    """`left`, `center` or `right`."""
+
+    first_page: int = 1
+    """The first page it is set on; 0 is every page. A block set on the pages after the first
+    runs to the last page and writes `{page}` where the page number goes."""
+
+    last_page: int = 0
+    """The last page it is set on; 0 is the last page of the score."""
+
+    parity: int = 0
+    """1: odd pages only, 2: even pages only, 0: every page."""
+
+    bottom: bool = False
+    """`y` counts up from the bottom margin instead of down from the top margin."""
+
+    baseline: bool = False
+    """`y` places the text's baseline, not its top (a 3.x block)."""
+
+
+@dataclass(frozen=True)
+class Layout:
+    """The page layout a file records. Everything is optional: older files store less."""
+
+    page: PageGeometry | None = None
+    """The first page's geometry."""
+
+    systems: tuple[SystemGeometry, ...] = ()
+    """In system order."""
+
+    system_starts: tuple[int, ...] = ()
+    """The measure numbers where a system starts, as far as the file fixes them."""
+
+    flow: tuple[tuple[int, int | None], ...] = ()
+    """For a file that leaves its systems to Finale: each system's first measure and the first of
+    the next (None for the last). Empty when the file stores them."""
+
+    page_starts: tuple[int, ...] = ()
+    """The measure numbers where a page after the first starts, when the file fixes them."""
+
+    staff_gap: int | None = None
+    """EVPU between one staff's bottom line and the next staff's top line in the score."""
+
+    staff_stack: int | None = None
+    """EVPU from the first staff's top line to the last staff's bottom line, in the score's
+    instrument list (the height of one system's staves before its own spacing)."""
+
+    page_text: tuple[PageText, ...] = ()
+
 
 @dataclass(frozen=True)
 class Score:
@@ -336,7 +846,15 @@ class Score:
     """Braces and brackets down the left edge, outermost first."""
 
     title: str = ""
+    title_derived: bool = False
+    """The title was read off page 1's text, not from File Info: NotePad exports no title then,
+    and the words are on the page already."""
+    work_number: str = ""
+    """The piece's number in its book (`Nr. 8`), shown as a subtitle."""
     composer: str = ""
+    lyricist: str = ""
+    arranger: str = ""
+    layout: Layout | None = None
     metadata: dict[str, str] = field(default_factory=dict)
     """Anything a reader recovered that the IR does not model yet. Kept so
     information is not silently discarded on the way in -- the decision above

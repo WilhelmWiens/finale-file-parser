@@ -19,31 +19,30 @@ not what a wrong link produces. Five of the 17 name a `textRepeatDef` that
 exists while its `textRepeatText` does not, so the file simply does not carry
 their words.
 
-## What this does not do, and why
+## What a jump plays
 
-**No playback semantics.** `action` is `stop`, `jumpAbsolute` or `noJump`, and
-`target` gives a measure -- enough to guess at MusicXML's `<sound dacapo>`,
-`<sound dalsegno>` and `<sound fine>`. The corpus holds one or two distinct
-situations per action value, and a wrong guess sends a player to the wrong bar,
-which is worse than a marking that only prints. The words are emitted; the
-jump is not.
+The `.mus` reader writes what playback does into the assignment (`jump`, `target`, `pass`; see
+`mus_document._repeat_jump`), and which definition is the segno or the coda (`sign`, known from
+the font). This module turns them into the MusicXML `<sound>` attributes:
 
-**No segno or coda signs.** Some markings are a single music-font character --
-`%` for the segno -- rather than words, and printing that literally would put a
-percent sign in the score. MusicXML has `<segno/>` and `<coda/>` for them, but
-identifying the glyph needs the font, and the definitions carrying one have **no
-`fontID` at all**. The same blocker as fingerings.
+    mark (a sign without a jump)   segno="M" or coda="M", M being the number of its own measure
+    jump to measure 1              dacapo="yes"
+    jump back to measure T         dalsegno="T"
+    jump ahead to measure T        tocoda="T"
+    stop                           fine="yes"
 
-**`.musx` only.** Exactly one paired document carries a text repeat, with two
-assignments, which is far too little to identify the `.mus` tag: a key set that
-small matches several tags by chance. A `.mus` therefore exports no markings,
-which is a gap rather than a disagreement -- see `mus_document.UNTRANSLATED`.
+with `time-only` where the pass is not the one MusicXML takes for granted (the first for a jump
+back, the second for "to coda" and "fine"). NotePad 2012 writes the same.
+
+A `.musx` carries `action` and `target` under other names, and its definitions have no `fontID`:
+its words are emitted, its jumps and signs are not.
 """
 
 from __future__ import annotations
 
-from finale_file_parser.enigma.document import EnigmaDocument, field_int
+from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.text import plain_text
+from finale_file_parser.ir import Jump
 
 __all__ = ["jumps_by_measure"]
 
@@ -55,13 +54,18 @@ _MAX_GLYPH = 2
 than words -- `%` for the segno. See the module docstring."""
 
 
-def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[str, ...]]:
-    """The words each measure carries, keyed by measure number.
+def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[Jump, ...]]:
+    """The text repeats each measure carries, keyed by measure number.
 
     A measure can hold more than one, and order follows the document.
     """
-    words = _definitions(document)
-    out: dict[int, list[str]] = {}
+    definitions = {
+        cmper: record
+        for record in document.others.of_tag(_TEXT)
+        if "part" not in record.attrs
+        and (cmper := field_int(record.attrs.get("cmper"))) is not None
+    }
+    out: dict[int, list[Jump]] = {}
     for record in document.others.of_tag(_ASSIGN):
         if "part" in record.attrs:
             continue
@@ -69,27 +73,62 @@ def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[str, ...]]:
         repnum = field_int(record.fields.get("repnum"))
         if measure is None or repnum is None:
             continue
-        text = words.get(repnum)
-        if text:
-            out.setdefault(measure, []).append(text)
+        definition = definitions.get(repnum)
+        sign = str(definition.fields.get("sign", "")) if definition is not None else ""
+        words = _words(definition) if definition is not None and not sign else ""
+        sound = _sound(record, measure, sign)
+        if not words and not sign and not sound:
+            continue
+        moves = record.fields.get("jump") in ("to", "stop")
+        marks = bool(sign) and record.fields.get("jump") == "mark"
+        out.setdefault(measure, []).append(
+            Jump(
+                words=words,
+                sign=sign,
+                sound=sound,
+                at_end=moves or (record.fields.get("atEnd") == "1" and not marks),
+            )
+        )
     return {measure: tuple(items) for measure, items in out.items()}
 
 
-def _definitions(document: EnigmaDocument) -> dict[int, str]:
-    """repnum -> its words, skipping the ones that are a font glyph."""
-    out: dict[int, str] = {}
-    for record in document.others.of_tag(_TEXT):
-        if "part" in record.attrs:
-            continue
-        cmper = field_int(record.attrs.get("cmper"))
-        raw = record.fields.get("rptText")
-        if cmper is None or not isinstance(raw, str):
-            continue
-        text = plain_text(raw).strip()
-        if text and not _is_glyph(text):
-            out[cmper] = text
-    return out
+def _sound(record: Record, measure: int, sign: str) -> tuple[tuple[str, str], ...]:
+    """The `<sound>` attributes of one assignment; see the module docstring."""
+    kind = record.fields.get("jump")
+    on_pass = field_int(record.fields.get("pass")) or 0
+    if kind == "mark":
+        return ((sign, str(measure)),) if sign else ()
+    if kind == "stop":
+        action, usual = ("fine", "yes"), 2
+    elif kind == "to":
+        target = field_int(record.fields.get("target")) or 0
+        if target == 1:
+            action, usual = ("dacapo", "yes"), 1
+        elif target <= measure:
+            action, usual = ("dalsegno", str(target)), 1
+        else:
+            action, usual = ("tocoda", str(target)), 2
+    else:
+        return ()
+    return (action, ("time-only", str(on_pass))) if on_pass > usual else (action,)
+
+
+def _words(record: Record) -> str:
+    """The words of a definition; none for a font glyph."""
+    raw = record.fields.get("rptText")
+    if not isinstance(raw, str):
+        return ""
+    text = plain_text(raw).strip()
+    if "symbols" in record.fields:  # The font is known.
+        return "" if record.fields["symbols"] == "1" and _is_glyph(text) else text
+    return "" if _is_glyph(text) else text
 
 
 def _is_glyph(text: str) -> bool:
+    """One or two characters with no letter or digit (`%`, the segno), or one Latin-1 high byte.
+
+    The coda is U+00DE, a single high byte of Maestro that Python calls a letter (file 2474:
+    `RT` 8 and 11; NotePad exports `<coda>`)."""
+    if len(text) == 1 and 0x7F < ord(text) < 0x100:
+        return True
     return len(text) <= _MAX_GLYPH and not any(character.isalnum() for character in text)

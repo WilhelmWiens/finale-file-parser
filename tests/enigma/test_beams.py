@@ -62,9 +62,38 @@ def test_an_unbeamable_note_breaks_the_group() -> None:
     assert types(beams_for(notes)) == [None, None, "begin", "end"]
 
 
-def test_a_rest_breaks_the_group() -> None:
+def test_a_beam_passes_over_a_rest_without_the_bit() -> None:
     notes = [note(EIGHTH, starts=True), note(EIGHTH, rest=True), note(EIGHTH), note(EIGHTH)]
-    assert types(beams_for(notes)) == [None, None, "begin", "end"]
+    assert types(beams_for(notes)) == ["begin", None, "continue", "end"]
+
+
+def test_a_beam_neither_begins_nor_ends_on_a_rest() -> None:
+    rest, eighth = note(EIGHTH, rest=True, starts=True), note(EIGHTH)
+    assert types(beams_for([rest, eighth, eighth, note(EIGHTH, rest=True)])) == [
+        None,
+        "begin",
+        "end",
+        None,
+    ]
+    assert types(beams_for([note(EIGHTH, starts=True), note(QUARTER, rest=True), eighth])) == [
+        None,
+        None,
+        None,
+    ]
+
+
+def test_a_rest_parts_the_second_beam() -> None:
+    notes = [note(SIXTEENTH, starts=True), note(SIXTEENTH, rest=True), note(SIXTEENTH)]
+    result = beams_for(notes)
+    assert types(result, 1) == ["begin", None, "end"]
+    assert types(result, 2) == ["forward hook", None, "backward hook"]
+
+
+def test_grace_notes_are_beamed_among_themselves() -> None:
+    main = note(EIGHTH, starts=True)
+    grace = BeamedNote(SIXTEENTH, 0, False, starts_group=False, is_grace=True)
+    result = beams_for([main, grace, grace, note(EIGHTH)])
+    assert types(result, 1) == ["begin", "begin", "end", "end"]
 
 
 def test_sixteenths_carry_a_second_beam() -> None:

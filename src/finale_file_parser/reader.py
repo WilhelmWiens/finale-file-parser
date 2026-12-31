@@ -26,10 +26,11 @@ def read_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     return read_mus_document(path)
 
 
-def read_score(path: str | os.PathLike[str]) -> Score:
+def read_score(path: str | os.PathLike[str], *, hidden_staves: bool = False) -> Score:
     """Read a Finale file into the format-neutral score model.
 
     This is the ordinary application-facing entry point. Use
-    :func:`read_document` when record-level access is needed.
+    :func:`read_document` when record-level access is needed. `hidden_staves` keeps staves
+    that hold music but that the score does not show (see `build_score`).
     """
-    return build_score(read_document(path))
+    return build_score(read_document(path), hidden_staves=hidden_staves)

@@ -1,0 +1,642 @@
+"""The page layout a document records: paper, margins, systems, page text, measure widths.
+
+Only the row-era (`.mus` 1997-2006) readers produce these records so far (`pageSpec`,
+`staffSystemSpec`, `staffGap`, `pageCredit`, and `measSpec.width`); a `.musx` yields no layout.
+Units stay EVPU, 288 to the inch; turning them into tenths is the exporter's choice.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import replace
+
+from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
+from finale_file_parser.ir import Layout, PageGeometry, PageText, SystemGeometry
+
+__all__ = ["folded_bars", "multi_rests", "measure_widths", "read_layout", "system_ranges"]
+
+_PERCENT = 100
+_UNSTRETCHED = 10_000
+_NOMINAL_STAFF_HEIGHT = 96
+_DEFAULT_MARGIN = 144
+_PO_SHOWN_RIGHT = 68
+"""Half an inch in EVPU."""
+
+
+def _int(record: Record, name: str, default: int = 0) -> int:
+    value = field_int(record.fields.get(name))
+    return default if value is None else value
+
+
+def _cmper(record: Record) -> int:
+    return field_int(record.attrs.get("cmper")) or 0
+
+
+_STAFF_HEIGHT_RANGE = (60, 200)
+"""Stored staff heights outside this are not heights (piece 1716: 2, 32 sixteenths;
+the others are 79 to 125): the nominal one is used."""
+
+
+def _staff_height(stored: int) -> int:
+    low, high = _STAFF_HEIGHT_RANGE
+    return stored if low <= stored <= high else _NOMINAL_STAFF_HEIGHT
+
+
+def _systems(document: EnigmaDocument) -> tuple[SystemGeometry, ...]:
+    records = sorted(document.others.of_tag("staffSystemSpec"), key=_cmper)
+    stacks = {_cmper(r): _int(r, "stack") for r in document.others.of_tag("systemStaves")}
+    return tuple(
+        SystemGeometry(
+            stack=stacks.get(_cmper(r)) or None,
+            first_measure=_int(r, "firstMeasure"),
+            next_measure=_int(r, "nextMeasure"),
+            stretch=_int(r, "horzPercent") or _UNSTRETCHED,
+            top=abs(_int(r, "top")),
+            left=abs(_int(r, "left")),
+            right=abs(_int(r, "right")),
+            bottom=abs(_int(r, "bottom")),
+            above=abs(_int(r, "above")),
+            percent=_int(r, "percent") or _PERCENT,
+            staff_height=_staff_height(_int(r, "staffHeight")),
+            top_stored=_int(r, "top"),
+            bottom_stored=_int(r, "bottom"),
+        )
+        for r in records
+    )
+
+
+_AUTO_LINE_START = 140
+"""EVPU a later system's first measure spends on its clef, key and time signature when Finale
+fills the line itself (measured on 53 files whose systems the file leaves wholly to Finale)."""
+
+_AUTO_FIRST_START = 320
+"""The same for the first system, which also carries the staff names."""
+
+
+def _geometry(systems: tuple[SystemGeometry, ...], index: int) -> SystemGeometry:
+    """System `index`'s spacing: the file's own, or the last one stored (a system Finale added)."""
+    if systems:
+        return systems[min(index, len(systems) - 1)]
+    return SystemGeometry(
+        stack=None,
+        first_measure=0,
+        next_measure=0,
+        stretch=_UNSTRETCHED,
+        top=0,
+        left=0,
+        right=0,
+        bottom=200,
+        above=0,
+        percent=_PERCENT,
+        staff_height=_NOMINAL_STAFF_HEIGHT,
+        bottom_stored=-200,
+    )
+
+
+def _without_stale(
+    systems: tuple[SystemGeometry, ...], spaces: dict[int, int]
+) -> tuple[SystemGeometry, ...]:
+    """A file whose only stored system ends before the piece does holds a record Finale has not
+    recalculated (piece 1989, piece 6823: measure 1 alone at 321 %, NotePad two or three
+    measures a line from the start): its spacing becomes the template `auto_flow` fills."""
+    if len(systems) != 1 or not spaces:
+        return systems
+    only = systems[0]
+    if only.first_measure != 1 or not only.next_measure or only.next_measure > max(spaces):
+        return systems
+    template = replace(only, next_measure=0, stretch=_UNSTRETCHED)
+    return (template, replace(template, first_measure=0))
+
+
+def auto_flow(
+    systems: tuple[SystemGeometry, ...],
+    spaces: dict[int, int],
+    page: PageGeometry | None,
+) -> list[tuple[int, int | None]] | None:
+    """The systems of a file that leaves them all to Finale, `(first, first of the next)` each.
+
+    That is a file with no system specs at all, or one whose only stored system is the first and
+    names no end (the spec list is a template: piece 5373, 25 specs, 39 systems). Finale then
+    puts as many measures on a line as its stored widths fill (the first system after the clef,
+    key and staff names, the later ones after the clef and key). Exact in 42 of 53 such files,
+    the rest off by a measure. None for any other file.
+    """
+    if page is None or not page.width or not spaces:
+        return None
+    if systems and (
+        len(systems) < 2
+        or systems[0].first_measure != 1
+        or systems[0].next_measure
+        or systems[0].stretch != _UNSTRETCHED
+        or any(system.first_measure or system.next_measure for system in systems[1:])
+    ):
+        return None
+    last = max(spaces)
+    out: list[tuple[int, int | None]] = []
+    measure = min(spaces)
+    while measure <= last:
+        system = _geometry(systems, len(out))
+        scale = page.percent * system.percent * system.staff_height / (_PERCENT * _PERCENT * 96)
+        room = _text_area(page, system)
+        used: float = _AUTO_LINE_START if out else _AUTO_FIRST_START
+        start = measure
+        while measure <= last:
+            width = spaces.get(measure, 0) * scale
+            if used + width > room and measure > start:
+                break
+            used += width
+            measure += 1
+        out.append((start, measure if measure <= last else None))
+    return out
+
+
+_OVERFLOW = 1.05
+"""Slack before a system's widths count as too wide for its line."""
+
+_FILL = 0.92
+"""How much of its line a justified system's measures fill, at stored widths times stretch, page
+and system reduction (they omit the clef, key and time signature a system opens with).
+Measured over 560 systems whose ends the file fixes: 0.92 names the true last measure of 517."""
+
+
+def _text_area(page: PageGeometry | None, system: SystemGeometry) -> float:
+    """EVPU of paper between the margins and the system's own margins, at the later pages'."""
+    if page is None or not page.width:
+        return 0.0
+    left, right = page.line or (
+        page.later_margins[1] if page.later_margins else page.left,
+        page.right,
+    )
+    return page.width - left - right - system.left - system.right
+
+
+def _inferred_end(
+    system: SystemGeometry,
+    start: int,
+    spaces: dict[int, int],
+    page: PageGeometry | None,
+) -> int | None:
+    """Where a stretched system with no stored end stops: the measure count whose stretched
+    widths fill the line best. None for an unstretched one (the last system is not justified)."""
+    area = _text_area(page, system)
+    if system.stretch == _UNSTRETCHED or area <= 0 or page is None or not spaces:
+        return None
+    scale = page.percent * system.percent * system.staff_height / (_PERCENT * _PERCENT * 96)
+    last = max(spaces)
+    best: tuple[float, int] | None = None
+    total = 0.0
+    for measure in range(start, last + 1):
+        total += spaces.get(measure, 0) * system.stretch / _UNSTRETCHED * scale / area
+        miss = abs(total - _FILL)
+        if best is None or miss < best[0]:
+            best = (miss, measure + 1)
+        if total > _FILL + 0.3:
+            break
+    return best[1] if best else None
+
+
+def system_ranges(
+    systems: tuple[SystemGeometry, ...],
+    spaces: dict[int, int] | None = None,
+    page: PageGeometry | None = None,
+) -> list[tuple[int, int | None]]:
+    """The measures each system covers, `(first, first of the next system or None)`.
+
+    A system whose `first_measure` is 0 starts where the one before it ends. With the measure
+    spaces and the page, a justified system whose end the file leaves to Finale ends where its
+    measures fill the line. One whose start cannot be worked out comes back as `(0, None)`.
+    """
+    out: list[tuple[int, int | None]] = []
+    previous_end: int | None = 0
+    for index, system in enumerate(systems):
+        start = system.first_measure or previous_end or 0
+        end: int | None = system.next_measure or None
+        if end is None and start and index + 1 < len(systems) and systems[index + 1].first_measure:
+            end = systems[index + 1].first_measure
+        if end is None and start and spaces:
+            end = _inferred_end(system, start, spaces, page)
+        out.append((start, end))
+        previous_end = end
+    return out
+
+
+def _margins(record: Record) -> tuple[int, int, int, int]:
+    """Top, left, bottom and right margin of a page spec, as stored."""
+    return (
+        abs(_int(record, "top")),
+        abs(_int(record, "left")),
+        abs(_int(record, "bottom")),
+        abs(_int(record, "right")),
+    )
+
+
+def _shown_top(record: Record) -> int:
+    """The top margin NotePad exports for a page spec.
+
+    A stored top above half an inch is shown as half an inch, or as the right margin when that
+    is wider (444 of 473 files; the stored top alone fits 342); a top within half an inch, and
+    the top of a file whose bottom is stored with the sign a margin never has (negative), are
+    shown as stored.
+    """
+    top, right = abs(_int(record, "top")), abs(_int(record, "right"))
+    if _int(record, "bottom") < 0 or top <= _DEFAULT_MARGIN:
+        return top
+    return max(_DEFAULT_MARGIN, right)
+
+
+def _page(document: EnigmaDocument) -> PageGeometry | None:
+    pages = sorted(document.others.of_tag("pageSpec"), key=_cmper)
+    if not pages:
+        return None
+    first = pages[0]
+    # NotePad scales the whole score by the last page's reduction (piece 2311:
+    # 75, 75, 44 -> 44; 7 of the 7 files whose pages differ).
+    percent = _int(pages[-1], "percent") or _int(first, "percent") or _PERCENT
+    defaults = next(iter(document.others.of_tag("pageDefaults")), None)
+    default_margins = _margins(defaults) if defaults is not None else None
+    default_sign = -1 if defaults is not None and _int(defaults, "bottom") < 0 else 1
+    mirrored = defaults is not None and _int(defaults, "mirrored") == 1
+    if "top" not in first.fields:
+        # A 3.x page spec stores no margins: its `PO` record (merged in as `po*`) holds them.
+        # The staves are laid out between those, but NotePad exports half an inch each side
+        # unless the right margin is 68 (all 5 such files; none of the 7 others: file 6466 has
+        # `PO` left 216 and exports 144).
+        po = (
+            abs(_int(first, "poTop")),
+            abs(_int(first, "poLeft")),
+            abs(_int(first, "poBottom")),
+            abs(_int(first, "poRight")),
+        )
+        shown = po if "poTop" in first.fields and po[3] == _PO_SHOWN_RIGHT else None
+        # Only pages after the first are fitted, so a second page's own `PO` counts there
+        # (piece 7189: page 1 starts 1675 EVPU down, under its title; pages 2 on, 144).
+        fitted = po
+        if len(pages) > 1 and "poTop" in pages[1].fields:
+            second = pages[1]
+            fitted = (
+                abs(_int(second, "poTop")),
+                abs(_int(second, "poLeft")),
+                abs(_int(second, "poBottom")),
+                abs(_int(second, "poRight")),
+            )
+        top, left, bottom, right = shown or (_DEFAULT_MARGIN,) * 4
+        return PageGeometry(
+            height=_int(first, "height"),
+            width=_int(first, "width"),
+            top=top,
+            left=left,
+            bottom=bottom,
+            right=right,
+            percent=percent,
+            line=(po[1], po[3]) if "poTop" in first.fields else None,
+            text_margins=po if "poTop" in first.fields else None,
+            fit_margins=fitted if "poTop" in first.fields else None,
+            default_margins=default_margins,
+            default_bottom_sign=default_sign,
+            mirrored=mirrored,
+        )
+    later = _margins(pages[1]) if len(pages) > 1 else None
+    top, left, bottom, right = _margins(first)
+    # A page rebuilt from a 3.x file's own rows (no `PS`) shows the margins as stored.
+    shown_top = (
+        None if "stored" in first.fields else _shown_top(pages[1] if len(pages) > 1 else first)
+    )
+    return PageGeometry(
+        height=_int(first, "height"),
+        width=_int(first, "width"),
+        top=top,
+        left=left,
+        bottom=bottom,
+        right=right,
+        percent=percent,
+        later_margins=later,
+        shown_top=shown_top,
+        default_margins=default_margins,
+        default_bottom_sign=default_sign,
+        mirrored=mirrored,
+        below_bottom=max(0, -_int(pages[1] if len(pages) > 1 else first, "bottom")),
+    )
+
+
+_PAGE_SLACK = 1.0
+"""A page takes one more system while the sum stays within this much of its height. With the
+gap between systems taken as the larger of the upper one's `bottom` and the lower one's `top`,
+the fit gives the right count on 293 of 324 pages whose first systems the file fixes (the
+earlier `top + above` sum at 0.96: 259 of 324; plateau 0.97-1.01)."""
+
+
+def _page_starts(
+    document: EnigmaDocument,
+    ranges: list[tuple[int, int | None]],
+    systems: tuple[SystemGeometry, ...],
+    page: PageGeometry | None,
+    stack: int | None,
+    *,
+    legacy: bool = False,
+    flowed: bool = False,
+) -> tuple[int, ...]:
+    """The first measure of each page after the first.
+
+    A page spec names its first system, or leaves it to Finale (0). Then the page begins where
+    the one before it ran out of room: systems are added while their staves, their own spacing
+    above and the page's text height allow. A 3.x file (`legacy`) stores one page spec only;
+    Finale adds the pages the systems need, and so do we.
+    """
+    specs = sorted(document.others.of_tag("pageSpec"), key=_cmper)
+    starts: list[int] = []
+    system = 1
+    for index, record in enumerate(specs):
+        named = _int(record, "firstSystem")
+        if index and named:
+            system = named
+        elif (
+            index
+            and (
+                fit := _systems_per_page(
+                    systems, page, stack, system - 1, legacy, flowed, specs[index - 1]
+                )
+            )
+            is not None
+        ):
+            system += fit
+        elif index:
+            continue
+        if index and 1 < system <= len(ranges) and ranges[system - 1][0]:
+            starts.append(ranges[system - 1][0])
+    while legacy and specs:
+        fit = _systems_per_page(systems, page, stack, system - 1, legacy, flowed)
+        if fit is None:
+            break
+        system += fit
+        if not 1 < system <= len(ranges) or not ranges[system - 1][0]:
+            break
+        starts.append(ranges[system - 1][0])
+    return tuple(starts)
+
+
+_LEGACY_SLACK = 1.01
+"""A 3.x page takes systems while their sum stays within the page's text height. One-staff files:
+the pages that held their systems sum to at most 0.99 of it, those that did not to 1.03 or more
+(60 of 61 pages; piece 4232 is the exception at 1.15)."""
+
+
+def _all_fit(
+    systems: tuple[SystemGeometry, ...], page: PageGeometry, stack: int, spec: Record
+) -> bool:
+    """Whether `systems` all stay on the 4.x page `spec`, between that page's own margins.
+
+    A system is as tall as its top margin (stored negative), the space above it, the lowest
+    staff's offset (the stack less that staff's own height) and its bottom margin.
+    """
+    top, _, bottom, _ = _margins(spec)
+    used = sum(
+        (
+            (system.stack or stack)
+            - _NOMINAL_STAFF_HEIGHT
+            - system.top_stored
+            - system.bottom_stored
+            + system.above
+        )
+        * (page.percent * system.percent * system.staff_height)
+        / (_PERCENT * _PERCENT * 96)
+        for system in systems
+    )
+    return used <= page.height - top - bottom
+
+
+def _systems_per_page(
+    systems: tuple[SystemGeometry, ...],
+    page: PageGeometry | None,
+    stack: int | None,
+    first: int,
+    legacy: bool = False,
+    flowed: bool = False,
+    spec: Record | None = None,
+) -> int | None:
+    """How many systems, counting from index `first`, fit on a page; None when unknowable.
+
+    A 3.x system (`legacy`, `stack` the top of its lowest staff) takes that, its own `top` and
+    `bottom` and `above`, all times the page's and system's reduction.
+    """
+    if page is None or stack is None or not page.height or not systems:
+        return None
+    lead = systems[0]
+    if legacy:
+        top, _, bottom, _ = page.fit_margins or (page.top, 0, page.bottom, 0)
+        room = (page.height - top - bottom) * _LEGACY_SLACK
+        used = 0.0
+        count = 0
+        for system in systems[first:]:
+            scale = page.percent * system.percent / (_PERCENT * _PERCENT)
+            size = (system.stack or stack) + system.top + system.bottom + system.above
+            if used + size * scale > room:
+                break
+            used += size * scale
+            count += 1
+        # A system taller than the page is one Finale shows with fewer staves ("optimize staves":
+        # piece 3632, piece 5354): which staves it keeps is not stored, but NotePad puts one such
+        # system on each page in every file whose systems Finale flows itself (14 of 14).
+        return count or (1 if flowed else None)
+    scale = page.percent * lead.percent * lead.staff_height / (_PERCENT * _PERCENT * 96)
+    # Only pages after the first are fitted, so the later pages' margins count (piece 6750: the
+    # first page's top is 351, the others' 204; six systems on page 1, not five).
+    top, _, bottom, _ = page.later_margins or (page.top, 0, page.bottom, 0)
+    room = (page.height - top - bottom) / scale * _PAGE_SLACK
+    used = 0.0
+    count = 0
+    below = 0
+    for system in systems[first:]:
+        # The space between two systems is the larger of the upper one's `bottom` and the
+        # lower one's `top`; the first system of a page has its `top` alone.
+        size = (system.stack or stack) + max(system.top, below) + system.above
+        if used + size > room:
+            break
+        used += size
+        below = system.bottom
+        count += 1
+    # The system sum above can push the last systems onto a page of their own that Finale does
+    # not have: they stay where the page holds their stored heights.
+    rest = len(systems) - first
+    if spec is not None and max(count, 1) < rest and _all_fit(systems[first:], page, stack, spec):
+        return rest
+    return max(count, 1)
+
+
+def read_layout(document: EnigmaDocument) -> Layout | None:
+    """The document's layout, or None when it records none."""
+    page = _page(document)
+    spaces = _measure_spaces(document)
+    systems = _without_stale(_systems(document), spaces)
+    texts = tuple(
+        PageText(
+            text=r.text,
+            x=_int(r, "x"),
+            y=_int(r, "y"),
+            size=_int(r, "size"),
+            align=str(r.fields.get("align", "left")),
+            first_page=_int(r, "first", 1),
+            last_page=_int(r, "last"),
+            parity=_int(r, "parity"),
+            bottom=bool(_int(r, "bottom")),
+            baseline=bool(_int(r, "baseline")),
+        )
+        for r in document.others.of_tag("pageCredit")
+    )
+    gaps = document.others.of_tag("staffGap")
+    if page is None and not systems and not texts and not gaps:
+        return None
+    flow = auto_flow(systems, spaces, page)
+    ranges = flow or system_ranges(systems, spaces, page)
+    if flow:
+        systems_fit = tuple(_geometry(systems, index) for index in range(len(flow)))
+    else:
+        systems_fit = systems
+    system_starts = sorted({m for start, end in ranges for m in (start, end) if m})
+    # Every placed system has its own staff list (3.x `IU(n)`), so each one's height is known.
+    listed = all(s.stack for s, (start, _) in zip(systems_fit, ranges, strict=False) if start)
+    return Layout(
+        page=page,
+        systems=systems,
+        system_starts=tuple(system_starts),
+        flow=tuple(flow or ()),
+        page_starts=_page_starts(
+            document,
+            ranges,
+            systems_fit,
+            page,
+            _page_stack(gaps, page, flowed=bool(flow), listed=bool(ranges) and listed),
+            legacy=bool(gaps and gaps[0].fields.get("rows")),
+            flowed=bool(flow),
+        ),
+        staff_gap=(_int(gaps[0], "gap") or None) if gaps else None,
+        staff_stack=_int(gaps[0], "stack") or None
+        if gaps and not gaps[0].fields.get("rows")
+        else None,
+        page_text=texts,
+    )
+
+
+def _page_stack(
+    gaps: Sequence[Record],
+    page: PageGeometry | None,
+    *,
+    flowed: bool = False,
+    listed: bool = False,
+) -> int | None:
+    """The stack the page fit works with: a 4.x file's, or a 3.x file's lowest staff top when the
+    file has one staff and the 3.x page spec (`PO` margins) -- with two or more staves the sum of
+    the staves' tops does not separate the pages that held their systems from those that did not
+    (a ratio of 0.9 to 1.2 on both sides of 53 pages), with one it does (at most 0.99 against at
+    least 1.03 on 60 of 61). Where every system lists its own staves (`listed`), each one's
+    height is stored and the fit works with any staff count."""
+    if not gaps:
+        return None
+    if not gaps[0].fields.get("rows"):
+        return _int(gaps[0], "stack") or None
+    one_staff = page is not None and page.line is not None and _int(gaps[0], "staves") == 1
+    if page is None or not (flowed or listed or one_staff):
+        return None
+    return _int(gaps[0], "stack") or None
+
+
+def folded_bars(document: EnigmaDocument) -> set[int]:
+    """The measure numbers drawn inside a multi-measure rest, bar 2 onward of each: NotePad lays
+    them out with width 0 (`XI` rows: the first bar, the first bar after the rest)."""
+    out: set[int] = set()
+    for record in document.others.of_tag("multiMeasRest"):
+        if "part" not in record.attrs:
+            out.update(range(_cmper(record) + 1, _int(record, "nextMeas")))
+    return out
+
+
+def multi_rests(document: EnigmaDocument) -> dict[int, int]:
+    """First bar -> bar count of each multi-measure rest (`XI` rows), as NotePad writes
+    `<multiple-rest>` on the first bar."""
+    return {
+        _cmper(r): _int(r, "nextMeas") - _cmper(r)
+        for r in document.others.of_tag("multiMeasRest")
+        if "part" not in r.attrs and _int(r, "nextMeas") - _cmper(r) > 1
+    }
+
+
+def _measure_spaces(document: EnigmaDocument) -> dict[int, int]:
+    """Stored measure space per bar; a bar folded into a multi-measure rest takes none."""
+    folded = folded_bars(document)
+    return {
+        _cmper(r): 0 if _cmper(r) in folded else _int(r, "width")
+        for r in document.others.of_tag("measSpec")
+        if "part" not in r.attrs
+    }
+
+
+_LINE_START = 180
+"""EVPU a system's first measure spends on its clef, key and time signature (the median export:
+75 tenths)."""
+
+
+def _justified(
+    widths: dict[int, int], system: SystemGeometry, page: PageGeometry
+) -> dict[int, int] | None:
+    """A system that stores no stretch (a 3.x file, or one left unjustified, or the last one) with
+    its measures' stored widths all scaled by one factor until they fill the line, as NotePad lays
+    it out. A factor fits better than adding one amount to each: on the 19 `DERRUF*` files widths
+    0.785 -> 1.000, on 390 piece 164 files 0.933 -> 0.961, none worse. A system whose stored
+    widths overflow the line shrinks the same way; None when a measure would have no width left."""
+    area = _text_area(page, system)
+    if area <= 0:
+        return None
+    scale = page.percent * system.percent * system.staff_height / (_PERCENT * _PERCENT * 96)
+    factor = (area / scale - _LINE_START) / sum(widths.values())
+    grown = {number: round(width * factor) for number, width in widths.items()}
+    return grown if min(grown.values()) > 0 else None
+
+
+def measure_widths(document: EnigmaDocument, layout: Layout | None) -> dict[int, int]:
+    """EVPU width per measure number: stored measure space times its system's stretch.
+
+    Only measures inside a system whose first and last measure the file fixes are given a width,
+    and none for a system whose widths would overflow the page's text area.
+    """
+    spaces = _measure_spaces(document)
+    if layout is None:
+        return {}
+    out: dict[int, int] = {}
+    page = layout.page
+    ranges = list(layout.flow) or system_ranges(layout.systems, spaces, page)
+    systems = (
+        tuple(_geometry(layout.systems, index) for index in range(len(ranges)))
+        if layout.flow
+        else layout.systems
+    )
+    placed = [index for index, (start, _) in enumerate(ranges) if start]
+    for index, (system, (start, end)) in enumerate(zip(systems, ranges, strict=True)):
+        if (
+            end is None
+            and start
+            and index == placed[-1]
+            and system.stretch == _UNSTRETCHED
+            and spaces
+        ):
+            # NotePad justifies the last system like the others: it runs to the last measure
+            # and its measures fill the line.
+            end = max(spaces) + 1
+        if not start or end is None:
+            continue
+        widths = {
+            number: round(spaces[number] * system.stretch / _UNSTRETCHED)
+            for number in range(start, end)
+            if spaces.get(number)
+        }
+        if system.stretch == _UNSTRETCHED and page is not None and widths:
+            if (grown := _justified(widths, system, page)) is not None:
+                out.update(grown)
+                continue
+        if page is not None and page.width:
+            # The widths of a system are laid out to fill the line, so a total that overflows
+            # the text area means the staff's scale is not the page's times the system's
+            # (a resized staff). Then no width is a safe one.
+            scale = page.percent * system.percent * system.staff_height / (_PERCENT * _PERCENT * 96)
+            if sum(widths.values()) * scale > _text_area(page, system) * _OVERFLOW:
+                continue
+        out.update(widths)
+    return out

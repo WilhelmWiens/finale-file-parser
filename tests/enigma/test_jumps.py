@@ -19,6 +19,7 @@ from finale_file_parser.enigma.document import (
     TextsPool,
 )
 from finale_file_parser.enigma.jumps import jumps_by_measure
+from finale_file_parser.ir import Jump
 
 EMPTY: tuple[Record, ...] = ()
 
@@ -65,12 +66,12 @@ def test_the_palette_alone_places_nothing() -> None:
 
 def test_an_assignment_places_its_words_at_its_measure() -> None:
     doc = document(*palette(), assignment(measure=12, repnum=3))
-    assert jumps_by_measure(doc) == {12: ("Fine",)}
+    assert jumps_by_measure(doc) == {12: (Jump("Fine"),)}
 
 
 def test_a_measure_can_carry_two_markings() -> None:
     doc = document(*palette(), assignment(10, 1), assignment(10, 3, inci=1))
-    assert jumps_by_measure(doc) == {10: ("D.C. al Fine", "Fine")}
+    assert jumps_by_measure(doc) == {10: (Jump("D.C. al Fine"), Jump("Fine"))}
 
 
 def test_an_assignment_naming_a_definition_with_no_text_is_dropped() -> None:
@@ -91,7 +92,7 @@ def test_a_marking_that_is_a_font_glyph_is_not_printed_as_text() -> None:
 def test_a_marking_containing_a_digit_is_still_words() -> None:
     """ "To Coda 2" is words with a number in it, not a glyph."""
     doc = document(definition(1, "To Coda 2"), assignment(7, 1))
-    assert jumps_by_measure(doc) == {7: ("To Coda 2",)}
+    assert jumps_by_measure(doc) == {7: (Jump("To Coda 2"),)}
 
 
 def test_part_records_are_ignored() -> None:
@@ -101,11 +102,11 @@ def test_part_records_are_ignored() -> None:
 
 def test_a_part_variant_definition_does_not_shadow_the_score_text() -> None:
     doc = document(definition(1, "Fine"), definition(1, "D.C.", part="1"), assignment(9, 1))
-    assert jumps_by_measure(doc) == {9: ("Fine",)}
+    assert jumps_by_measure(doc) == {9: (Jump("Fine"),)}
 
 
 def test_markup_is_stripped_from_the_words() -> None:
     """The corpus stores some markings with Finale's inline font markup around
     them; printing that verbatim puts control codes in the score."""
     doc = document(definition(1, "^fontTxt(Times,0,0)Fine"), assignment(3, 1))
-    assert jumps_by_measure(doc) == {3: ("Fine",)}
+    assert jumps_by_measure(doc) == {3: (Jump("Fine"),)}

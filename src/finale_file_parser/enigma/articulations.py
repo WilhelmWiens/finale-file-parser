@@ -38,6 +38,7 @@ ARTICULATION_CHARACTERS = {
     45: "tenuto",  # -
     94: "strong-accent",  # ^  (marcato)
     44: "breath-mark",  # ,
+    85: "fermata",  # U
 }
 """Music-font character -> MusicXML articulation element.
 
@@ -46,6 +47,10 @@ Ordered by how often the corpus uses them: staccato 6,594, accent 3,123, tenuto
 you would expect of this repertoire, which corroborates the reading without
 proving it -- the characters' meaning comes from the fonts' shared layout, not
 from the corpus.
+
+`fermata` is Maestro's `U`. Not part of the 2011 ranking above; a pair of 2000-era files has 7
+and 9 `U` assignments where a MuseScore re-entry of the same pieces has 7 and 11 fermatas. MusicXML
+spells it `<fermata>` beside, not inside, `<articulations>`; the exporter splits it out.
 
 `breath-mark` is the least certain of the five and the rarest; it is included
 because a comma is the breath mark in every music font here.

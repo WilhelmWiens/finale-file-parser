@@ -60,7 +60,7 @@ from finale_file_parser.enigma.mus_payload import (
     MusPool,
     read_mus_pools,
 )
-from finale_file_parser.enigma.music import Duration, Entry, duration_from_edu, read_entry
+from finale_file_parser.enigma.music import Duration, Entry, read_entry
 
 __all__ = ["harm_lev_octave_shift", "read_mus_entries", "read_mus_entry_records"]
 
@@ -87,11 +87,30 @@ _BEATBIT = 0x00000800
 """eeppd.txt: "used to determine beaming". The entry starts a beam group;
 EnigmaXML surfaces the same bit as a `beam` field. Matches the paired `.musx`
 on 30,819 of 30,820 corpus entries."""
+_V2_LAUNCH = 0x20000000
+"""eeppd.txt `CNTLRBIT`: the entry is a "V2 launch" controller."""
+_VOICE2 = 0x10000000
+"""eeppd.txt `CNTLBIT`: the entry is a voice 2 note."""
+_IGNOREBIT = 0x00008000
+"""eeppd.txt: "set to hide the entry"."""
+
+_FREEZSTEM = 0x00000100
+"""The stem direction is frozen to UPSTEMBIT (spec 5.1)."""
+_DBLSTEMBIT = 0x00000004
+_X_GRACE_SLASH = 0x0100
+"""Extended flag: this grace note has a slash (spec 5.2)."""
+_UPSTEMBIT = 0x00000001
+"""Stem up; Finale recomputes it unless the stem is frozen."""
+
 _GRACENOTE = 0x00800000
 """eeppd.txt: set for grace notes. Surfaced as a `graceNote` field so the
 duration model gives them zero sounded time, as it does for a `.musx`."""
 _TIE_START = 0x40000000
 _TIE_END = 0x20000000
+_SHOW_ACCIDENTAL = 0x01000000
+"""ACCIBIT: an accidental is printed (spec 5.3)."""
+_PARENTHESIZED = 0x00800000
+"""PARENACCI: the printed accidental stands in parentheses; nothing without ACCIBIT."""
 
 _TCD_ALT_BITS = 4
 """The TCD's low nibble is the alteration; the upper twelve bits are the pitch."""
@@ -182,11 +201,13 @@ def _read_labelled(pool: MusPool, path: str | os.PathLike[str]) -> tuple[Record,
     """Read the pool the container itself calls the entry pool."""
     if not pool.data:
         return ()
-    if not _looks_like_entry_pool(pool.data, pool.byte_order):
-        raise CorruptScoreError(
-            f"{path}: the pool the container labels as entries does not tile as entry slots"
-        )
-    return tuple(_read_pool(pool.data, pool.byte_order))
+    if _looks_like_entry_pool(pool.data, pool.byte_order):
+        return tuple(_read_pool(pool.data, pool.byte_order))
+    if _looks_like_entry_pool(pool.data, pool.byte_order, lenient=True):
+        return tuple(_read_pool(pool.data, pool.byte_order, lenient=True))
+    raise CorruptScoreError(
+        f"{path}: the pool the container labels as entries does not tile as entry slots"
+    )
 
 
 def read_mus_entries(path: str | os.PathLike[str]) -> tuple[Entry, ...]:
@@ -222,7 +243,92 @@ def _slot_span(note_count: int) -> int:
     return 1 + -(-overflow // _CONT_SLOT_NOTES)  # ceiling division
 
 
-def _looks_like_entry_pool(stream: bytes, order: ByteOrder = "little") -> bool:
+def _is_free_slot(stream: bytes, position: int, order: ByteOrder) -> bool:
+    """Is this slot a deleted entry? SETBIT clear and the whole body zeroed.
+
+    **A `.mus` is written in place, so a deleted entry leaves its slot behind**: the entry
+    number stays in the first six bytes and everything else is zero -- no links, no
+    duration, no flag. Of 82 corpus entry pools that did not tile, 77 broke at exactly
+    such a slot (Finale 3.5 through 2006); skipping it is what lets the walk go on. The
+    other five (an orphaned continuation slot) need the lenient walk of `_entry_offsets`.
+    """
+    flag = _u32(stream, position + 18, order)
+    return not flag & _SETBIT and not any(stream[position + _SLOT_HEADER : position + _SLOT])
+
+
+def _is_orphan_slot(
+    stream: bytes, position: int, entnum: int, index: int, order: ByteOrder
+) -> bool:
+    """Is this slot a leftover continuation slot of the entry before it?
+
+    **Removing notes from an entry does not give back its continuation slots.** The slot keeps
+    the entry number and the next slot index, its five note records are cleared, and only the
+    two trailing bytes (repeated in each slot of the entry in the files examined) remain. Of
+    the 14 corpus entry pools that did not tile under the strict walk, 5 broke on such a slot
+    (index 2 after an entry of 6 or 7 notes; 15 such slots in all, every one with the same
+    entry number as the entry before it and all five note records zero).
+    """
+    if position + _SLOT > len(stream):
+        return False
+    return (
+        _u32(stream, position, order) == entnum
+        and _u16(stream, position + 4, order) == index
+        and not any(stream[position + _SLOT_HEADER : position + _SLOT - 2])
+    )
+
+
+def _is_stale_slot(stream: bytes, position: int, order: ByteOrder) -> bool:
+    """Is this first slot a deleted entry that kept some of its fields?
+
+    The strict test (`_is_free_slot`) wants the whole body zeroed. Deletion also leaves slots
+    that keep a link, a duration or an extended flag, with SETBIT and the note count cleared:
+    102 such slots across 9 of the 14 non-tiling corpus pools (flag 0 in 101, 0x08000000 in
+    one, note count 0 in all). A cleared SETBIT with no notes is not a live entry.
+    """
+    flag = _u32(stream, position + 18, order)
+    return not flag & _SETBIT and _u16(stream, position + 24, order) == 0
+
+
+def _entry_offsets(stream: bytes, order: ByteOrder, lenient: bool) -> list[int] | None:
+    """Byte offsets of the live entries, or None when the slots do not tile the stream.
+
+    `lenient` also skips stale deleted slots and orphaned continuation slots. It is meant
+    for a pool the container itself labels as the entry pool: the strict walk's job of
+    telling the pools apart is already done there, and a looser one is only tried after
+    the strict walk has failed, so no pool that tiles strictly is read any differently.
+    """
+    if not stream or len(stream) % _SLOT:
+        return None
+    position = 0
+    offsets: list[int] = []
+    while position + _SLOT <= len(stream):
+        if _u16(stream, position + 4, order) != 0:
+            return None  # a first slot must carry slot index 0
+        if _is_free_slot(stream, position, order) or (
+            lenient and _is_stale_slot(stream, position, order)
+        ):
+            position += _SLOT
+            continue
+        if not _u32(stream, position + 18, order) & _SETBIT:
+            return None
+        count = _u16(stream, position + 24, order)
+        if count > _MAX_NOTES:
+            return None
+        offsets.append(position)
+        entnum = _u32(stream, position, order)
+        span = _slot_span(count)
+        position += _SLOT * span
+        while lenient and _is_orphan_slot(stream, position, entnum, span, order):
+            position += _SLOT
+            span += 1
+    if position != len(stream) or not offsets:
+        return None
+    return offsets
+
+
+def _looks_like_entry_pool(
+    stream: bytes, order: ByteOrder = "little", lenient: bool = False
+) -> bool:
     """Is this stream the entry pool, read `order`-endian?
 
     Identified by structure rather than by position, so a file whose streams are
@@ -233,33 +339,19 @@ def _looks_like_entry_pool(stream: bytes, order: ByteOrder = "little") -> bool:
     The test is also strict enough to tell the byte orders apart: over the 139
     DCL-era documents it accepts a pool read the file's own way round and no
     pool read the other way, which is what makes it safe as a fallback for files
-    whose container does not label its pools.
+    whose container does not label its pools. `lenient` relaxes it for a labelled pool;
+    see `_entry_offsets`.
     """
-    if not stream or len(stream) % _SLOT:
-        return False
-    position = 0
-    while position + _SLOT <= len(stream):
-        if _u16(stream, position + 4, order) != 0:
-            return False  # a first slot must carry slot index 0
-        if not _u32(stream, position + 18, order) & _SETBIT:
-            return False
-        count = _u16(stream, position + 24, order)
-        if count > _MAX_NOTES:
-            return False
-        position += _SLOT * _slot_span(count)
-    return position == len(stream)
+    return _entry_offsets(stream, order, lenient) is not None
 
 
-def _read_pool(stream: bytes, order: ByteOrder) -> list[Record]:
-    records: list[Record] = []
-    position = 0
-    while position + _SLOT <= len(stream):
-        stored_count = _u16(stream, position + 24, order)
-        if stored_count > _MAX_NOTES:
-            raise CorruptScoreError(f"entry note count {stored_count} exceeds {_MAX_NOTES}")
-        records.append(_entry_record(stream, position, stored_count, order))
-        position += _SLOT * _slot_span(stored_count)
-    return records
+def _read_pool(stream: bytes, order: ByteOrder, lenient: bool = False) -> list[Record]:
+    offsets = _entry_offsets(stream, order, lenient)
+    if offsets is None:
+        raise CorruptScoreError("the entry pool does not tile as entry slots")
+    return [
+        _entry_record(stream, offset, _u16(stream, offset + 24, order), order) for offset in offsets
+    ]
 
 
 def _note_offsets(base: int, count: int) -> list[int]:
@@ -289,20 +381,41 @@ def _entry_record(stream: bytes, offset: int, stored_count: int, order: ByteOrde
     # Using NOTEBIT instead mis-classifies the third case (74 corpus entries).
     note_count = 0 if flag & _FLOATREST else stored_count
     edu = _u16(stream, offset + 14, order)
-    # Fail here rather than in `read_entry`, so the message names the entry.
-    try:
-        duration_from_edu(edu)
-    except Exception as exc:
-        raise CorruptScoreError(f"entry {_u32(stream, offset, order)}: bad duration {edu}") from exc
+    # A `dura` that decodes to no note value is not checked here: the pool also holds
+    # stale entries no frame reaches (see `mus_document._live_entries`), and one bad
+    # value among those must not cost the whole file. `read_entry` rejects it for the
+    # entries a frame does reach. Of 89 corpus files with such a value, the 3.5 example
+    # examined had it only on an unreachable entry.
     fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
         "dura": str(edu),
         "numNotes": str(note_count),
     }
     if flag & _BEATBIT:
         fields["beam"] = ""
+    if not flag & (_NOTEBIT | _FLOATREST) and note_count:
+        # NOTEBIT is clear: a rest, moved off the midline (see above). The typed reader keeps
+        # counting its note record, as the paired `.musx` does; `positionedRest` lets a reader
+        # that writes MusicXML make it a rest, as Finale NotePad does.
+        fields["positionedRest"] = ""
+    if flag & _V2_LAUNCH:
+        fields["v2Launch"] = ""
+    if flag & _VOICE2:
+        fields["voice2"] = ""
+    if flag & _UPSTEMBIT:
+        # EnigmaXML's `<upStem/>`, `<freezeStem/>` and `<dblStem/>`.
+        fields["upStem"] = ""
+    if flag & _FREEZSTEM:
+        fields["freezeStem"] = ""
+    if flag & _DBLSTEMBIT:
+        fields["dblStem"] = ""
+    if flag & _IGNOREBIT:
+        # EnigmaXML's `<isHidden/>`.
+        fields["isHidden"] = ""
     if flag & _GRACENOTE:
         # Presence is the signal, as it is in EnigmaXML's `<graceNote/>`.
         fields["graceNote"] = ""
+        if _u16(stream, offset + 22, order) & _X_GRACE_SLASH:
+            fields["slashFlag"] = ""
     notes = tuple(_note_record(stream, o, order) for o in _note_offsets(offset, note_count))
     if notes:
         fields["note"] = notes if len(notes) > 1 else notes[0]
@@ -332,6 +445,11 @@ def _note_record(stream: bytes, offset: int, order: ByteOrder) -> Record:
         fields["tieStart"] = ""
     if flag & _TIE_END:
         fields["tieEnd"] = ""
+    if flag & _SHOW_ACCIDENTAL:
+        # EnigmaXML's `<showAcci/>` and `<parenAcci/>`.
+        fields["showAcci"] = ""
+        if flag & _PARENTHESIZED:
+            fields["parenAcci"] = ""
     return Record(tag="note", attrs={}, text="", fields=fields)
 
 
