@@ -89,6 +89,9 @@ class Pitch:
     silent: bool = False
     """The note is written but not played."""
 
+    velocity_change: int = 0
+    """How much louder or softer (MIDI velocity) it was played than the marking in force says."""
+
     stem: str = ""
     """`up` or `down` where this note of a chord has a stem of its own (a split stem)."""
 
@@ -204,6 +207,17 @@ class Harmony:
 
     root_shown: bool = True
     """False when the root's letter is not drawn (the chord still stands there and sounds)."""
+
+    suffix_shown: bool = True
+    """False when the suffix is not drawn: a minor chord that reads ``D``."""
+
+    root_small: bool = False
+    """The root is drawn as a small letter: ``d``."""
+
+    bass_small: bool = False
+
+    bass_placed: str | None = None
+    """``vertical`` (under a line below the root) or ``diagonal``; None beside it, as usual."""
 
 
 @dataclass(frozen=True)

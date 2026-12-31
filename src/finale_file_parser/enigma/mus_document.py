@@ -520,7 +520,13 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     frames, dropped = _rows_frames(rows, live, original, dead)
     entries = _mended_links(entries, frames)
     base = _frame_base(path, rows)
-    gfholds = _rows_details(rows, dropped, legacy_3x=legacy, frame_base=base)
+    gfholds = _rows_details(
+        rows,
+        dropped,
+        legacy_3x=legacy,
+        frame_base=base,
+        chord_looks=_banner_release(path) != ONE_WORD_RELEASE,
+    )
     kept = _live_entries(entries, frames, gfholds)
     if legacy:
         links = _layers_by_links(rows, _holds(gfholds), frames)
@@ -2548,6 +2554,7 @@ def _rows_details(
     dropped: set[int],
     legacy_3x: bool = False,
     frame_base: int | None = None,
+    chord_looks: bool = True,
 ) -> list[Record]:
     base = (
         _GF_3X_FRAME
@@ -2596,11 +2603,11 @@ def _rows_details(
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
     out.extend(_rows_sizes(rows))
-    out.extend(_rows_muted(rows))
+    out.extend(_rows_performance(rows))
     out.extend(_rows_loose_beams(rows))
     out.extend(_rows_beam_breaks(rows))
     out.extend(_rows_tuplets(rows))
-    out.extend(_rows_chords(rows))
+    out.extend(_rows_chords(rows, looks=chord_looks))
     out.extend(_rows_staff_expressions(rows))
     out.extend(_rows_measure_texts(rows))
     out.extend(_rows_groups(rows))
@@ -3465,11 +3472,12 @@ _CHORD_NUMBER = 0x0800
 """Bit of an `IV` character's flag word: the character is a number (`7`, `13`), not a letter."""
 
 
-def _rows_chords(rows: MusRows) -> list[Record]:
+def _rows_chords(rows: MusRows, *, looks: bool = True) -> list[Record]:
     """`CH` entry details as `chordAssign` records, one per chord on an entry.
 
     ETF: `^CH(0,1) 97 99 1 0 10` -- entry 1 shows a chord whose root word is 97, bass word 99 and
-    suffix 1. See `enigma.chords` for what the words mean and the evidence.
+    suffix 1. See `enigma.chords` for what the words mean and the evidence. `looks`: the words'
+    high bits say how the chord is drawn (every release but 3.5).
     """
     out: list[Record] = []
     for (tag, cmper1, cmper2), record in rows.details.items():
@@ -3490,6 +3498,7 @@ def _rows_chords(rows: MusRows) -> list[Record]:
                         "root": str(_u16(record.payload, at, rows.byte_order)),
                         "bass": str(_u16(record.payload, at + 2, rows.byte_order)),
                         "suffix": str(_u16(record.payload, at + 4, rows.byte_order)),
+                        **({"looks": "1"} if looks else {}),
                     },
                 )
             )
@@ -3598,21 +3607,33 @@ _MUTED = -120
 """A velocity change (`ac` +8) from here down leaves nothing of any velocity (-128 in the files)."""
 
 
-def _rows_muted(rows: MusRows) -> list[Record]:
-    """The notes that the performance data turns off: `ac`, 10 bytes per note, its id first, the
-    signed change of its velocity last."""
-    return [
-        Record(
-            tag="noteMuted",
-            attrs={"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(at // _PLAY_SLOT)},
-            text="",
-            fields={"noteID": str(_u16(record.payload, at, rows.byte_order))},
-        )
-        for (tag, cmper1, cmper2), record in rows.details.items()
-        if tag == "ac"
-        for at in range(0, len(record.payload) - _PLAY_SLOT + 1, _PLAY_SLOT)
-        if _i16(record.payload, at + 8, rows.byte_order) <= _MUTED
-    ]
+def _rows_performance(rows: MusRows) -> list[Record]:
+    """Notes played louder or softer than marked, and those the performance data turns off: `ac`,
+    10 bytes per note, its id first, the signed change of its velocity last."""
+    out: list[Record] = []
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag != "ac":
+            continue
+        for at in range(0, len(record.payload) - _PLAY_SLOT + 1, _PLAY_SLOT):
+            change = _i16(record.payload, at + 8, rows.byte_order)
+            if not change:
+                continue
+            out.append(
+                Record(
+                    tag="noteMuted" if change <= _MUTED else "noteVelocity",
+                    attrs={
+                        "cmper1": str(cmper1),
+                        "cmper2": str(cmper2),
+                        "inci": str(at // _PLAY_SLOT),
+                    },
+                    text="",
+                    fields={
+                        "noteID": str(_u16(record.payload, at, rows.byte_order)),
+                        "change": str(change),
+                    },
+                )
+            )
+    return out
 
 
 _BEAM_EXTENSIONS = ("UE", "DE")

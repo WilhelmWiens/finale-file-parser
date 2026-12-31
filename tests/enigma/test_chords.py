@@ -23,7 +23,9 @@ EMPTY: tuple[Record, ...] = ()
 
 
 def document(
-    assigns: tuple[tuple[int, int, int, int], ...], suffixes: dict[int, tuple[str, str]]
+    assigns: tuple[tuple[int, int, int, int], ...],
+    suffixes: dict[int, tuple[str, str]],
+    **more: str,
 ) -> EnigmaDocument:
     others = tuple(
         Record(
@@ -39,7 +41,7 @@ def document(
             tag="chordAssign",
             attrs={"cmper1": str(entnum >> 16), "cmper2": str(entnum & 0xFFFF), "inci": str(i)},
             text="",
-            fields={"root": str(root), "bass": str(bass), "suffix": str(suffix)},
+            fields={"root": str(root), "bass": str(bass), "suffix": str(suffix), **more},
         )
         for i, (entnum, root, bass, suffix) in enumerate(assigns)
     )
@@ -200,3 +202,33 @@ def test_a_3x_chord_takes_twenty_bytes_and_a_later_one_ten() -> None:
 
     assert roots("Ch") == ["96"]
     assert roots("CH") == ["96", "65525"]
+
+
+def test_the_high_bits_say_how_a_chord_is_drawn() -> None:
+    """`D` for a D minor, `em`, a small bass under a line; 3.5 has no such bits (no `looks`)."""
+    from xml.etree import ElementTree as ET
+
+    from finale_file_parser.export.musicxml import _append_harmony
+
+    assigns = ((5, 0x61, 0, 1), (5, 0xA062, 0, 1), (5, 0x60, 0x80E2, 0), (5, 0xFFE4, 0, 0))
+    plain = document(assigns, {1: ("m", "3,7")})
+    marked = document(assigns, {1: ("m", "3,7")}, looks="1")
+
+    def drawn(doc: EnigmaDocument) -> list[tuple[str | None, ...]]:
+        out = []
+        for symbol in chord_symbols_by_entry(doc)[5]:
+            parent = ET.Element("measure")
+            _append_harmony(parent, harmony_in_key(symbol, decode_key(0)))
+            looks = [("root/root-step", "text"), ("kind", "text"), ("bass", "arrangement")]
+            looks.append(("bass/bass-step", "text"))
+            found = [(parent.find(f"harmony/{path}"), name) for path, name in looks]
+            out.append(tuple(None if e is None else e.get(name) for e, name in found))
+        return out
+
+    assert drawn(plain)[:2] == [(None, "m", None, None), (None, "m", None, None)]
+    assert drawn(marked) == [
+        (None, "", None, None),
+        ("e", "m", None, None),
+        (None, None, "vertical", "e"),
+        (None, None, None, None),
+    ]

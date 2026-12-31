@@ -1723,14 +1723,14 @@ Read only for staves with percussion notation (IS offset 10, 0x2000); a record c
 
 #### `Ch` (details): chord symbol
 
-Chord symbols on a note; 20 bytes each. (3.x to 2000)
+Chord symbols on a note; 20 bytes each. (2000 on)
 
 Kind music, status partly. 758 files. Record 20 to 60 (usually 20) bytes. Key: cmper1:cmper2 = entry number (high word, low word). Versions: 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 1104.
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | root | bits 0-4 scale degree of the root modulo 7, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x8000 minor if there is no suffix; 0x80 and the other bits not known [repeats every 20; not fully known] | ETF spec; NotePad root 10,529 of 10,529, 328 |
-| 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set [repeats every 20; not fully known] | ETF spec; NotePad bass 244 of 244, none without 0x40 (10,285), 56 |
+| 0 | 2 | u16 | root | bits 0-4 scale degree of the root modulo 7, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x2000 the suffix is printed (never set in 3.5, which prints it always); 0x8000 drawn as a small letter, and minor if there is no suffix; 0x80, 0x1000 and 0x4000 change nothing in the picture; 0xF000 all set is the sign of a lowered root [repeats every 20; not fully known] | ETF spec; NotePad root 10,529 of 10,529; drawing bits seen in NotePad 2012 on made files of 3.5 to 2005 with one bit per staff, 328 |
+| 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set; 0x80 stands under a line below the root, 0x4000 at a slant, 0x8000 small letter [repeats every 20; not fully known] | ETF spec; NotePad bass 244 of 244, none without 0x40 (10,285); drawing bits seen in NotePad 2012 on made files of 3.5 to 2005 with one bit per staff, 56 |
 | 4 | 2 | u16 | suffix | IV/IK number; 0 none [repeats every 20] | converter; ETF spec |
 | 6 | 2 | s16 | x | horizontal offset, EVPU [repeats every 20] | ETF spec; NotePad gives a relative-x only now and then, not equal to it |
 | 8 | 2 | s16 | y | vertical offset, EVPU, positive upwards [repeats every 20] | NotePad default-y between chords of one measure: 148 of 148 (control 19), 22 |
@@ -1793,14 +1793,14 @@ Without a record NotePad writes volume 80 and pan 0 (468 of 468 instruments). Fi
 
 #### `CH` (details): chord symbol
 
-Chord symbols on a note; 10 bytes each. (2001 on)
+Chord symbols on a note; 10 bytes each. (3.5 to 98)
 
 Kind music, status partly. 401 files. Record 10 to 20 (usually 10) bytes. Key: cmper1:cmper2 = entry number (high word, low word). Versions: 3.5, 3.7, 97, 98. 2012 tag 1104.
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | root | bits 0-4 scale degree of the root modulo 7, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x8000 minor if there is no suffix; 0x80 and the other bits not known [repeats every 10; not fully known] | ETF spec; NotePad root 5,855 of 5,858, and root-step text "" exactly as often as 0x40 is clear in 945 of 945 files, 164 |
-| 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set [repeats every 10; not fully known] | ETF spec; NotePad bass 135 of 135, none without 0x40 (5,723), 24 |
+| 0 | 2 | u16 | root | bits 0-4 scale degree of the root modulo 7, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x2000 the suffix is printed (never set in 3.5, which prints it always); 0x8000 drawn as a small letter, and minor if there is no suffix; 0x80, 0x1000 and 0x4000 change nothing in the picture; 0xF000 all set is the sign of a lowered root [repeats every 10; not fully known] | ETF spec; NotePad root 5,855 of 5,858, and root-step text "" exactly as often as 0x40 is clear in 945 of 945 files; drawing bits seen in NotePad 2012 on made files of 3.5 to 2005 with one bit per staff, 164 |
+| 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set; 0x80 stands under a line below the root, 0x4000 at a slant, 0x8000 small letter [repeats every 10; not fully known] | ETF spec; NotePad bass 135 of 135, none without 0x40 (5,723); drawing bits seen in NotePad 2012 on made files of 3.5 to 2005 with one bit per staff, 24 |
 | 4 | 2 | u16 | suffix | IV/IK number; 0 none [repeats every 10] | converter; ETF spec |
 | 6 | 2 | s16 | x | horizontal offset, EVPU [repeats every 10] | ETF spec; NotePad relative-x is it plus 12 |
 | 8 | 2 | s16 | y | vertical offset, EVPU, positive upwards [repeats every 10] | NotePad default-y between chords of one measure: 63 of 65 (control 8), 26 |
@@ -1847,7 +1847,7 @@ Kind music, status decoded. 301 files. Record 10 to 60 (usually 10) bytes. Key: 
 | 2 | 2 | s16 | startDelta | start shift, EDU [repeats every 10] | ETF spec; at most half the note length in 53,971 of 53,976 (values only), 135 |
 | 4 | 2 | s16 | endDelta | end shift, EDU [repeats every 10] | ETF spec; values |
 | 6 | 2 | s16 | keyDelta | MIDI note number change [repeats every 10] | ETF spec; values: 0, or -126 together with velocity -128, which must silence the note, 114 |
-| 8 | 2 | s16 | velocity | change of MIDI velocity, signed (the ETF text says it is added) [repeats every 10] | ETF spec; values from -128 up, 24 % negative, 135 |
+| 8 | 2 | s16 | velocity | change of MIDI velocity, signed, added to the marking in force; -120 and less turns the note off [repeats every 10] | ETF spec; values from -128 up, 24 % negative, 135 |
 
 Entry flag PRFMDATA is set on every record. NotePad does not export it. 2012 tag 1060: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 301 files).
 
@@ -3515,12 +3515,12 @@ only where an assignment names them. Entry counts include entries no frame reach
 
 | class | rows |
 |---|---|
-| exported | 186 |
-| exported in part | 23 |
+| exported | 194 |
+| exported in part | 19 |
 | (a) no MusicXML form, or only a link between records | 23 |
-| (b) meaning not known | 41 |
-| (c) playback detail MuseScore ignores | 27 |
-| (d) layout or look, goal 3 | 79 |
+| (b) meaning not known | 37 |
+| (c) playback detail MuseScore ignores | 25 |
+| (d) layout or look, goal 3 | 81 |
 | (e) MISSING | 0 |
 
 ### Missing, by number of files
@@ -3777,13 +3777,13 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `Ch` (details) | root (+0), bits 0x1 (740), 0x2 (716), 0x4 (745), 0x8 (1), 0x100 (121), 0x200 (45), 0x400 (45), 0x800 (45) | 745 | yes | `root`, `bass` step and alter |
 | `Ch` (details) | root (+0), bit 0x20 | 95 | c | played |
 | `Ch` (details) | root (+0), bit 0x40 | 13 | yes | shown |
-| `Ch` (details) | root (+0), bit 0x80 | 100 | b | meaning not known |
-| `Ch` (details) | root (+0), bits 0x1000 (2), 0x2000 (405), 0x4000 (29), 0x8000 (72) | 405 | part | suffix bits that change `kind`; others not known |
+| `Ch` (details) | root (+0), bit 0x80 | 100 | d | no effect seen |
+| `Ch` (details) | root (+0), bits 0x1000 (2), 0x2000 (405), 0x4000 (29), 0x8000 (72) | 405 | yes | `kind text`, `root-step text`, `kind` |
 | `Ch` (details) | bass (+2), bits 0x1 (90), 0x2 (104), 0x4 (130), 0x100 (139), 0x200 (131), 0x400 (131), 0x800 (131) | 139 | yes | `root`, `bass` step and alter |
 | `Ch` (details) | bass (+2), bit 0x20 | 43 | c | played |
 | `Ch` (details) | bass (+2), bit 0x40 | 119 | yes | shown |
-| `Ch` (details) | bass (+2), bit 0x80 | 27 | b | meaning not known |
-| `Ch` (details) | bass (+2), bits 0x4000 (1), 0x8000 (6) | 6 | part | suffix bits that change `kind`; others not known |
+| `Ch` (details) | bass (+2), bit 0x80 | 27 | yes | `bass arrangement` |
+| `Ch` (details) | bass (+2), bits 0x4000 (1), 0x8000 (6) | 6 | yes | `bass-step text`, `bass arrangement` |
 | `Ch` (details) | suffix (+4) | 662 | yes | `harmony/kind` |
 | `Ch` (details) | x (+6) | 458 | d | placement or look |
 | `Ch` (details) | y (+8) | 155 | d | placement or look |
@@ -3801,13 +3801,13 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `CH` (details) | root (+0), bits 0x1 (393), 0x2 (382), 0x4 (396), 0x8 (2), 0x10 (1), 0x100 (56), 0x200 (14), 0x400 (14), 0x800 (14) | 396 | yes | `root`, `bass` step and alter |
 | `CH` (details) | root (+0), bit 0x20 | 26 | c | played |
 | `CH` (details) | root (+0), bit 0x40 | 7 | yes | shown |
-| `CH` (details) | root (+0), bit 0x80 | 24 | b | meaning not known |
-| `CH` (details) | root (+0), bits 0x1000 (7), 0x2000 (118), 0x4000 (7), 0x8000 (21) | 118 | part | suffix bits that change `kind`; others not known |
+| `CH` (details) | root (+0), bit 0x80 | 24 | d | no effect seen |
+| `CH` (details) | root (+0), bits 0x1000 (7), 0x2000 (118), 0x4000 (7), 0x8000 (21) | 118 | yes | `kind text`, `root-step text`, `kind` |
 | `CH` (details) | bass (+2), bits 0x1 (32), 0x2 (38), 0x4 (54), 0x100 (19), 0x200 (16), 0x400 (16), 0x800 (16) | 54 | yes | `root`, `bass` step and alter |
 | `CH` (details) | bass (+2), bit 0x20 | 17 | c | played |
 | `CH` (details) | bass (+2), bit 0x40 | 75 | yes | shown |
-| `CH` (details) | bass (+2), bit 0x80 | 61 | b | meaning not known |
-| `CH` (details) | bass (+2), bits 0x1000 (1), 0x2000 (1), 0x4000 (1), 0x8000 (1) | 1 | part | suffix bits that change `kind`; others not known |
+| `CH` (details) | bass (+2), bit 0x80 | 61 | yes | `bass arrangement` |
+| `CH` (details) | bass (+2), bits 0x1000 (1), 0x2000 (1), 0x4000 (1), 0x8000 (1) | 1 | yes | `bass-step text`, `bass arrangement` |
 | `CH` (details) | suffix (+4) | 377 | yes | `harmony/kind` |
 | `CH` (details) | x (+6) | 160 | d | placement or look |
 | `CH` (details) | y (+8) | 144 | d | placement or look |
@@ -3817,11 +3817,11 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `ch` (details) | x (+4) | 60 | d | placement or look |
 | `ch` (details) | y (+6) | 31 | d | placement or look |
 | `ch` (details) | wext (+8) | 59 | yes | `lyric/extend` |
-| `ac` (details) | noteId (+0) | 161 | c | performance data |
+| `ac` (details) | noteId (+0) | 161 | yes | which note |
 | `ac` (details) | startDelta (+2) | 129 | c | performance data |
 | `ac` (details) | endDelta (+4) | 256 | c | performance data |
 | `ac` (details) | keyDelta (+6) | 101 | c | performance data |
-| `ac` (details) | velocity (+8) | 264 | c | performance data |
+| `ac` (details) | velocity (+8) | 264 | yes | `note dynamics`, `cue` |
 | `IO` (others) | staff (+0) | 1 | b | which marking uses the list |
 | `ME` (details) | position (+0) | 186 | c | continuous MIDI data |
 | `ME` (details) | status (+4) | 172 | c | continuous MIDI data |

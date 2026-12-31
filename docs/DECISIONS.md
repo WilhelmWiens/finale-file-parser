@@ -10,6 +10,19 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2027-01-01 — DECIDED: how a chord is drawn is written, though MuseScore does not show it
+
+From 3.7 on a root word without 0x2000 hides the suffix and 0x8000 draws a small letter; the bass has bits for a small letter and its
+place. NotePad 2012 draws all of it and writes none of it. We write MusicXML's own words (`kind text=""`, `root-step text`,
+`bass arrangement`); the sounding `kind` stays. MuseScore 4.7.5 prints `Dm` whatever these say. 3.5 has no such bits.
+
+## 2027-01-01 — DECIDED: recorded playing gives loudness and silence, not time
+
+`ac` holds how a note was played. The change of velocity goes to `<note dynamics>` on top of the marking in force (64 before the
+first), a change of -120 or less makes `<cue/>`; MuseScore plays both. The shifts of start and end are not written: MuseScore
+ignores `attack` and `release`. What an articulation does to playback (`IX`) is not written either, as MuseScore plays its own.
+A clef that the staff hides is `print-object="no"`, a hidden barline `none`.
+
 ## 2026-12-31 — DECIDED: framed numbers that are drawings are rehearsal marks
 
 A shape expression that draws one or two characters in a rectangle, four lines or an ellipse becomes `<rehearsal>`, a drawn word

@@ -34,6 +34,7 @@ KNOWN: Known = {
 _OPEN = "the generated records lack something real files have; not found yet"
 KNOWN_NOTEPAD: Known = {
     ("articulations", "sign"): ("all", "a fermata above is upright for NotePad, whatever is drawn"),
+    ("chord-looks", "harmony"): ("all", "NotePad draws it but does not write how"),
     ("drawn-hairpins", "wedge"): ("all", "NotePad leaves drawings out"),
     ("drawn-texts", "rehearsal"): ("all", "NotePad leaves drawings out"),
     ("drawn-texts", "words"): ("all", "NotePad leaves drawings out"),

@@ -282,13 +282,14 @@ def hidden_notes(s: Sheet) -> None:
 
 @case()
 def performance(s: Sheet) -> None:
-    """Recorded playing (`ac`): a note moved in time, and one turned off."""
+    """Recorded playing (`ac`): a note moved in time and louder, one turned off, one softer."""
     a, b, c, _ = s.play(1, 1, "C4:4 D4:4 E4:4 F4:4")
     a.detail("ac", 1, 10, 65500, 0, 12)
     b.detail("ac", 1, 0, 0, 65410, 65408)
-    c.detail("ac", 1, 0, 0, 0, 0)
+    c.detail("ac", 1, 0, 0, 0, -19 & 0xFFFF)
     s.play(1, 2, "F4:1")
     s.expect("cue", "m1.s1@1 D4")
+    s.expect("loudness", "m1.s1@0 C4 84.44", "m1.s1@2 E4 50.00")
 
 
 @case()
@@ -660,6 +661,22 @@ def chords(s: Sheet) -> None:
     s.play(1, 4, "F5:1")
     s.expect("harmony", "m1.s1@0 C major", "m1.s1@1 D minor", "m1.s1@2 G dominant",
              "m1.s1@3 C major /E", "m2.s1@0 Bb major", "m3.s1@0 E major")  # fmt: skip
+
+
+@case(since=2)
+def chord_looks(s: Sheet) -> None:
+    """A chord without its suffix, small letters, a bass under a line and at a slant."""
+    s.suffix(1, "m", 0, 3, 7)
+    a, b, c, d = s.play(1, 1, "D5:4 E5:4 F5:4 G5:4")
+    s.chord(a, 0x61, 1, bare=True)
+    s.chord(b, 0x8062, 1)
+    s.chord(c, 0x8063)
+    s.chord(d, 0x60, 0, 0x80E2)
+    (e,) = s.play(1, 2, "C5:1")
+    s.chord(e, 0x60, 0, 0x4064)
+    s.expect("harmony", "m1.s1@0 D minor bare", "m1.s1@1 E minor small",
+             "m1.s1@2 F minor bare small", "m1.s1@3 C major /E small vertical",
+             "m2.s1@0 C major /G diagonal")  # fmt: skip
 
 
 # ---- barlines and repeats

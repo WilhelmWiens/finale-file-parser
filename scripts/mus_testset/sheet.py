@@ -300,7 +300,12 @@ class Sheet:
                 self.piece.patch("IS", staff, offset, block)
             self.expect(kind, f"p{staff} {words}")
 
-    def chord(self, entry: Entry, root: int, suffix: int = 0, bass: int = 0) -> None:
+    def chord(
+        self, entry: Entry, root: int, suffix: int = 0, bass: int = 0, *, bare: bool = False
+    ) -> None:
+        """`bare`: the suffix is not printed (3.5 has no bit for it and prints it always)."""
+        if suffix and not bare and self.release.number > 1:
+            root |= 0x2000
         if self.release.number < 5:
             entry.detail("CH", root, bass, suffix, 0, 0)
         else:

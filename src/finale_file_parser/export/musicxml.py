@@ -1156,6 +1156,51 @@ def _append_part(
                     clef.set("print-object", "no")
     if all(each.barlines_hidden for each in staves):
         _hide_barlines(element)
+    _set_loudness(element)
+
+
+_USUAL_VELOCITY = 64
+"""What Finale plays before the first marking."""
+
+
+def _set_loudness(part: ET.Element) -> None:
+    """The `dynamics` of notes played louder or softer than marked: from the change of their
+    velocity to percent of 90, on top of the last marking on their staff."""
+    if part.find("measure/note[@dynamics]") is None:
+        return
+    in_force: dict[str | None, float] = {}
+    for measure in part.findall("measure"):
+        at = onset = 0
+        marks: list[tuple[int, str | None, float]] = []
+        notes: list[tuple[int, str | None, ET.Element]] = []
+        for child in measure:
+            length = int(child.findtext("duration") or 0)
+            if child.tag == "backup":
+                at -= length
+            elif child.tag == "forward":
+                at += length
+            elif child.tag == "note":
+                if child.find("chord") is None:
+                    onset = at
+                    at += length
+                if child.get("dynamics"):
+                    notes.append((onset, child.findtext("staff"), child))
+            elif child.tag == "direction":
+                sound = child.find("sound[@dynamics]")
+                if sound is not None:
+                    offset = child.findtext("offset") or sound.findtext("offset") or 0
+                    velocity = float(sound.get("dynamics", 0)) * _FORTE_VELOCITY / 100
+                    marks.append((at + int(offset), child.findtext("staff"), velocity))
+        marks.sort(key=lambda mark: mark[0])
+        for place, staff, note in sorted(notes, key=lambda each: each[0]):
+            while marks and marks[0][0] <= place:
+                _, marked, loud = marks.pop(0)
+                in_force[marked] = loud
+            base = in_force.get(staff, _USUAL_VELOCITY)
+            velocity = min(127, max(1, base + int(note.get("dynamics", 0))))
+            note.set("dynamics", f"{velocity * 100 / _FORTE_VELOCITY:.2f}")
+        for _, staff, velocity in marks:
+            in_force[staff] = velocity
 
 
 def _hide_barlines(part: ET.Element) -> None:
@@ -1895,10 +1940,15 @@ def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = N
     if harmony.kind == "words":
         # A chord with no playback to name its quality: root letter and printed suffix, as words.
         accidental = {1: "#", -1: "b", 2: "##", -2: "bb"}.get(harmony.root_alter, "")
+        name = harmony.root_step.lower() if harmony.root_small else harmony.root_step
+        printed = name + accidental if harmony.root_shown else ""
+        if harmony.suffix_shown:
+            printed += harmony.text or ""
+        if not printed:
+            return
         direction = ET.SubElement(element, "direction", placement="above")
         words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
-        letter = harmony.root_step + accidental if harmony.root_shown else ""
-        words.text = letter + (harmony.text or "")
+        words.text = printed
         _put_staff(direction, staff)
         return
     node = ET.SubElement(element, "harmony")
@@ -1907,17 +1957,26 @@ def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = N
     step.text = harmony.root_step
     if not harmony.root_shown:
         step.set("text", "")  # MusicXML's way to say that the letter is not drawn
+    elif harmony.root_small:
+        step.set("text", harmony.root_step.lower())
     if harmony.root_alter:
         ET.SubElement(root, "root-alter").text = str(harmony.root_alter)
     kind = ET.SubElement(node, "kind")
     kind.text = harmony.kind
     # Chord text is the file's own spelling; only plain ASCII survives reading, so it is
     # offered as `text` and the semantic kind stays authoritative.
-    if harmony.text:
+    if not harmony.suffix_shown or (harmony.root_small and harmony.text == ""):
+        kind.set("text", "")  # only the letter is drawn
+    elif harmony.text:
         kind.set("text", harmony.text)
     if harmony.bass_step is not None:
         bass = ET.SubElement(node, "bass")
-        ET.SubElement(bass, "bass-step").text = harmony.bass_step
+        if harmony.bass_placed:
+            bass.set("arrangement", harmony.bass_placed)
+        bass_step = ET.SubElement(bass, "bass-step")
+        bass_step.text = harmony.bass_step
+        if harmony.bass_small:
+            bass_step.set("text", harmony.bass_step.lower())
         if harmony.bass_alter:
             ET.SubElement(bass, "bass-alter").text = str(harmony.bass_alter)
     for value, alter, role in harmony.degrees:
@@ -1978,6 +2037,8 @@ def _append_note(
     silent = pitch is not None and pitch.silent
     if silent:
         ET.SubElement(note, "cue")
+    elif pitch is not None and pitch.velocity_change:
+        note.set("dynamics", str(pitch.velocity_change))  # `_set_loudness` adds what is in force
     if chord:
         ET.SubElement(note, "chord")
     if pitch is None:

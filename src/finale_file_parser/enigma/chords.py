@@ -28,13 +28,18 @@ only where they are plain ASCII.
 NotePad 2012 writes `minor` for 513 of 513 such chords with the bit and `major` for 21,183 of
 21,183 without it, whatever the key. A suffix number whose records are missing reads the same way.
 
-Bits 12, 13 and 14 have no known meaning and change nothing NotePad writes. Not read:
+**How it is drawn** (`looks`; seen in NotePad 2012 on made files of every release from 3.7 on):
+without bit 13 (0x2000) of the root word the suffix is not printed -- a `Dm` reads `D` and still
+sounds minor -- and bit 15 draws the root as a small letter. In the bass word bit 15 is the small
+letter, bit 7 puts the bass under a line below the root and bit 14 puts it at a slant. A 3.5 file
+has none of these: its chords (5,923 of them with a suffix) never carry bit 13 and NotePad prints
+every suffix. Root bits 7, 12 and 14 change nothing in the picture. Not read:
 learned chords (`hC`), which carry a hash of the notes instead of a suffix.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.key import KeySignature
@@ -59,6 +64,10 @@ _DEGREE = 0x1F
 _ALTER_SHIFT = 8
 _SIGN_BITS = 0xF000
 _MINOR = 0x8000
+_SMALL = 0x8000
+_SUFFIX_SHOWN = 0x2000
+_BASS_UNDER = 0x80
+_BASS_SLANTED = 0x4000
 
 _LETTERS = "CDEFGAB"
 _NATURALS = (0, 2, 4, 5, 7, 9, 11)
@@ -149,6 +158,10 @@ class ChordSymbol:
     bass_alter: int = 0
     degrees: tuple[HarmonyDegree, ...] = ()
     root_shown: bool = True
+    suffix_shown: bool = True
+    root_small: bool = False
+    bass_small: bool = False
+    bass_placed: str | None = None
 
 
 def kind_for_intervals(intervals: tuple[int, ...]) -> str:
@@ -169,6 +182,28 @@ def _named(intervals: tuple[int, ...]) -> tuple[str, tuple[HarmonyDegree, ...]]:
     return _DEGREE_KINDS.get(notes) or (_KINDS.get(notes, "other"), ())
 
 
+def _has(word: int, bit: int) -> bool:
+    """A drawing bit; four set top bits are the sign of a lowered note, not flags."""
+    return bool(word & bit) and word & _SIGN_BITS != _SIGN_BITS
+
+
+def _drawn(symbol: ChordSymbol, root: int, bass: int) -> ChordSymbol:
+    """`symbol` with what the high bits of its two words say about its looks."""
+    placed = None
+    if symbol.bass_degree is not None:
+        if bass & _BASS_UNDER:
+            placed = "vertical"
+        elif _has(bass, _BASS_SLANTED):
+            placed = "diagonal"
+    return replace(
+        symbol,
+        suffix_shown=bool(root & _SUFFIX_SHOWN) or symbol.text == "",
+        root_small=_has(root, _SMALL),
+        bass_small=symbol.bass_degree is not None and _has(bass, _SMALL),
+        bass_placed=placed,
+    )
+
+
 def _signed_nibble(word: int) -> int:
     value = (word >> _ALTER_SHIFT) & 0xF
     return value - 16 if value > 7 else value
@@ -180,6 +215,7 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
         int(r.attrs["cmper"]): r for r in document.others.of_tag(_SUFFIX) if "cmper" in r.attrs
     }
     out: dict[int, list[ChordSymbol]] = {}
+    looks: dict[int, list[tuple[int, int] | None]] = {}
     for record in document.details.of_tag(_ASSIGN):
         high = field_int(record.attrs.get("cmper1"))
         low = field_int(record.attrs.get("cmper2"))
@@ -190,6 +226,7 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
         if entnum is None or root is None:
             continue
         shown = bool(root & _SHOWN)
+        words = (root, bass) if record.fields.get("looks") else None
         # A suffix number without a record draws nothing, like no suffix at all.
         suffix = suffixes.get(suffix_id)
         intervals = _intervals(suffix) if suffix is not None else _plain_triad(root)
@@ -204,6 +241,7 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
                 continue
             named = _TEXT_KINDS.get(printed)
             if named is not None:
+                looks.setdefault(entnum, []).append(words)
                 out.setdefault(entnum, []).append(
                     ChordSymbol(
                         root_degree=_degree(root),
@@ -217,6 +255,7 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
                     )
                 )
                 continue
+            looks.setdefault(entnum, []).append(words)
             out.setdefault(entnum, []).append(
                 ChordSymbol(
                     root_degree=_degree(root),
@@ -233,6 +272,7 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
         # A plain major triad prints nothing; a lone letter there (piece 6499 draws `n`) is a glyph
         # from the suffix font read as ASCII, so the text is dropped rather than shown wrongly.
         text = "" if suffix is None or (kind == "major" and not degrees) else _text(suffix)
+        looks.setdefault(entnum, []).append(words)
         out.setdefault(entnum, []).append(
             ChordSymbol(
                 root_degree=_degree(root),
@@ -245,7 +285,13 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
                 root_shown=shown,
             )
         )
-    return {entnum: tuple(chords) for entnum, chords in out.items()}
+    return {
+        entnum: tuple(
+            chord if words is None else _drawn(chord, *words)
+            for chord, words in zip(chords, looks[entnum], strict=True)
+        )
+        for entnum, chords in out.items()
+    }
 
 
 def _plain_triad(root: int) -> tuple[int, ...]:
@@ -305,4 +351,8 @@ def harmony_in_key(symbol: ChordSymbol, key: KeySignature) -> Harmony:
         bass_alter=bass[1] if bass else 0,
         degrees=symbol.degrees,
         root_shown=symbol.root_shown,
+        suffix_shown=symbol.suffix_shown,
+        root_small=symbol.root_small,
+        bass_small=symbol.bass_small,
+        bass_placed=symbol.bass_placed,
     )

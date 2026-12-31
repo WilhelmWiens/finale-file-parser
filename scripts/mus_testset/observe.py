@@ -192,6 +192,8 @@ class _Part:
             self.facts["size"].append(f"{where} {kind.get('size')}")
         if element.find("cue") is not None:
             self.facts["cue"].append(where)
+        if element.get("dynamics"):
+            self.facts["loudness"].append(f"{where} {element.get('dynamics')}")
         notehead = element.findtext("notehead")
         if notehead and notehead != "normal":
             self.facts["notehead"].append(f"{where} {notehead}")
@@ -241,9 +243,17 @@ class _Part:
         root += _ALTER.get(_number(element.findtext("root/root-alter")), "?")
         kind = element.find("kind")
         value = f"{root} {kind.text if kind is not None else ''}"
-        if element.find("bass") is not None:
+        if kind is not None and kind.get("text") == "":
+            value += " bare"
+        step = element.find("root/root-step[@text]")
+        if step is not None:
+            value += " small" if step.get("text") else " hidden"
+        bass = element.find("bass")
+        if bass is not None:
             alter = _ALTER.get(_number(element.findtext("bass/bass-alter")), "?")
             value += f" /{element.findtext('bass/bass-step')}{alter}"
+            value += " small" if bass.find("bass-step[@text]") is not None else ""
+            value += f" {bass.get('arrangement')}" if bass.get("arrangement") else ""
         for degree in element.findall("degree"):
             value += " " + " ".join(_words(e.text) for e in degree)
         where = f"m{measure}.s{self.staff(element)}@{_place(at)}"
