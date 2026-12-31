@@ -25,7 +25,7 @@ calls:
 - The final barline is added for compressed files only.
 - A staff list starting with -1 means the top staff, not every staff.
 - The verse-number rule of the lyric reading (the number's note sings the next word) is left out:
-  against NotePad it lost in 12 files and gained in none.
+  against NotePad it lost in 12 files and gained in none. (Corrected by "lines 6".)
 
 Docs only. Whether the converter follows these rules was not checked; they are candidates.
 
@@ -2132,6 +2132,7 @@ carry (`lyrDataVerse` `syll`) against the tokens of the verse text.
    and no `1.`. Likewise the range `1.-4.<NBSP>Ei-ne`, also in the middle of a text (piece 6726:
    indices 1, 3 and 11, 13). The number's index now sings the next word.
    The verse number is lost on those notes, as in NotePad (with a non-breaking space it stays).
+   Corrected in "lines 6": only where no note takes the word itself.
 3. **A hyphen that opens a word, or doubles, is no syllable.** `Zei - le`, `im <NBSP> -mer-zu`,
    `ge--we-sen`: the empty part took an index and shifted every later syllable by one (85 syllables
    of piece 7288 read as empty text, the last index of 12 verses never assigned). Now
@@ -2801,3 +2802,11 @@ with no entries, the only such case in the collection; Finale's file does hold t
   between or the end is in the other voice. This brings back the 8 ends the rule of music 1 had lost.
 - **Not needed:** no file has a fermata of another shape or a stem `none` in NotePad's export (0 of 7,395). The 40 entries whose stem is
   replaced by an empty shape (`SU`/`sl` 0) are the whole notes of tremolos, which have no stem anyway.
+
+## 2026-12-31 — DECIDED: when a verse number is a syllable (goal 2, lines 6)
+
+- Measured on the 1,751 files with lyrics: with the rule "the number's note sings the next word" 157 files are closer to
+  NotePad and 9 are further away than without it. So the rule stays, but it was too wide.
+- The indices of the notes decide. No note takes the word's own index: the number's note sings the word and the number is not
+  shown (153 files). A note takes it: the number is a syllable of its own (12 files, and one verse each in 2 more);
+  the old rule wrote the word on two notes there.

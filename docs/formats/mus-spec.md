@@ -507,9 +507,10 @@ Take the verse, chorus or section text without its commands.
    the end) are no syllables. Every syllable but the last of a word "goes on"; the
    last one does if the word ended in a hyphen.
 
-A verse number written with the text (`1.`) is a syllable like the others. (A rule
-that lets the number's note sing the following word was tried: against NotePad it
-lost in 12 files and gained in none.)
+A verse number written with the text (`1.`) takes an index like the others. What its
+note sings depends on the next index, the word's own: if some note takes that one, the
+number is a syllable and is shown; if none does, the number's note sings the word and the
+number is not shown (NotePad does so in 153 files, and shows the number in 14).
 
 Syllables are numbered from 1 in this order. `syllabic` follows from two facts:
 whether the syllable before goes on, and whether this one does: neither = single,

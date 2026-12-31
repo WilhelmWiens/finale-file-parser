@@ -244,11 +244,28 @@ def _tokenise(
         for position, part in enumerate(parts):
             last = position == len(parts) - 1
             out.append((part, trailing if last else True))
-    # "1. Mus-ter" with an ordinary space, and a range "1.-4.<NBSP>Ei-ne" anywhere: the notes
-    # take the syllable before the word and the one after it, never the number's own (30 of 30
-    # such verses in 7 files; the 2 ranges of piece 6726), and NotePad
-    # writes the word on the first note, with no "1.". So the number's index sings the word.
+    # "1. Mus-ter" with an ordinary space, or a range "1.-4.<NBSP>Ei-ne": where no note takes the
+    # word's own index, the number's index sings the word, and NotePad writes no "1." (153 files).
+    # Where a note does take it, the number is a syllable like the others (14 files).
+    sung = _sung_indices(document, kind, number)
     for at in range(len(out) - 1):
-        if _VERSE_NUMBER.fullmatch(out[at][0]) and (at == 0 or out[at][1]):
+        if (
+            _VERSE_NUMBER.fullmatch(out[at][0])
+            and (at == 0 or out[at][1])
+            and at + 1 in sung
+            and at + 2 not in sung
+        ):
             out[at] = out[at + 1]
     return tuple(out)
+
+
+def _sung_indices(document: EnigmaDocument, kind: LyricKind, number: int) -> set[int]:
+    """The syllables of a verse that some note takes, counted from 1."""
+    return {
+        index
+        for tag, kind_name in _LYRIC_DETAILS.items()
+        if kind_name == kind.value
+        for record in document.details.of_tag(tag)
+        if field_int(record.fields.get("lyricNumber")) == number
+        and (index := field_int(record.fields.get("syll"))) is not None
+    }
