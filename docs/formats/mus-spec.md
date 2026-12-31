@@ -1157,7 +1157,7 @@ Kind music, status partly. 7361 files. Record 12 to 108 (usually 24) bytes. Key:
 | 1 | 1 | u8 | fontSize | point size (high byte of the word) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003] | NotePad font-size = this times the page reduction (12 to 10.2, 14 to 11.9, 16 to 13.6 on 85 % pages) |
 | 0 | 2 | u16 | text | number of the text block TX with the words [versions 2004, 2004b, 2005, 2006] | converter; 2012 copy |
 | 2 | 2 | u16 | style | bit 0 bold, bit 1 italic; 0x40 not known [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003; not fully known] | NotePad font-weight 21,128 of 21,155, font-style 21,155 of 21,155 |
-| 4 | 2 | u16 | value | playback value; meaning by the playback type | NotePad tempo 944 of 945, dynamics (value / 0.9) 7,330 of 7,449 |
+| 4 | 2 | u16 | value | playback value; meaning by the playback type. A text that is only `#` prints this number (2 files) | NotePad tempo 944 of 945, dynamics (value / 0.9) 7,330 of 7,449 |
 | 6 | 2 | u16 | aux | tempo: beat length in EDU (1024 = quarter) | NotePad tempo = value * aux / 1024: 944 of 945 |
 | 10 | 1 | u8 | playType | 0 none, 1 tempo, 2 key velocity, 3 transposition in semitones, 0xB0 controller, 0xC0 program change, 0xD0 channel pressure, 0xE0 pitch wheel; 4, 7 and 14 not known [not fully known] | NotePad tempo and dynamics as above; value 12 or -12 on octave signs, 45 / 48 on pizz. and arco |
 | 11 | 1 | u8 | flags | 0x08 has an enclosure De; 0x20 value is the number of an executable shape XS; 0x10 occurs with types 1, 0xB0, 0xC0 only; 0xC0 user-made in 98 to 2003 (inferred), dropped later; 0x01, 0x02, 0x04 not known [not fully known] | De exists for every 0x08; XS exists for 38,426 of 38,430 |

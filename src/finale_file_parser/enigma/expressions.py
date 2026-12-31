@@ -258,7 +258,7 @@ def _expressions(
 
     Two for words that end in a tempo sign (`_split_tempo_tail`), else at most one.
     """
-    printed = found.printed if found is not None else ""
+    printed = _with_value(found.printed, definition) if found is not None else ""
     played = _playback(definition) or Expression(text="", category=category)
     played = replace(played, category=category)
     enclosure = definition.fields.get("enclosure")
@@ -345,6 +345,14 @@ def _playback(definition: Record | None) -> Expression | None:
 
 def _plays(expression: Expression) -> bool:
     return bool(expression.tempo or expression.plays_velocity or expression.program is not None)
+
+
+def _with_value(printed: str, definition: Record) -> str:
+    """A `.mus` text that is only `#` prints the definition's playback value (`DT` +4)."""
+    value = field_int(definition.fields.get("value"))
+    if printed != "#" or not value or "playType" not in definition.fields:
+        return printed
+    return str(value)
 
 
 _FERMATAS = {"U": "upright", "u": "inverted"}
