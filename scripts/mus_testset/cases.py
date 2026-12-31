@@ -1000,3 +1000,9 @@ def tuplet_nested(s: Sheet) -> None:
     """A triplet inside a triplet that begins on the same note: one `TP` record with two."""
     s.play(1, 1, "[3:2 [3:2 C5:16 D5:16 E5:16 ] F5:8 G5:8 ] A4:2.")
     s.facts["tuplet"] = [f.replace("start 3/2", "start 9/4") for f in s.facts["tuplet"]]
+
+
+
+@case()
+def no_notes(s: Sheet) -> None:
+    """A file without a single entry."""
