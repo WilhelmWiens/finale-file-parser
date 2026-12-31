@@ -87,3 +87,29 @@ def test_only_the_named_programs_have_a_sound() -> None:
     assert instrument_sound(0) == "keyboard.piano.grand"
     assert instrument_sound(79) == "wind.flutes.ocarina"
     assert instrument_sound(80) is None and instrument_sound(-1) is None
+
+
+def test_a_program_change_names_the_instrument_it_changes() -> None:
+    root = _export(
+        """<staffInstruments cmper="1"><layer1>4</layer1><layer2>7</layer2></staffInstruments>
+        <textExprDef cmper="5"><playType>192</playType><value>45</value></textExprDef>
+        <measExprAssign cmper="1" inci="0"><textExprID>5</textExprID><staffAssign>1</staffAssign>
+          </measExprAssign>
+        <measExprAssign cmper="1" inci="1"><textExprID>5</textExprID><staffAssign>1</staffAssign>
+          <layer>2</layer></measExprAssign>""",
+        layers=2,
+    )
+    changes = root.findall(".//sound/midi-instrument")
+    assert [(e.get("id"), e.findtext("midi-program")) for e in changes] == [
+        ("P1-I4", "46"),
+        ("P1-I7", "46"),
+    ]
+
+
+def test_a_program_change_without_an_instrument_is_not_written() -> None:
+    root = _export(
+        """<textExprDef cmper="5"><playType>192</playType><value>45</value></textExprDef>
+        <measExprAssign cmper="1" inci="0"><textExprID>5</textExprID><staffAssign>1</staffAssign>
+          </measExprAssign>"""
+    )
+    assert root.find(".//sound") is None

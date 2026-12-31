@@ -211,9 +211,11 @@ def expressions_by_measure(
         shape_id = field_int(record.fields.get("shapeExprID"))
         if measure is None or staff is None or (expr_id is None and shape_id is None):
             continue
-        if expr_id is None:
-            # A drawn shape: nothing to print here, but it can play something.
-            played = _playback(shapes.get(shape_id or 0))
+        if expr_id is None or "playsOnly" in record.fields:
+            # A drawn shape or a hidden text: nothing to print here, but it can play something.
+            played = _playback(
+                shapes.get(shape_id or 0) if expr_id is None else definitions.get(expr_id)
+            )
             if played is not None and _plays(played):
                 out.setdefault((staff, measure), []).append(_placed(played, record))
             continue
@@ -311,14 +313,17 @@ _EDU_PER_WHOLE = 4096
 _EDU_PER_QUARTER = 1024
 _PLAYS_TEMPO = 1
 _PLAYS_VELOCITY = 2
+_PLAYS_PROGRAM = 0xC0
+_PROGRAMS = 128
 
 
 def _playback(definition: Record | None) -> Expression | None:
     """What a definition plays, as an expression with no text; `None` without a definition.
 
     A `.mus` definition says what its value is (`playType`): beats per minute, the beat being
-    `beat` EDU long, or a key velocity. The others (transposition, program change, controllers)
-    are not carried. A `.musx` value is kept as `velocity`, without the claim that it plays.
+    `beat` EDU long, a key velocity or a General MIDI program from 0. The others (transposition,
+    controllers, pressure, pitch wheel) are not carried. A `.musx` value is kept as `velocity`,
+    without the claim that it plays.
     """
     if definition is None:
         return None
@@ -328,6 +333,8 @@ def _playback(definition: Record | None) -> Expression | None:
         return Expression(text="", category="", velocity=value)
     if value and kind == _PLAYS_VELOCITY:
         return Expression(text="", category="", velocity=value, plays_velocity=True)
+    if kind == _PLAYS_PROGRAM and value is not None and value < _PROGRAMS:
+        return Expression(text="", category="", program=value)
     if value and kind == _PLAYS_TEMPO:
         beat = field_int(definition.fields.get("beat")) or _EDU_PER_QUARTER
         tempo = (2 * value * beat + _EDU_PER_QUARTER) // (2 * _EDU_PER_QUARTER)
@@ -337,7 +344,7 @@ def _playback(definition: Record | None) -> Expression | None:
 
 
 def _plays(expression: Expression) -> bool:
-    return bool(expression.tempo or expression.plays_velocity)
+    return bool(expression.tempo or expression.plays_velocity or expression.program is not None)
 
 
 _FERMATAS = {"U": "upright", "u": "inverted"}

@@ -473,6 +473,12 @@ class Expression:
     playback type 2. An exporter may write it as playback; without the flag the number is only
     what the definition holds."""
 
+    program: int | None = None
+    """General MIDI program (from 0) that the marking gives its instrument (`pizz.`, `arco`)."""
+
+    instrument: str = ""
+    """`Instrument.id` of what changes to `program`, where the part names any."""
+
     offset: Fraction = Fraction(0)
     """Distance from the start of the measure, as a fraction of a whole note, for a marking on a
     measure. The file's own position, which is where the mark was put by hand and not snapped to

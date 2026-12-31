@@ -708,7 +708,7 @@ def _move_fermatas(
         out[key] = tuple(
             replace(item, fermata=None)
             for item in items
-            if not item.fermata or item.tempo or item.plays_velocity
+            if not item.fermata or item.tempo or item.plays_velocity or item.program is not None
         )
     return out
 

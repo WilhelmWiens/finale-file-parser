@@ -10,6 +10,18 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-31 — DECIDED: expressions of playback type 0xC0 change the program
+
+`<sound><midi-instrument><midi-program>` in the marking's direction, as NotePad 2012 has it; the id is
+the instrument of the marking's layer or note, else the part's first. Judgement calls:
+
+- A score expression with `DY` flag 0x80 is hidden but plays: 82 of the 87 are program changes, and
+  NotePad writes a bare `<sound>` for them. They were left out whole before.
+- No volume or pan changes: no expression type NotePad exports holds one. Controllers (0xB0, two
+  definitions), channel pressure and pitch wheel have no MusicXML form and are left out.
+- A percussion part gets none: its instruments are single sounds, and the change is the channel's.
+- MuseScore 4.7.5 ignores a program change inside a part. The marking stays readable for others.
+
 ## 2026-12-31 — DECIDED: a note's own notehead (`CN`, `cn`) is written
 
 Word 4 of `CN` (to 2000) and word 3 of `cn` (from 2001) is the character of the notehead, one byte with

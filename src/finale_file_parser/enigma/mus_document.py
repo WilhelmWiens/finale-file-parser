@@ -4267,7 +4267,8 @@ _ROWS_REPEAT_TAGS = {"BR", "ES", "EE"}
 _DY_OWN_STAFF = 0x10
 _DY_SEPARATE = 0x08
 _DY_HIDDEN = 0x80
-"""Bit of a `DY` flag byte that no shown mark has (56 marks): the mark is hidden (inferred)."""
+"""Bit of a `DY` flag byte of a mark that is not shown but plays: 82 of 87 are program changes, and
+NotePad 2012 writes a bare `<sound>` for them."""
 _TOP_STAFF = -1
 _EVERY_STAFF_OF_PART = -3
 """Staff list entries that are no staff numbers. -1 is the top staff. -3 occurs in lists for parts
@@ -4343,12 +4344,16 @@ _DE_LINE_WIDTH = 8
 """Offset of a `De` line width; a frame of width 0 is not seen."""
 
 
+_PLAYS_PROGRAM = 0xC0
+"""Playback type of a program change, whose value can be 0 (a grand piano)."""
+
+
 def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRecord) -> Record:
     """A `DT` or `DO` row: what the expression plays, and the frame around a text.
 
     `playType` (byte 10) says what `value` (+4) is: 1 a tempo in beats of `beat` EDU (+6) per
-    minute, 2 a key velocity, others are kept as numbers (spec 7.9). A definition steered by an
-    executable shape has no value of its own.
+    minute, 2 a key velocity, 0xC0 a General MIDI program from 0, others are kept as
+    numbers (spec 7.9). A definition steered by an executable shape has no value of its own.
     """
     order = rows.byte_order
     word = _u16(record.payload, 10, order)
@@ -4358,7 +4363,7 @@ def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRe
     if tag == "textExprDef":
         fields["textIDKey"] = str(cmper)
     value = _u16(record.payload, 4, order)
-    if value and not word >> 8 & _EXPR_EXECUTABLE:
+    if (value or word & 0xFF == _PLAYS_PROGRAM) and not word >> 8 & _EXPR_EXECUTABLE:
         fields["value"] = str(value)
         fields["beat"] = str(_u16(record.payload, 6, order))
     if tag == "textExprDef" and word >> 8 & _EXPR_ENCLOSED:
@@ -4392,7 +4397,7 @@ def _rows_score_expressions(
         at = inci * _ROWS_EXPR_SLOT
         number = _u16(record.payload, at, rows.byte_order)
         flags = _u16(record.payload, at + 10, rows.byte_order)
-        if not number or flags >> 8 & _DY_HIDDEN:
+        if not number:
             continue
         position = _i16(record.payload, at + 2, rows.byte_order)
         shape = flags >> 8 & _ROWS_EXPR_SHAPE
@@ -4402,6 +4407,8 @@ def _rows_score_expressions(
                 "shapeExprID" if shape else "textExprID": str(number),
                 "staffAssign": str(target),
             }
+            if flags >> 8 & _DY_HIDDEN:
+                fields["playsOnly"] = ""
             moved = shifts.get((only if part and not target else target, own), 0) if own else 0
             if position + moved > 0:
                 fields["position"] = str(position + moved)

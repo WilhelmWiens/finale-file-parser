@@ -619,27 +619,31 @@ def _with_instrument_ids(part: Part, lower: Part | None, owner: str) -> Part:
     def named(instrument: str) -> str:
         return _instrument_id(owner, instrument) if instrument else ""
 
+    def marks(expressions: tuple[Expression, ...]) -> tuple[Expression, ...]:
+        return tuple(
+            replace(e, instrument=named(e.instrument)) if e.instrument else e for e in expressions
+        )
+
+    def event(event: Event) -> Event:
+        if not event.expressions and not any(p.instrument for p in event.pitches):
+            return event
+        return replace(
+            event,
+            expressions=marks(event.expressions),
+            pitches=tuple(replace(p, instrument=named(p.instrument)) for p in event.pitches),
+        )
+
     return replace(
         part,
         measures=tuple(
             replace(
                 measure,
+                expressions=marks(measure.expressions),
                 voices=tuple(
                     replace(
                         voice,
                         instrument=named(voice.instrument) if several else "",
-                        events=tuple(
-                            replace(
-                                event,
-                                pitches=tuple(
-                                    replace(pitch, instrument=named(pitch.instrument))
-                                    for pitch in event.pitches
-                                ),
-                            )
-                            for event in voice.events
-                        )
-                        if any(i.key is not None for i in part.instruments)
-                        else voice.events,
+                        events=tuple(event(e) for e in voice.events),
                     )
                     for voice in measure.voices
                 ),
@@ -1235,14 +1239,19 @@ def _direction_offset(
 
 
 def _put_playback(parent: ET.Element, expression: Expression, at: int = 0) -> None:
-    """`<sound>` for what a marking plays: a tempo, or a key velocity in percent of 90."""
+    """`<sound>` for what a marking plays: a tempo, a key velocity in percent of 90, or another
+    program for an instrument of the part."""
     sound = {}
     if expression.tempo:
         sound["tempo"] = str(expression.tempo)
     if expression.plays_velocity and expression.velocity:
         sound["dynamics"] = str(round(expression.velocity * 100 / _FORTE_VELOCITY))
-    if sound:
+    changes = expression.program is not None and expression.instrument
+    if sound or changes:
         played = ET.SubElement(parent, "sound", sound)
+        if changes:
+            midi = ET.SubElement(played, "midi-instrument", id=expression.instrument)
+            ET.SubElement(midi, "midi-program").text = str((expression.program or 0) + 1)
         if at:
             ET.SubElement(played, "offset").text = str(at)
 

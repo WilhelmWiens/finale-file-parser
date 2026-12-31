@@ -13,7 +13,7 @@ from types import MappingProxyType
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.drum_staves import DrumStaff
-from finale_file_parser.ir import Instrument, Part, Voice
+from finale_file_parser.ir import Expression, Instrument, Part, Voice
 
 __all__ = ["with_instruments"]
 
@@ -71,6 +71,15 @@ def _with_instruments(part: Part, by_layer: dict[int, Instrument]) -> Part:
     def played(voice: Voice) -> Instrument:
         return by_layer.get(voice.layer or voice.number, first)
 
+    def given(expressions: tuple[Expression, ...], default: Instrument) -> tuple[Expression, ...]:
+        """A program change names what changes: its layer's instrument, else `default`."""
+        return tuple(
+            replace(e, instrument=by_layer.get(e.layer or 0, default).id)
+            if e.program is not None
+            else e
+            for e in expressions
+        )
+
     sounding = {
         voice.layer or voice.number
         for measure in part.measures
@@ -86,7 +95,20 @@ def _with_instruments(part: Part, by_layer: dict[int, Instrument]) -> Part:
         measures=tuple(
             replace(
                 measure,
-                voices=tuple(replace(v, instrument=played(v).id) for v in measure.voices),
+                expressions=given(measure.expressions, first),
+                voices=tuple(
+                    replace(
+                        voice,
+                        instrument=played(voice).id,
+                        events=tuple(
+                            replace(event, expressions=given(event.expressions, played(voice)))
+                            if event.expressions
+                            else event
+                            for event in voice.events
+                        ),
+                    )
+                    for voice in measure.voices
+                ),
             )
             for measure in part.measures
         ),

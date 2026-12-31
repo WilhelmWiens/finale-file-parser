@@ -882,7 +882,10 @@ another font: 121 is an x in a percussion font and an open triangle in the music
 | 0xC0 | General MIDI program from 0 | change of sound (45 pizzicato, 48 strings) |
 | 0xB0, 0xD0, 0xE0 | controller, pressure, pitch wheel | not in NotePad's XML |
 
-With flag 0x2000 the value is the number of `XS`, a shape used as a curve.
+With flag 0x2000 the value is the number of `XS`, a shape used as a curve. A program
+change acts on the instrument of the marking's layer or note, else on the staff's first.
+A `DY` mark with flag 0x80 is not shown but still plays (82 of 87 are program changes,
+which NotePad writes as a bare `sound`).
 
 **Starting tempo.** Option 39 offset 6 in beats per minute, the beat being option 13
 offset 2. NotePad writes it in measure 1 unless a tempo expression stands at the start.
@@ -1289,7 +1292,7 @@ Kind music, status partly. 5298 files. Record 12 to 348 (usually 12) bytes. Key:
 | 4 | 2 | s16 | y | vertical shift, EVPU [repeats every 12] | 2012 copy |
 | 6 | 2 | u16 | separate | number of this marking in DI; 0 none [repeats every 12] | DI slots: section 7.4 |
 | 10 | 1 | u8 | staff | with flag 0x10 a staff number; 0 = all staves; else the number of a staff list (DC, dc) [repeats every 12] | NotePad: 0 on all staves 24,360 of 24,741; lists 28,628 of 29,653 |
-| 11 | 1 | u8 | flags | 0x10 staff is a staff number; 0x20 shape expression; 0x08 has separate placements DI; 0x01, 0x02, 0x04 not known, without effect on where it is shown; 0x80 never seen shown (56 marks, hidden, inferred) [repeats every 12; not fully known] | 2012 copy; NotePad; 0x08 on 9,953 of 10,176 measures with DI |
+| 11 | 1 | u8 | flags | 0x10 staff is a staff number; 0x20 shape expression; 0x08 has separate placements DI; 0x01, 0x02, 0x04 not known, without effect on where it is shown; 0x80 hidden, but it plays (section 7.9) [repeats every 12; not fully known] | 2012 copy; NotePad; 0x08 on 9,953 of 10,176 measures with DI |
 
 Which staves show a marking: section 7.4. The flag MS meflag 0x4000 stands at 55,491 of the 57,258 measures with a record. 2012 tag 177: slots of 6 words became slots of 12, proven by value (5,225 files).
 
