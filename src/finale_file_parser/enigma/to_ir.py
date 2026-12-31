@@ -462,13 +462,18 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         for staff in staves
     ]
     parts = with_instruments(parts, staves, document, drums)
-    one_line = {
-        int(r.attrs["cmper"])
+    looks = {
+        int(r.attrs["cmper"]): r.fields
         for r in document.others.of_tag("staffSpec")
-        if "part" not in r.attrs and "oneLine" in r.fields
+        if "part" not in r.attrs
     }
     parts = [
-        replace(part, staff_lines=1) if staff in one_line else part
+        replace(
+            part,
+            staff_lines=1 if "oneLine" in looks.get(staff, {}) else part.staff_lines,
+            clefs_hidden="hideClefs" in looks.get(staff, {}),
+            barlines_hidden="hideBarlines" in looks.get(staff, {}),
+        )
         for staff, part in zip(staves, parts, strict=True)
     ]
     layout = read_layout(document)

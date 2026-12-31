@@ -802,6 +802,16 @@ def staff_lines(s: Sheet) -> None:
     s.facts["key"] = ["m1.s1 2 major", "m1.s2 2 major hidden"]
 
 
+@case()
+def bare_staff(s: Sheet) -> None:
+    """A staff without clefs and barlines, as for chant."""
+    s.piece.turn_on("IS", 1, 22, 0x0088)
+    s.play(1, 1, "D5:1")
+    s.play(1, 2, "E5:1")
+    s.facts["clef"] = ["m1.s1 G2 hidden"]
+    s.facts["bar"] = ["m1 right none", "m2 right none"]
+
+
 @case(since=2, until=11)
 def percussion(s: Sheet) -> None:
     """A percussion staff: the map gives the place, the head and the sound."""

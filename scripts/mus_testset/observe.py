@@ -91,6 +91,7 @@ class _Part:
                 value = (child.findtext("sign") or "") + (child.findtext("line") or "")
                 change = child.findtext("clef-octave-change") or "0"
                 value += f"{int(change) * 8:+d}" if change != "0" else ""
+                value += " hidden" if child.get("print-object") == "no" else ""
             elif child.tag == "transpose":
                 names = ("diatonic", "chromatic", "octave-change")
                 value = " ".join(child.findtext(name) or "0" for name in names)

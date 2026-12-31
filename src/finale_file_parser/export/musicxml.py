@@ -1150,6 +1150,27 @@ def _append_part(
     for number, each in ((None if lower is None else "1", part), ("2", lower)):
         if each is not None and each.staff_lines is not None:
             _append_staff_lines(element, each.staff_lines, number)
+        if each is not None and each.clefs_hidden:
+            for clef in element.iterfind("measure/attributes/clef"):
+                if clef.get("number") == number:
+                    clef.set("print-object", "no")
+    if all(each.barlines_hidden for each in staves):
+        _hide_barlines(element)
+
+
+def _hide_barlines(part: ET.Element) -> None:
+    """`none` for every right barline; a repeat keeps its lines, which a reader needs."""
+    for measure in part.findall("measure"):
+        barline = measure.find("barline[@location='right']")
+        if barline is None:
+            barline = ET.SubElement(measure, "barline", location="right")
+        if barline.find("repeat") is not None:
+            continue
+        style = barline.find("bar-style")
+        if style is None:
+            style = ET.Element("bar-style")
+            barline.insert(0, style)
+        style.text = "none"
 
 
 def _append_staff_lines(part: ET.Element, lines: int, number: str | None) -> None:

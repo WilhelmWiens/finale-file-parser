@@ -848,6 +848,10 @@ class Part:
     staff_lines: int | None = None
     """Lines of the staff, where they are not five."""
 
+    clefs_hidden: bool = False
+    barlines_hidden: bool = False
+    """The staff prints no clefs, or no barlines but those of repeats."""
+
 
 @dataclass(frozen=True)
 class PartGroup:

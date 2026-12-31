@@ -991,6 +991,9 @@ _STAFF_NO_MARKS = 0x08
 staves without the bit and on none of 18 with it (byte 0x08, 0x0c, 0x0e, 0x2e; 0x02 without it
 changes nothing: 34 staves)."""
 
+_INSTFLAG_HIDES = {0x0008: "hideClefs", 0x0080: "hideBarlines"}
+"""Bits of the word at `IS`+22, as NotePad 2012 draws a file made with one bit per staff."""
+
 _STAFF_NO_REPEAT_TEXT = 0x02
 """Bit 0x02 of `IS` byte 23: the staff does not show text
 repeats. file 2860 has it on four of five staves and NotePad writes `D.S.` in the
@@ -2329,6 +2332,9 @@ def _rows_others(
                 _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order) & _INSTFLAG_HIDE_KEY
             ):
                 staff_fields["hideKey"] = "1"
+            if len(record.payload) > _STAFF_INSTFLAG + 1:
+                shown = _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order)
+                staff_fields |= {name: "1" for bit, name in _INSTFLAG_HIDES.items() if shown & bit}
             if (
                 legacy_3x
                 and len(record.payload) > _STAFF_INSTFLAG + 1

@@ -1119,14 +1119,14 @@ Kind music, status partly. 7397 files. Record 36 to 72 (usually 36) bytes. Key: 
 | 4 | 2 | u16 | flags2 | a flag word, not a font: the high byte is 0 in 3.x, 0x07 in 2000, 0x67 in 2001-2003, 0x77 from 2004, 0x17 in a few; bits not known [not fully known] | values by release |
 | 6 | 2 | u16 | noteheadFont | FN number of the staff's own notehead font; used where offset 10 has 0x20 | names a font of the file wherever it is set: a percussion font on percussion staves, the music font on pitched ones |
 | 8 | 2 | u16 | flag | staff flags; bits not listed [not fully known] | ETF spec |
-| 10 | 2 | u16 | flag2 | 0x2000 percussion notation: the notes are unpitched, map in DS; 0x20 own notehead font (offset 6); other bits not known [not fully known] | NotePad: set on all 40 parts with unpitched notes and on none of about 19,800 others |
+| 10 | 2 | u16 | flag2 | 0x2000 percussion notation: the notes are unpitched, map in DS; 0x20 own notehead font (offset 6); 0x0200 tablature staff; other bits not known [not fully known] | NotePad: set on all 40 parts with unpitched notes and on none of about 19,800 others; 0x0200: seen in NotePad 2012 on made files (2001, 2005) |
 | 12 | 1 | u8 | defaultClef | clef index in force before the first frame hold | converter |
 | 13 | 1 | u8 | clefAlt | second clef index, used with bit 15 of the transposition word | converter |
 | 14 | 2 | u16 | topLines | custom top staff lines [not fully known] | ETF spec; NotePad staff-lines |
 | 16 | 2 | u16 | botLines | number of staff lines (5 = normal) | ETF spec |
 | 18 | 2 | s16 | topBarlineOffset | top barline offset | ETF spec |
 | 20 | 2 | u16 | transposition | bits 0-5 key alteration, bits 6-11 diatonic interval (both 6-bit signed), bit 15 = change to clef +13 [not fully known] | converter |
-| 22 | 2 | u16 | visibility | 0x0001 staff ignores the key signature (3.x); 0x0010 no time signature; 0x0020 no key signature; 0x0100 name not printed; 0x0200 text repeats not shown; 0x0800 marks placed on every staff not shown; 0x0400 no measure numbers; 0x4000 floating time; 0x8000 floating key; 0x0080 probably barlines hidden (correlation); 0x0008 probably clef hidden (guess: NotePad exports nothing for it); 0x0040, 0x1000, 0x2000 not known (20, 335 and 820 staves) [not fully known] | NotePad on 21,454 staves: key hidden 79 of 79 explained by 0x01 and 0x20; time shown on 0 of 61 staves with 0x10; name hidden on 2,530 of 2,794 with 0x0100; measure numbering none on 6,904 staves, all with 0x0400; copied unchanged into 2012 on 21,408 of 21,413, 7397 |
+| 22 | 2 | u16 | visibility | 0x0001 staff ignores the key signature (3.x); 0x0010 no time signature; 0x0020 no key signature; 0x0100 name not printed; 0x0200 text repeats not shown; 0x0800 marks placed on every staff not shown; 0x0400 no measure numbers; 0x4000 floating time; 0x8000 floating key; 0x0002 no chord symbols (no file has it); 0x0004 the staff is not drawn; 0x0008 no clefs; 0x0040 repeat barlines drawn as plain ones; 0x0080 no barlines but those of repeats; 0x1000, 0x2000 not known (335 and 820 staves): no effect on clef, signatures, notes, chords, lyrics, repeats, endings or marks [not fully known] | NotePad on 21,454 staves: key hidden 79 of 79 explained by 0x01 and 0x20; time shown on 0 of 61 staves with 0x10; name hidden on 2,530 of 2,794 with 0x0100; measure numbering none on 6,904 staves, all with 0x0400; copied unchanged into 2012 on 21,408 of 21,413; 0x0002 to 0x0080, 0x1000 and 0x2000: seen in NotePad 2012 on made files (2001, 2005) with one bit per staff, 7397 |
 | 24 | 2 | u16 | dwRest | double-whole and whole rest position, two signed bytes, staff steps [not fully known] | ETF spec |
 | 26 | 2 | u16 | otherRest | other rest positions, two signed bytes, staff steps [not fully known] | ETF spec |
 | 28 | 2 | s16 | stemReversal | stem reversal line, staff steps from top line | ETF spec |
@@ -3489,7 +3489,7 @@ Notes on single tags are in `mus-tags.json`.
   does not follow `BC`.
 - **Baselines:** `CL`, `XA`, `XB`, `GL` are named from their values only.
 - **Staff names:** which of `ns` / `NS`, and of options 04, 66, 79 and 80, is which.
-- **Staff flags:** `IS` visibility bits 0x0040, 0x1000 and 0x2000.
+- **Staff flags:** `IS` visibility bits 0x1000 and 0x2000.
 - **Placements on one staff:** `MI`, `Cx`, `ls` are not decoded.
 - **Macintosh (big-endian) files:** none of the 7,397 files is one. Repeat, group and smart
   shape records are 16- and 32-bit words and are read in the file's byte order, but only
@@ -3515,12 +3515,12 @@ only where an assignment names them. Entry counts include entries no frame reach
 
 | class | rows |
 |---|---|
-| exported | 184 |
+| exported | 186 |
 | exported in part | 23 |
 | (a) no MusicXML form, or only a link between records | 23 |
-| (b) meaning not known | 40 |
+| (b) meaning not known | 41 |
 | (c) playback detail MuseScore ignores | 27 |
-| (d) layout or look, goal 3 | 77 |
+| (d) layout or look, goal 3 | 79 |
 | (e) MISSING | 0 |
 
 ### Missing, by number of files
@@ -3540,7 +3540,8 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `IS` (others) | flags2 (+4), bits 0x100 (1521), 0x200 (1521), 0x400 (1521), 0x1000 (540), 0x2000 (3339), 0x4000 (3339) | 3339 | b | meaning not known |
 | `IS` (others) | noteheadFont (+6) | 47 | d | which heads a font has |
 | `IS` (others) | flag (+8), bits 0x2 (1), 0x100 (197), 0x200 (219), 0x400 (222), 0x800 (2398), 0x1000 (2188) | 2398 | b | staff flags |
-| `IS` (others) | flag2 (+10), bits 0x1 (11), 0x100 (98), 0x200 (6), 0x1000 (1), 0x4000 (6) | 98 | b | meaning not known |
+| `IS` (others) | flag2 (+10), bits 0x1 (11), 0x100 (98), 0x1000 (1), 0x4000 (6) | 98 | b | meaning not known |
+| `IS` (others) | flag2 (+10), bit 0x200 | 6 | b | tablature is not read |
 | `IS` (others) | flag2 (+10), bit 0x20 | 42 | d | own notehead font |
 | `IS` (others) | flag2 (+10), bit 0x2000 | 127 | yes | percussion: `unpitched` |
 | `IS` (others) | defaultClef (+12) | 4423 | yes | `clef` |
@@ -3550,7 +3551,11 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `IS` (others) | topBarlineOffset (+18) | 889 | d | placement or look |
 | `IS` (others) | transposition (+20) | 3301 | yes | `transpose`, written pitch |
 | `IS` (others) | visibility (+22), bit 0x1 | 845 | yes | `key` (3.x) |
-| `IS` (others) | visibility (+22), bits 0x4 (33), 0x8 (795), 0x40 (759), 0x80 (18), 0x1000 (568), 0x2000 (909) | 909 | b | 0x8 and 0x80 are guesses: hidden clef, hidden barlines |
+| `IS` (others) | visibility (+22), bits 0x1000 (568), 0x2000 (909) | 909 | b | no effect seen |
+| `IS` (others) | visibility (+22), bit 0x4 | 33 | d | the staff is not drawn; one exported staff has it |
+| `IS` (others) | visibility (+22), bit 0x8 | 795 | yes | `clef print-object="no"`; 25 files have it on an exported staff |
+| `IS` (others) | visibility (+22), bit 0x40 | 759 | d | MusicXML has no hidden repeat; 10 files have it on an exported staff |
+| `IS` (others) | visibility (+22), bit 0x80 | 18 | yes | `bar-style` none |
 | `IS` (others) | visibility (+22), bit 0x10 | 44 | yes | no `time` |
 | `IS` (others) | visibility (+22), bit 0x20 | 884 | yes | `key print-object="no"`; only 19 files have it on a staff that holds music and a key |
 | `IS` (others) | visibility (+22), bit 0x100 | 2635 | yes | `part-name print-object="no"` |
