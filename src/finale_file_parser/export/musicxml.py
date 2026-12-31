@@ -598,10 +598,15 @@ def _append_instruments(score_part: ET.Element, part: Part, lower: Part | None) 
         if instrument.volume is not None:
             ET.SubElement(element, "volume").text = str(round(instrument.volume / 1.27))
         if instrument.pan is not None:
-            ET.SubElement(element, "pan").text = str(round((instrument.pan - 64) / 64 * 90))
+            ET.SubElement(element, "pan").text = str(_pan_degrees(instrument.pan))
 
 
 _MIDI_CHANNELS = 16
+
+
+def _pan_degrees(pan: int) -> int:
+    """-90 (left) to 90 (right) for 0 to 127; the centre is 64, so the right side has 63 steps."""
+    return round((pan - 64) / (64 if pan < 64 else 63) * 90)
 
 
 def _instrument_id(part_id: str, instrument: str) -> str:

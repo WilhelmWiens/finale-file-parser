@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 
 from finale_file_parser.enigma.document import parse_enigma
 from finale_file_parser.enigma.to_ir import build_score
-from finale_file_parser.export.musicxml import to_musicxml
+from finale_file_parser.export.musicxml import _pan_degrees, to_musicxml
 from finale_file_parser.formats.general_midi import instrument_sound
 
 NS = "http://www.makemusic.com/2012/finale"
@@ -113,3 +113,7 @@ def test_a_program_change_without_an_instrument_is_not_written() -> None:
           </measExprAssign>"""
     )
     assert root.find(".//sound") is None
+
+
+def test_pan_reaches_both_sides() -> None:
+    assert [_pan_degrees(value) for value in (0, 32, 64, 82, 127)] == [-90, -45, 0, 26, 90]

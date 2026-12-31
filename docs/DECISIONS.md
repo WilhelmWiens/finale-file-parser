@@ -65,6 +65,8 @@ NotePad 2012's for 20,552 of 20,574 parts. Judgement calls:
   program, and from the program alone takes the first instrument that has it (a natural horn for 60).
   It sets neither clef, transposition, names nor the number of staves from it.
 - `<virtual-instrument>` is left out: MuseScore does nothing with it and the file does not say it.
+- Instruments are listed for layers with notes. NotePad also lists some of layers that hold only rests
+  (file 0245); nothing sounds there.
 - Two staves written as one part share the instruments they both name.
 
 ## 2026-12-30 — DECIDED: the `.mus` specification stands alone; rules changed after a blind decode

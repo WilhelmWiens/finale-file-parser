@@ -1655,7 +1655,7 @@ Kind music, status partly. 505 files. Record 12 bytes. Key: cmper = MIDI channel
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | volume | channel volume 0 to 127 | NotePad XML volume = value / 1.27: 910 of 910 instruments, the next channel 33 of 872, 503 |
-| 4 | 2 | u16 | pan | 0 left, 64 centre, 127 right | NotePad XML pan = (value - 64) / 64 * 90: 910 of 910, 503 |
+| 4 | 2 | u16 | pan | 0 left, 64 centre, 127 right | NotePad XML pan = (value - 64) / 64 * 90 left of the centre, / 63 right of it, 503 |
 
 Without a record NotePad writes volume 80 and pan 0 (468 of 468 instruments). Files before 2006 store neither. Words 1, 3, 5 are 0x21, 0x11, 0x10. Key 65535 is an extra record with other bits, not known. 2012 tag 124: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 505 files).
 
