@@ -149,6 +149,12 @@ def test_only_fixed_stems_are_read(flags: tuple[str, ...], stem: str) -> None:
     assert _stem(record) == stem
 
 
+@pytest.mark.parametrize(("distance", "placement"), [(-20, "above"), (-90, "below")])
+def test_a_sign_crosses_the_note_only_when_moved_past_it(distance: int, placement: str) -> None:
+    assert signs(46, side=NOTEHEAD, offset=distance)[0].placement == placement
+    assert signs(85, alt=117, side=NOTEHEAD, offset=distance)[0].type == "inverted"
+
+
 def test_another_sign_does_not_stand_in_for_a_shape() -> None:
     assert signs(112, alt=46, side=BELOW, play=2) == ()
     assert signs(94, alt=118, side=BELOW, play=2)[0].type == "down"

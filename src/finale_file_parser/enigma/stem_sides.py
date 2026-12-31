@@ -4,9 +4,10 @@ The stored bit of a stem that is not frozen is what Finale last worked out, and 
 of date. This works it out anew, for the signs that stand on the stem's or the notehead's side:
 
 1. a frozen stem keeps its bit;
-2. where another layer has notes in the measure, a layer whose settings (`LA`) say so has all its
-   stems up or all down; of two voices in one layer the first has them up, the second down;
-3. else the note of the beam group (or chord) farthest from the middle line decides: below it the
+2. where another layer shows notes or rests in the measure, a layer whose settings (`LA`) say so
+   has all its stems up or all down; the second voice of a layer has them down;
+3. a grace note is up;
+4. else the note of the beam group (or chord) farthest from the middle line decides: below it the
    stems are up, above it down. At equal distance the sum of the group's highest and lowest
    notes decides, and on the line the stems are down.
 """
@@ -51,6 +52,9 @@ class StemNote:
     beam: str = ""
     """`begin`, `continue` or `end` of the group's first beam."""
 
+    grace: bool = False
+    """It stands beside the notes of a beam; its stem is up unless the layer or the file says no."""
+
 
 def diatonic(letter: str, octave: int) -> int:
     """Steps from C0 to a written note."""
@@ -66,17 +70,26 @@ def middle_line(sign: str | None, line: int | None, octave: int = 0) -> int:
 
 def stems_up(notes: Sequence[StemNote], fixed: bool | None = None) -> list[bool]:
     """Whether each stem of a layer's measure points up. `fixed`: the direction of the layer."""
-    out: list[bool] = []
-    group: list[StemNote] = []
-    for note in notes:
-        group.append(note)
-        if note.beam in ("begin", "continue"):
+    out = [False] * len(notes)
+    group: list[int] = []
+
+    def close() -> None:
+        shared = _direction([notes[at] for at in group]) if fixed is None else fixed
+        for at in group:
+            frozen = notes[at].frozen
+            out[at] = shared if frozen is None else frozen
+        group.clear()
+
+    for index, note in enumerate(notes):
+        if note.grace:
+            # It stands between the notes of a beam and does not end their group.
+            out[index] = fixed is not False if note.frozen is None else note.frozen
             continue
-        shared = _direction(group) if fixed is None else fixed
-        out += [shared if n.frozen is None else n.frozen for n in group]
-        group = []
-    shared = _direction(group) if fixed is None else fixed
-    return out + [shared if n.frozen is None else n.frozen for n in group]
+        group.append(index)
+        if note.beam not in ("begin", "continue"):
+            close()
+    close()
+    return out
 
 
 def _direction(group: Sequence[StemNote]) -> bool:

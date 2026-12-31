@@ -99,6 +99,8 @@ _SIDE_BELOW = 3
 _ABOVE_USES_ALT = 0x2000
 _MAIN_IS_SHAPE = 0x02
 _ALT_IS_SHAPE = 0x04
+_ACROSS_THE_NOTE = 48
+"""EVPU: two staff spaces. Of 438 signs nearer than that 427 stay on their side."""
 _DOWN_FORMS = {117: "inverted", 118: "down", 232: "down"}
 
 
@@ -159,7 +161,8 @@ def _placement(definition: _Definition, stem: _Stem, offset: int) -> str:
 
     Sides 2 and 3 are fixed (99 % of NotePad's placements). Sides 0 (notehead) and 1 (stem)
     follow the stem as it is drawn (`stem_sides`), not its stored bit. A negative distance in the
-    assignment (`IM` +6) puts the sign across the note, on the other side."""
+    assignment (`IM` +6) puts the sign across the note, on the other side: any for a fermata, for
+    the others one long enough to pass the notehead."""
     side = definition.flags & _SIDE_BITS
     if side == _SIDE_ABOVE:
         return "above"
@@ -170,7 +173,8 @@ def _placement(definition: _Definition, stem: _Stem, offset: int) -> str:
     if stem.rest:
         return "above"
     above = stem.up if side == _SIDE_STEM else not stem.up
-    if offset < 0:
+    fermata = "fermata" in _names(definition.main)
+    if offset < 0 if fermata else offset <= -_ACROSS_THE_NOTE:
         above = not above
     return "above" if above else "below"
 
