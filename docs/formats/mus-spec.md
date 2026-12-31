@@ -715,7 +715,10 @@ Then:
    about 50, are compressed files.)
 3. Smart shapes: `Mx(m)` lists the `Sx` records of a measure. Measure-attached lines
    carry their own staff and measures. A slur names its two entries; those entries
-   carry SMARTSHAPEDETAIL and an `Ex` record giving the `Sx` number.
+   carry SMARTSHAPEDETAIL and an `Ex` record giving the `Sx` numbers, one per 10 bytes. A
+   slur is drawn only if both stored measures are the measures of its entries: NotePad
+   writes 112,876 of 112,940 such slurs, and nearly none (230 of about 3,800) of the others,
+   which are left over from copied or moved music.
 
 The two positions of a measure-attached line are places in the measure, not notes. NotePad
 writes a hairpin's ends exactly there (22,574 of 22,589 ends), between two notes if need be.

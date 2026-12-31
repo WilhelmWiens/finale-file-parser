@@ -33,6 +33,7 @@ from finale_file_parser.ir import (
     Pitch,
     Score,
     Sign,
+    SlurEnd,
     TimeSignature,
     TupletMark,
     Voice,
@@ -80,7 +81,7 @@ _LOWER_VOICE_BASE = 4
 """Voice numbers of a grand staff's lower staff start after the upper's four layers."""
 
 _LOWER_NUMBER_BASE = 8
-"""Slur and wedge numbers of the lower staff start here, so the two staves of one part never
+"""Wedge and octave line numbers of the lower staff start here, so the two staves of one part never
 share a number while both have one open."""
 
 
@@ -705,8 +706,9 @@ _INVISIBLE_TEXT = "\u200b"
 """A zero-width space: text for a lyric that exists only to end the line before it."""
 
 
-def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
-    """`part` with each lyric extension given its extent: start, continue, stop.
+def _with_extension_roles(part: Part, slurs: dict[int, tuple[SlurEnd, ...]]) -> Part:
+    """`part` with its slurs numbered and each lyric extension given its extent: start, continue,
+    stop.
 
     The source marks a syllable as extended (a held word, a melisma) without saying where the
     line ends, and a bare `<extend/>` makes a reader draw it to the end of the system -- in a
@@ -763,8 +765,7 @@ def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
                         Lyric(number=lyric.number, text=_INVISIBLE_TEXT, hidden=True),
                     )
     _offset_verse_numbers(streams, replaced)
-    numbered = _number_slurs(part, slur_base)
-    if not replaced and not numbered:
+    if not replaced and not slurs:
         return part
     return replace(
         part,
@@ -774,7 +775,7 @@ def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
                 voices=tuple(
                     replace(
                         voice,
-                        events=tuple(_rebuilt(event, replaced, numbered) for event in voice.events),
+                        events=tuple(_rebuilt(event, replaced, slurs) for event in voice.events),
                     )
                     for voice in measure.voices
                 ),
@@ -787,7 +788,7 @@ def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
 def _rebuilt(
     event: Event,
     lyrics: dict[int, tuple[Lyric, ...]],
-    slurs: dict[int, tuple[tuple[str, int], ...]],
+    slurs: dict[int, tuple[SlurEnd, ...]],
 ) -> Event:
     changes: dict[str, object] = {}
     if id(event) in lyrics:
@@ -801,48 +802,92 @@ _MAX_SLUR_NUMBER = 16
 """MusicXML allows slur numbers 1-16."""
 
 
-def _number_slurs(part: Part, base: int = 1) -> dict[int, tuple[tuple[str, int], ...]]:
-    """Slur ends with MusicXML numbers: the lowest not held by a slur that is still open.
+_Moment = tuple[int, Fraction]
+"""A place in a part: index of the measure, onset in it."""
 
-    Ids arrive from the source; numbers are assigned in the order the notes are written, so two
-    slurs open at once never share one (a count handed out in shape order collided in 32 of
-    1,487 files) and a staff with no overlap uses 1 throughout. A slur that finds all 16 taken is
-    dropped, and its stop with it.
+
+@dataclass(frozen=True)
+class _SlurPlace:
+    """One stored slur end: when it is, in which voice, and where in writing order."""
+
+    end: SlurEnd
+    moment: _Moment
+    voice: tuple[int, int]
+    written: int
+    event: int
+
+
+def _slur_places(parts: tuple[Part, ...]) -> list[_SlurPlace]:
+    """Every slur end of one output part, in writing order."""
+    out: list[_SlurPlace] = []
+    for index in range(max((len(part.measures) for part in parts), default=0)):
+        for staff, part in enumerate(parts):
+            if index >= len(part.measures):
+                continue
+            for voice in part.measures[index].voices:
+                onset = voice.offset
+                for event in voice.events:
+                    for end in event.slurs:
+                        moment = (index, onset)
+                        line = (staff, voice.number)
+                        out.append(_SlurPlace(end, moment, line, len(out), id(event)))
+                    onset += event.duration
+    return out
+
+
+def _slur_spans(places: list[_SlurPlace]) -> list[tuple[_SlurPlace, _SlurPlace]]:
+    """Each start with its stop. A slur that runs backwards or never closes is left out: a
+    reader would drop or stretch it. An entry shown in several places gives one span at each."""
+    by_shape: dict[int, list[_SlurPlace]] = {}
+    for place in places:
+        by_shape.setdefault(place.end.number, []).append(place)
+    spans: list[tuple[_SlurPlace, _SlurPlace]] = []
+    for ends in by_shape.values():
+        start: _SlurPlace | None = None
+        for place in sorted(ends, key=lambda p: (p.moment, p.written)):
+            if place.end.role == "start":
+                start = place
+            elif start is not None:
+                if start.moment < place.moment or start.voice == place.voice:
+                    spans.append((start, place))
+                start = None
+    return spans
+
+
+def _number_slurs(*parts: Part) -> dict[int, tuple[SlurEnd, ...]]:
+    """Slur ends of one output part (`parts`: its staves) with MusicXML numbers, by event.
+
+    Ids arrive from the source; the number is the lowest that no slur holds between its first
+    and its last end in writing order. So two slurs open at once never share one, also where a
+    slur into an earlier voice has its stop written before its start, and a part with no overlap
+    uses 1 throughout. A slur that finds all 16 taken is dropped.
     """
-    open_numbers: dict[int, int] = {}
-    shape_of: dict[tuple[int, int], int] = {}
-    out: dict[int, tuple[tuple[str, int], ...]] = {}
-    for measure in part.measures:
-        for voice in measure.voices:
-            for event in voice.events:
-                if not event.slurs:
-                    continue
-                marks: list[tuple[str, int]] = []
-                # Stops first, so a note that ends one slur and begins another can reuse its number.
-                for role, shape in sorted(event.slurs, key=lambda mark: mark[0] != "stop"):
-                    if role == "stop":
-                        number = open_numbers.pop(shape, None)
-                        if number is not None:
-                            marks.append(("stop", number))
-                        continue
-                    taken = set(open_numbers.values())
-                    free = next(
-                        (n for n in range(base, _MAX_SLUR_NUMBER + 1) if n not in taken), None
-                    )
-                    if free is None:
-                        continue
-                    open_numbers[shape] = free
-                    shape_of[(id(event), free)] = shape
-                    marks.append(("start", free))
-                out[id(event)] = tuple(marks)
-    # A slur whose stop came before its start in writing order is still open here: a start with
-    # no stop would be dropped or stretched by a reader, so it goes.
-    unmatched = {
-        (key, number) for (key, number), shape in shape_of.items() if shape in open_numbers
-    }
+    places = _slur_places(parts)
+    spans = _slur_spans(places)
+    busy_until: dict[int, int] = {}
+    order: dict[int, int] = {}
+    for place in places:
+        order.setdefault(place.event, len(order))
+    out: dict[int, list[SlurEnd]] = {event: [] for event in order}
+
+    def reach(span: tuple[_SlurPlace, _SlurPlace]) -> tuple[int, int]:
+        # Two steps to an event: its stops are written before its starts.
+        ends = sorted(2 * order[place.event] + (place.end.role == "start") for place in span)
+        return ends[0], ends[1]
+
+    for span in sorted(spans, key=reach):
+        first, last = reach(span)
+        number = next(
+            (n for n in range(1, _MAX_SLUR_NUMBER + 1) if busy_until.get(n, -1) < first), None
+        )
+        if number is None:
+            continue
+        busy_until[number] = last
+        for place in span:
+            out[place.event].append(place.end._replace(number=number))
+    # Stops first, so a note that ends one slur and begins another can reuse its number.
     return {
-        key: tuple(mark for mark in marks if (key, mark[1]) not in unmatched or mark[0] != "start")
-        for key, marks in out.items()
+        event: tuple(sorted(ends, key=lambda e: e.role != "stop")) for event, ends in out.items()
     }
 
 
@@ -956,9 +1001,10 @@ def _append_part(
 ) -> None:
     """One `<part>`; with `lower`, a grand staff: `part` is staff 1 and `lower` staff 2."""
     element = ET.SubElement(root, "part", id=part.id)
-    part = _with_extension_roles(part)
+    slurs = _number_slurs(part) if lower is None else _number_slurs(part, lower)
+    part = _with_extension_roles(part, slurs)
     if lower is not None:
-        lower = _with_extension_roles(lower, _LOWER_NUMBER_BASE + 1)
+        lower = _with_extension_roles(lower, slurs)
     divisions = _divisions_for(part, lower)
     pickup = _is_pickup(part)
     first = True
@@ -1711,8 +1757,12 @@ def _append_note(
             ET.SubElement(notations, "tied", type="stop")
         if tie_start:
             ET.SubElement(notations, "tied", type="start")
-        for role, number in slurs:
-            ET.SubElement(notations, "slur", type=role, number=str(number))
+        for end in slurs:
+            slur = ET.SubElement(notations, "slur", type=end.role, number=str(end.number))
+            if end.dashed:
+                slur.set("line-type", "dashed")
+            if end.placement:
+                slur.set("placement", end.placement)
         for mark in tuplets:
             _append_tuplet(notations, mark)
         _append_signs(notations, signs, ornaments, wavy)

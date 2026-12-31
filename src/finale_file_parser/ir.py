@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from fractions import Fraction
+from typing import NamedTuple
 
 __all__ = [
     "MetronomeMark",
@@ -34,6 +35,7 @@ __all__ = [
     "Pitch",
     "Score",
     "Sign",
+    "SlurEnd",
     "TimeSignature",
     "Voice",
     "Tempo",
@@ -198,6 +200,20 @@ class Sign:
     """A fingering's digit, a tremolo's number of strokes."""
 
 
+class SlurEnd(NamedTuple):
+    """One end of a slur on an event."""
+
+    role: str
+    """`start` or `stop`."""
+
+    number: int
+    """Pairs a start with its stop, so two slurs open together stay distinct."""
+
+    dashed: bool = False
+    placement: str = ""
+    """`above` or `below` on a start whose side the file fixes, "" where the program chooses."""
+
+
 @dataclass(frozen=True)
 class Event:
     """One note, chord, or rest.
@@ -272,9 +288,8 @@ class Event:
     """Which finger plays this note, one entry per fingered pitch, in document
     order. Digits rather than numbers: MusicXML prints the text as given."""
 
-    slurs: tuple[tuple[str, int], ...] = ()
-    """Slur ends on this event, as ("start" | "stop", number): the number pairs a start with
-    its stop, so two slurs open together stay distinct."""
+    slurs: tuple[SlurEnd, ...] = ()
+    """Slur ends on this event."""
 
     articulations: tuple[str, ...] = ()
     """MusicXML articulation names -- "staccato", "accent", "tenuto",

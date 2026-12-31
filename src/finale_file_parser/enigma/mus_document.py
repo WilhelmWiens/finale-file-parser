@@ -114,8 +114,9 @@ from finale_file_parser.version import mus as mus_header
 __all__ = ["UNTRANSLATED", "read_mus_document"]
 
 UNTRANSLATED = (
-    "Slur direction (above/below) and notehead changes (`CN`, a size percentage) in a .mus are "
-    "not read: see the 'LEFT OUT' entry in docs/DECISIONS.md for the evidence.",
+    "Notehead changes (`CN`, a size percentage) in a .mus are not read: see the 'LEFT OUT' entry "
+    "in docs/DECISIONS.md for the evidence. The side of a slur is read where the user fixed it; "
+    "its curve is not.",
     "Tempo in a .mus: `AC` (playback tempo changes) IS read as absolute quarter-note bpm and "
     "exported as a hidden metronome plus `<sound tempo>` on the top part -- see enigma.tempo. "
     "Not read: relative changes (flag bit 0: a percentage of the tempo in force), flag bit "
@@ -2000,11 +2001,13 @@ def _fixed_clef_options(clefs: dict[int, tuple[int, int]]) -> Record:
 
 
 def _attached_shapes(rows: MusRows) -> set[int]:
-    """Smart shape ids some entry points at, through its `Ex` detail (first word = the id)."""
+    """Smart shape ids some entry points at, through its `Ex` detail: 10 bytes for each shape of
+    the entry, the first word of each the id."""
     return {
-        _u16(record.payload, 0, rows.byte_order)
+        _u16(record.payload, at, rows.byte_order)
         for (tag, _a, _b), record in rows.details.items()
-        if tag == "Ex" and len(record.payload) >= 2
+        if tag == "Ex"
+        for at in range(0, len(record.payload) - 1, _EX_SLOT)
     }
 
 
@@ -2458,10 +2461,11 @@ def _rows_others(
             )
         elif tag == "Sx" and cmper in attached and len(record.payload) >= _SX_END_ENTRY + 4:
             # ETF smart shape: a type word, then the left and right endpoints, each naming its
-            # entry as a u32 (`Sx(507)` = type 15, start entry 3914, end entry 3918). Type 15 is
-            # a slur: all 10 shapes the sample attaches are, at the measures of the 10 slurs
-            # in a Finale-made export of the same piece. Other types are not translated.
-            if _u16(record.payload, 0, rows.byte_order) == _SX_SLUR:
+            # entry as a u32 (`Sx(507)` = type 15, start entry 3914, end entry 3918) and, like a
+            # hairpin, a staff and a measure; see `_SX_SLURS` for the types.
+            payload, order = record.payload, rows.byte_order
+            slur = _SX_SLURS.get(_u16(payload, 0, order))
+            if slur is not None:
                 out.append(
                     Record(
                         tag="smartShape",
@@ -2469,10 +2473,11 @@ def _rows_others(
                         text="",
                         fields={
                             "kind": "slur",
-                            "startEntry": str(
-                                _u32(record.payload, _SX_START_ENTRY, rows.byte_order)
-                            ),
-                            "endEntry": str(_u32(record.payload, _SX_END_ENTRY, rows.byte_order)),
+                            **slur,
+                            "startMeasure": str(_u16(payload, _SX_START_MEASURE, order)),
+                            "startEntry": str(_u32(payload, _SX_START_ENTRY, order)),
+                            "endMeasure": str(_u16(payload, _SX_END_MEASURE, order)),
+                            "endEntry": str(_u32(payload, _SX_END_ENTRY, order)),
                         },
                     )
                 )
@@ -4210,7 +4215,17 @@ the barline bit `_GROUP_BARLINE_BIT` reads) and the word at +18 that lets a one-
 show."""
 
 
-_SX_SLUR = 15
+_EX_SLOT = 10
+_SX_SLURS = {
+    15: {},
+    0: {"side": "below"},
+    1: {"side": "above"},
+    16: {"dashed": "1"},
+    8: {"dashed": "1", "side": "below"},
+    9: {"dashed": "1", "side": "above"},
+}
+"""`Sx` word 0 of a slur, and what the type says besides. In types 0 and 1 (8 and 9 dashed) the user
+fixed the side; in 15 and 16 the program chooses it, so none is given."""
 _SX_START_ENTRY = 10
 _SX_END_ENTRY = 40
 """Byte offsets of the two endpoints' entry numbers inside an `Sx` payload (words 5 and 20)."""

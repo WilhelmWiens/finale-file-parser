@@ -27,6 +27,7 @@ from finale_file_parser.ir import (
     PartGroup,
     Pitch,
     Score,
+    SlurEnd,
     SystemGeometry,
     TimeSignature,
     TupletMark,
@@ -848,7 +849,7 @@ def _with_slurs(*marks: tuple[str, int]) -> Event:
         duration=Fraction(1, 4),
         written_duration=Fraction(1, 4),
         pitches=(Pitch(step="C", alteration=0, octave=4),),
-        slurs=marks,
+        slurs=tuple(SlurEnd(*mark) for mark in marks),
     )
 
 
@@ -864,6 +865,31 @@ def test_overlapping_slurs_get_different_numbers_and_sequential_ones_reuse_them(
 
 def test_a_slur_that_never_closes_is_dropped() -> None:
     assert _slur_marks(_with_slurs(("start", 3)), _with_slurs()) == [[], []]
+
+
+def test_a_slur_into_an_earlier_voice_keeps_a_number_of_its_own() -> None:
+    """The stop is written before its start; a slur open in between takes another number."""
+    first = Voice(1, (_with_slurs(("start", 1)), _with_slurs(("stop", 1), ("stop", 2))))
+    second = Voice(2, (_with_slurs(("start", 2)), _with_slurs()))
+    part = Part(id="P1", name="P", measures=(Measure(number=1, voices=(first, second)),))
+    root = _tree(Score(parts=(part,)))
+    marks = [
+        [(s.get("type"), s.get("number")) for s in note.iter("slur")] for note in root.iter("note")
+    ]
+    assert marks == [[("start", "1")], [("stop", "1"), ("stop", "2")], [("start", "2")], []]
+
+
+def test_a_slur_that_would_run_backwards_in_time_is_dropped() -> None:
+    first = Voice(1, (_with_slurs(("stop", 2)), _with_slurs()))
+    second = Voice(2, (_with_slurs(), _with_slurs(("start", 2))))
+    part = Part(id="P1", name="P", measures=(Measure(number=1, voices=(first, second)),))
+    assert not list(_tree(Score(parts=(part,))).iter("slur"))
+
+
+def test_a_dashed_slur_with_a_fixed_side() -> None:
+    event = replace(_with_slurs(), slurs=(SlurEnd("start", 1, dashed=True, placement="below"),))
+    slur = next(_tree(_score(event, _with_slurs(("stop", 1)))).iter("slur"))
+    assert (slur.get("line-type"), slur.get("placement")) == ("dashed", "below")
 
 
 def test_a_fermata_is_its_own_notation_not_an_articulation() -> None:

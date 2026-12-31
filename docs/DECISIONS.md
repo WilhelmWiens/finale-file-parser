@@ -1585,6 +1585,8 @@ end position and where the nearest-note rule fails (a note beside another within
 
 ## 2026-12-15 — LEFT OUT: slur direction (`Sx` type 15), notehead changes (`CN`)
 
+**Replaced for slurs on 2026-12-31 (lines 3):** other types than 15 carry a fixed side.
+
 **Slur direction.** Only piece 5333 carries explicit placements (52 slurs, 14 in
 checkable staves). Stored slurs differ in the last word of each endpoint (0x4100 vs 0x4200) and in
 the sign of the y offset. Those agree with the reference's above/below for 12 of 14, but the stem
@@ -2728,3 +2730,16 @@ with no entries, the only such case in the collection; Finale's file does hold t
   start's layer (987 of 1,127). NotePad looks in all layers, so 126 of its stops stand on a
   note of the hidden layer that plays the trill; ours stay with the notes that are printed.
 - A short line stops on its own first note. Copies of a line over the same span are written once; NotePad repeats them.
+
+## 2026-12-31 — DECIDED: which slurs are drawn, and how (goal 2, lines 3)
+
+- **All slurs of a note.** `Ex` holds one shape per 10 bytes; only the first was read, so a note that ends one slur and
+  starts another could lose one.
+- **Stale slurs.** A slur whose stored measures are not the measures of its entries is not written: NotePad writes 230 of
+  about 3,800 of these, but 112,876 of 112,940 of the others.
+- **Types.** 15 and 16 (dashed) leave the side to the program; 0 and 8 are below, 1 and 9 above (92 % and 89 % of
+  NotePad's `placement`; NotePad moves a few, ours writes what is stored).
+- **Between voices and staves.** A slur into another layer, or into the other staff of a grand staff, is written where it
+  belongs; NotePad moves the end of most cross-staff slurs to a note of the first staff (241 of 270). Numbers are given over
+  both staves together, and a stop may stand before its start in the file, as MusicXML allows.
+- A slur from a note to itself, or backwards in its own layer, is still not written.
