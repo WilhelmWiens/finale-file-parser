@@ -99,7 +99,15 @@ def test_a_chord_that_is_not_shown_is_playback_only() -> None:
 def test_root_bits_without_a_known_meaning_change_nothing() -> None:
     suffixes = {1: ("", "4,7")}
     plain = chord_symbols_by_entry(document(((5, 0x40, 0, 1),), suffixes))
-    assert chord_symbols_by_entry(document(((5, 0x1000 | 0x58, 0, 1),), suffixes)) == plain
+    assert chord_symbols_by_entry(document(((5, 0x7000 | 0x40, 0, 1),), suffixes)) == plain
+
+
+def test_a_degree_past_the_octave_counts_on() -> None:
+    """0x6B: degree 11 is the fifth, 0x5E: degree 30 the third."""
+    doc = document(((5, 0x6B, 0x4B, 1), (6, 0x5E, 0, 1)), {1: ("", "4,7")})
+    chords = chord_symbols_by_entry(doc)
+    assert (chords[5][0].root_degree, chords[5][0].bass_degree) == (4, 4)
+    assert chords[6][0].root_degree == 2
 
 
 def test_a_suffix_number_without_a_record_is_a_plain_triad() -> None:

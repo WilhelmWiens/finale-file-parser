@@ -5,8 +5,8 @@ Two records, as usual. A `chordAssign` entry detail (ETF `CH`) places a chord on
     chordAssign(entnum) -> root, bass, suffix
     chordSuffix(suffix) -> text, intervals
 
-**The root is a scale degree of the key, not a note name.** Its low three bits are the degree
-(0 = tonic, 6 = seventh), so the letter is the key's tonic letter moved up that many steps and
+**The root is a scale degree of the key, not a note name.** Its low five bits are the degree
+(0 = tonic, 6 = seventh; 7 and more go on in the next octave: 11 is degree 4), so the letter is the key's tonic letter moved up that many steps and
 the accidental is the one the key signature gives that letter -- in D major `0xE3` is G, and the
 same chord in a minor key counts from the minor tonic (`A` in A minor). On a
 transposing staff the key is the written one. Bits 8-11 are a signed
@@ -26,7 +26,7 @@ only where they are plain ASCII.
 NotePad 2012 writes `minor` for 513 of 513 such chords with the bit and `major` for 21,183 of
 21,183 without it, whatever the key. A suffix number whose records are missing reads the same way.
 
-Bits 3, 4, 12, 13 and 14 have no known meaning and change nothing NotePad writes. Not read:
+Bits 12, 13 and 14 have no known meaning and change nothing NotePad writes. Not read:
 learned chords (`hC`), which carry a hash of the notes instead of a suffix.
 """
 
@@ -53,7 +53,7 @@ _ASSIGN = "chordAssign"
 _SUFFIX = "chordSuffix"
 
 _SHOWN = 0x40
-_DEGREE = 0x07
+_DEGREE = 0x1F
 _ALTER_SHIFT = 8
 _SIGN_BITS = 0xF000
 _MINOR = 0x8000
@@ -151,6 +151,11 @@ def kind_for_intervals(intervals: tuple[int, ...]) -> str:
     return _named(intervals)[0]
 
 
+def _degree(word: int) -> int:
+    """The scale degree of a root or bass word: its low five bits, counted on past the octave."""
+    return (word & _DEGREE) % len(_LETTERS)
+
+
 def _named(intervals: tuple[int, ...]) -> tuple[str, tuple[HarmonyDegree, ...]]:
     notes = frozenset({0, *(value % 12 for value in intervals)})
     return _DEGREE_KINDS.get(notes) or (_KINDS.get(notes, "other"), ())
@@ -194,11 +199,11 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
             if named is not None:
                 out.setdefault(entnum, []).append(
                     ChordSymbol(
-                        root_degree=root & _DEGREE,
+                        root_degree=_degree(root),
                         root_alter=_signed_nibble(root),
                         kind=named,
                         text=printed,
-                        bass_degree=bass & _DEGREE if bass & _SHOWN else None,
+                        bass_degree=_degree(bass) if bass & _SHOWN else None,
                         bass_alter=_signed_nibble(bass) if bass & _SHOWN else 0,
                         degrees=_TEXT_DEGREES.get(printed, ()),
                     )
@@ -206,7 +211,7 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
                 continue
             out.setdefault(entnum, []).append(
                 ChordSymbol(
-                    root_degree=root & _DEGREE,
+                    root_degree=_degree(root),
                     root_alter=_signed_nibble(root),
                     kind=WORDS_KIND,
                     text=printed,
@@ -219,11 +224,11 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
         text = "" if suffix is None or (kind == "major" and not degrees) else _text(suffix)
         out.setdefault(entnum, []).append(
             ChordSymbol(
-                root_degree=root & _DEGREE,
+                root_degree=_degree(root),
                 root_alter=_signed_nibble(root),
                 kind=kind,
                 text=text,
-                bass_degree=bass & _DEGREE if bass & _SHOWN else None,
+                bass_degree=_degree(bass) if bass & _SHOWN else None,
                 bass_alter=_signed_nibble(bass) if bass & _SHOWN else 0,
                 degrees=degrees,
             )
