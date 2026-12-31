@@ -4651,9 +4651,9 @@ _ROWS_CHORD_CHAR = 12
 _ROWS_CHORD_INCIDENCE = 10
 """One `CH` incidence is a chord: `[root, bass, suffix, x, y]`, five u16s."""
 
-_CHORD_DETAIL_TAGS = ("CH", "Ch")
-"""The chord entry detail: `CH` in the 2001-2005 files, `Ch` in 3.x and 2000 ones (same
-10-byte incidence; in 61 of 150 files that carry chords the tag is `Ch`)."""
+_CHORD_DETAIL_TAGS = {"CH": _ROWS_CHORD_INCIDENCE, "Ch": 2 * _ROWS_CHORD_INCIDENCE}
+"""The chord entry details and the bytes one chord takes. A `Ch` (758 files) has ten more after
+the five words, not understood: read as chords of their own, 13 looked like shown ones (6346)."""
 
 _CHORD_NUMBER = 0x0800
 """Bit of an `IV` character's flag word: the character is a number (`7`, `13`), not a letter."""
@@ -4667,10 +4667,11 @@ def _rows_chords(rows: MusRows) -> list[Record]:
     """
     out: list[Record] = []
     for (tag, cmper1, cmper2), record in rows.details.items():
-        if tag not in _CHORD_DETAIL_TAGS:
+        size = _CHORD_DETAIL_TAGS.get(tag)
+        if size is None:
             continue
-        for index in range(len(record.payload) // _ROWS_CHORD_INCIDENCE):
-            at = index * _ROWS_CHORD_INCIDENCE
+        for index in range(len(record.payload) // size):
+            at = index * size
             out.append(
                 Record(
                     tag="chordAssign",

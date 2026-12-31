@@ -2766,6 +2766,8 @@ with no entries, the only such case in the collection; Finale's file does hold t
   `half-diminished`, which means the same as NotePad's minor seventh with a lowered fifth.
 - **Transposing staves:** the root and the bass are degrees of the key the staff is written in, so a chord names the written
   notes like the notes under it (11 files whose roots were all wrong agree with NotePad now).
+- **`Ch` takes 20 bytes a chord**, `CH` 10. The second ten bytes were read as a chord of their own; in file 6346 they looked
+  like shown ones and gave false chords.
 - **Not shown** (bit 0x40 clear, 225 chords): NotePad writes them as visible chords. The page does not show them, so ours
   leaves them out.
 

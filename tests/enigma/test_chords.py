@@ -130,3 +130,17 @@ def test_on_a_transposing_staff_the_degree_counts_in_the_written_key() -> None:
     (symbol,) = chord_symbols_by_entry(document(((5, 0x40, 0, 1),), {1: ("", "4,7")}))[5]
     written = _written_key(0, StaffTransposition(interval=1, adjust=2))
     assert harmony_in_key(symbol, written).root_step == "D"
+
+
+def test_a_3x_chord_takes_twenty_bytes_and_a_later_one_ten() -> None:
+    """The second ten bytes of a `Ch` are no chord, even where they look like a shown one."""
+    from finale_file_parser.enigma.mus_document import _rows_chords
+    from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows
+
+    def roots(tag: str) -> list[object]:
+        payload = b"".join(w.to_bytes(2, "little") for w in (0x60, 0, 0, 0, 0, 0xFFF5, 0, 1, 0, 0))
+        record = MusRowRecord(tag=tag, cmper=0, cmper2=7, payload=payload)
+        return [r.fields["root"] for r in _rows_chords(MusRows(details={(tag, 0, 7): record}))]
+
+    assert roots("Ch") == ["96"]
+    assert roots("CH") == ["96", "65525"]
