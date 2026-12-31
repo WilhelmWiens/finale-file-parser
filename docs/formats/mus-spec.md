@@ -743,7 +743,7 @@ gray, `fs` fill, `sr` / `er` a group. Objects with lines of length 0 only mark t
 either one bent line (`rl 360,-36  rl -360,-36`) or two objects. Tip at the right: diminuendo;
 at the left: crescendo. The playback curve of the same `DO` (flag 0x2000, `XS`, whose shape
 rises or falls) agrees with this in 8,910 of 8,918 marks that have both; the other 8 are one mark in eight files.
-About 9,000 marks in some 600 files, nearly half without playback. NotePad 2012 exports none.
+About 9,000 marks, nearly half without playback; 1,031 files get wedges from them. NotePad 2012 exports none.
 
 **Place:** the origin of the drawing stands at the marking's position (7.4, 8; on a note: at the
 note, moved by `ED` x). The hairpin runs from x + left to x + right in EVPU, counted along the
