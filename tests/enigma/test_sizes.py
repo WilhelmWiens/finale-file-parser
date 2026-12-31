@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 from fractions import Fraction
 
 from finale_file_parser.enigma.document import (
@@ -14,6 +15,8 @@ from finale_file_parser.enigma.document import (
     Record,
     TextsPool,
 )
+from finale_file_parser.enigma.mus_document import _rows_muted
+from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows
 from finale_file_parser.enigma.sizes import NoteSizes, carried_sizes, rest_size, sized
 from finale_file_parser.ir import Beam, Event, Pitch
 
@@ -93,3 +96,19 @@ def test_the_size_of_an_entry_holds_to_the_end_of_its_beam() -> None:
     assert carried([None, "cue", None, None], *group) == ["", "", "cue", ""]
     assert carried(["cue", "", None, None], *group) == ["", "", "", ""]
     assert carried(["cue", None], "", "") == ["", ""]
+
+
+def test_a_note_turned_off_by_the_performance_data_is_not_played() -> None:
+    found = sized(CHORD, _entry(), 1, _sizes(_detail("noteMuted", 0, note=2)))
+    assert [p.silent for p in found] == [False, True]
+    rows = MusRows(
+        details={
+            ("ac", 0, 9): MusRowRecord(
+                tag="ac",
+                cmper=0,
+                payload=struct.pack("<H4hH4h", 1, 0, -20, 0, -119, 2, 0, 0, -126, -128),
+                incidences=2,
+            )
+        }
+    )
+    assert [r.fields["noteID"] for r in _rows_muted(rows)] == ["2"]

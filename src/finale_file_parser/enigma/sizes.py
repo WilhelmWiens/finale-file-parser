@@ -3,6 +3,7 @@
     entrySize(entnum) -> percent        a whole entry
     noteSize(entnum) -> noteID, percent one note of a chord
     layerAtts(layer) -> playsHidden     what the layer does with its hidden notes
+    noteMuted(entnum) -> noteID         a note the performance data turns off
 
 The size of a whole entry holds for the notes that follow it under the same beam as well, up to one
 with its own; the size of a single note does not.
@@ -31,6 +32,10 @@ class NoteSizes:
             if entnum is not None and percent is not None:
                 note = str(record.fields.get("noteID"))
                 self.notes.setdefault(entnum, {})[note] = percent
+        self.muted = {
+            (_entnum(record), str(record.fields.get("noteID")))
+            for record in document.details.of_tag("noteMuted")
+        }
         self.silent_layers = {
             int(record.attrs["cmper"]) + 1
             for record in document.others.of_tag("layerAtts")
@@ -61,7 +66,8 @@ def sized(pitches: tuple[Pitch, ...], record: Record, layer: int, sizes: NoteSiz
         # A grace note is small of itself: one set to 100 % is as large as the others.
         if not size and entnum in sizes.entries and "graceNote" in record.fields:
             size = "full"
-        silent = unheard or "silent" in fields
+        muted = (entnum, str(fields.get("noteID"))) in sizes.muted
+        silent = unheard or muted or "silent" in fields
         out.append(replace(pitch, size=size, silent=silent) if size or silent else pitch)
     return out
 

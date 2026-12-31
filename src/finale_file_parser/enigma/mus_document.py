@@ -802,6 +802,8 @@ def _with_ending_details(
         number = _u16(payload, 0, order)
         if year is not None and year >= _REPEAT_STAFF_LIST_YEAR and number:
             shown = _staff_list_targets(rows, number & 0xFF, frozenset(listed), part)
+            if _TOP_STAFF in shown and listed:
+                shown = (*shown, listed[0])
             if any(staff > 0 for staff in shown):
                 fields["staves"] = " ".join(str(staff) for staff in shown)
         out.append(replace(record, fields={**record.fields, **fields}))
@@ -2588,6 +2590,7 @@ def _rows_details(
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
     out.extend(_rows_sizes(rows))
+    out.extend(_rows_muted(rows))
     out.extend(_rows_loose_beams(rows))
     out.extend(_rows_beam_breaks(rows))
     out.extend(_rows_tuplets(rows))
@@ -3582,6 +3585,28 @@ def _rows_sizes(rows: MusRows) -> list[Record]:
                 )
             )
     return out
+
+
+_PLAY_SLOT = 10
+_MUTED = -120
+"""A velocity change (`ac` +8) from here down leaves nothing of any velocity (-128 in the files)."""
+
+
+def _rows_muted(rows: MusRows) -> list[Record]:
+    """The notes that the performance data turns off: `ac`, 10 bytes per note, its id first, the
+    signed change of its velocity last."""
+    return [
+        Record(
+            tag="noteMuted",
+            attrs={"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(at // _PLAY_SLOT)},
+            text="",
+            fields={"noteID": str(_u16(record.payload, at, rows.byte_order))},
+        )
+        for (tag, cmper1, cmper2), record in rows.details.items()
+        if tag == "ac"
+        for at in range(0, len(record.payload) - _PLAY_SLOT + 1, _PLAY_SLOT)
+        if _i16(record.payload, at + 8, rows.byte_order) <= _MUTED
+    ]
 
 
 _BEAM_EXTENSIONS = ("UE", "DE")

@@ -281,6 +281,17 @@ def hidden_notes(s: Sheet) -> None:
 
 
 @case()
+def performance(s: Sheet) -> None:
+    """Recorded playing (`ac`): a note moved in time, and one turned off."""
+    a, b, c, _ = s.play(1, 1, "C4:4 D4:4 E4:4 F4:4")
+    a.detail("ac", 1, 10, 65500, 0, 12)
+    b.detail("ac", 1, 0, 0, 65410, 65408)
+    c.detail("ac", 1, 0, 0, 0, 0)
+    s.play(1, 2, "F4:1")
+    s.expect("cue", "m1.s1@1 D4")
+
+
+@case()
 def beams(s: Sheet) -> None:
     """The stored beam bits decide: over the beat, and broken inside it."""
     s.beamed = False

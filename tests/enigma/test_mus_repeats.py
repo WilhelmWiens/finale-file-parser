@@ -214,19 +214,26 @@ def test_one_pass_is_played_twice_and_endings_replace_the_count() -> None:
     assert _endings({7: BACK, 8: ENDING}, {8: _start()}, passes=3).get(7).passes == 2
 
 
-def test_an_ending_is_printed_on_the_staves_of_its_list() -> None:
+@pytest.mark.parametrize(
+    ("named", "hidden"),
+    [((1, 3), [False, True, False]), ((0xFFFF,), [False, True, True])],
+    ids=["by number", "top staff"],
+)
+def test_an_ending_is_printed_on_the_staves_of_its_list(
+    named: tuple[int, ...], hidden: list[bool]
+) -> None:
     found = repeats_for(
         _document(
             {
                 ("IU", 0): _words(1, *[0] * 5) + _words(2, *[0] * 5) + _words(3, *[0] * 5),
-                ("DC", 10): _words(1, 3, 0, 0, 0, 0),
+                ("DC", 10): _words(*named, *[0] * (6 - len(named))),
                 ("MS", 5): _words(WIDTH, 0, 4, 1024, 0, 0x10 | ENDING),
                 ("ES", 5): _words(10) + _start()[2:],
             },
             2006,
         )
     ).get(5)
-    assert [found.endings_on(staff)[0].hidden for staff in (1, 2, 3)] == [False, True, False]
+    assert [found.endings_on(staff)[0].hidden for staff in (1, 2, 3)] == hidden
     assert found.endings_on(1, hidden=True)[0].hidden
 
 
