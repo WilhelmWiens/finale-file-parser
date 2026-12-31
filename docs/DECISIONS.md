@@ -2932,3 +2932,10 @@ with no entries, the only such case in the collection; Finale's file does hold t
   never plays the ending. Where `EE` is 1 or missing and `ET` holds nothing but numbers, these are written as `<ending number>`.
 - A list that was set (`EE` 2, or two entries) stays, whatever the text says (about 20 endings).
 - **Cost.** The `repeats` column falls against NotePad in these files. That is intended: ours names the pass the ending is for.
+
+## 2026-12-31 — DECIDED: groups, repeats and placed shapes are read in big-endian files too (goal 2, rest 6)
+
+- The records hold only 16- and 32-bit words, so the byte order is all that differs. They were skipped before. None of the 7,397 files
+  is big-endian; the test uses generated records in both orders.
+- Looked at and left: staff list entry -2 (NotePad shows none of these marks, 23 of 23) and text repeats "until the pass" (NotePad
+  plays none, and MusicXML has no word for it).

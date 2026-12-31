@@ -155,8 +155,8 @@ one space (the broken text goes to `<part-name-display>`), a trailing `^lyrics` 
   no-symbol group only with the barline bit.
 
 The evidence for both is the 2001-2005 and 3.x files together (about 600 exports; groups 176 of 176 /
-243 of 249); no 3.x-only count was made. Group reading is little-endian only (the barline flag byte was
-not checked on a big-endian file). *(2026-12-18, "a 2001-2005 file without NG records keeps its staff
+243 of 249); no 3.x-only count was made. A big-endian file is read by the same words, on
+generated data only. *(2026-12-18, "a 2001-2005 file without NG records keeps its staff
 groups in the instrument list"; 2026-12-19, "part groups and part names ...")*
 
 ### 4.7 Instrument list `IU`, part order
@@ -265,7 +265,7 @@ No `AC` (tempo) record was found in the surveyed 3.x files.
   cases apart.
 - **Meaning unknown.** `GF` words 2 and 4; `IS+13`; `IS+22` other bits; `IS+23` bits 0x02/0x08; why
   NotePad shows 144 where about 22 files store other margins.
-- **Big-endian 3.x.** One empty template only; group, repeat and hairpin reading are little-endian only.
+- **Big-endian 3.x.** One empty template only; groups, repeats and hairpins are read in the file's byte order, tested on generated data.
 - **3.5 files with no `PS`/`SS`** (piece 1939, piece 4064): NotePad lays out its own page; we write no
   page and no breaks.
 - **Pages.** Not inferred for 3.x files of two or more staves. MuseScore's taller systems give other page

@@ -956,6 +956,11 @@ backward repeat but the target of `ES` is the measure right behind a later one, 
 repeat is, where `ES` jumps at a distance, or where the right hook is drawn (`ES` offset 14 below 20) and
 its right end is at the barline (offset 18 below 30).
 
+**Pass numbers of endings.** `EE` holds 1 in every ending whose passes nobody set: of the about
+1,550 endings whose text is a number other than what `EE` says, about 1,520 have `EE` 1 (1,074 of them print "2.", in 883 files).
+NotePad writes the 1. Read the text (`ET`) where it is nothing but numbers and `EE` is 1 or
+missing: a player that follows `EE` never reaches such a second ending.
+
 ## 8. Tags
 
 "o" records are in the others pool, "d" in the details pool. Status:
@@ -1465,7 +1470,7 @@ Kind music, status decoded. 2254 files. Record 12 bytes. Key: cmper = measure nu
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | pass | pass number; list ends at 0 [repeats every 2] | converter |
+| 0 | 2 | u16 | pass | pass number; list ends at 0; 1 is also the value nobody set (section 7.10) [repeats every 2] | converter |
 
 The passes are NotePad's ending number in 3,506 of 3,506 endings. 2012 tag 206: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 2245 files).
 
@@ -3365,5 +3370,6 @@ Notes on single tags are in `mus-tags.json`.
 - **Staff names:** which of `ns` / `NS`, and of options 04, 66, 79 and 80, is which.
 - **Staff flags:** `IS` visibility bits 0x0040, 0x1000 and 0x2000.
 - **Placements on one staff:** `MI`, `Cx`, `ls` are not decoded.
-- **Macintosh (big-endian) files:** repeat, group and smart shape fields have not
-  been checked.
+- **Macintosh (big-endian) files:** none of the 7,397 files is one. Repeat, group and smart
+  shape records are 16- and 32-bit words and are read in the file's byte order, but only
+  generated data has shown it.

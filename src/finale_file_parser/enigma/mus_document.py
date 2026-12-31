@@ -2295,7 +2295,8 @@ def _rows_others(
             ):
                 staff_fields["noKey"] = "1"  # see `_INSTFLAG_NO_KEY`
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
-        elif tag in _ROWS_REPEAT_TAGS and rows.byte_order == "little":
+        elif tag in _ROWS_REPEAT_TAGS:
+            repeat = _little_words(record.payload, rows.byte_order)
             # ETF `BR`, `ES`, `EE`: the same records as the 2011 layout, keyed by measure -- a
             # backward repeat (total passes at +2), where an ending bracket starts, and which
             # passes an ending is taken on (`EE(8) = 1`, `EE(9) = 2` for a 1st and 2nd ending).
@@ -2305,13 +2306,13 @@ def _rows_others(
                         tag="repeatBack",
                         attrs=attrs,
                         text="",
-                        fields=_repeat_back(record.payload),
+                        fields=_repeat_back(repeat),
                     )
                 )
             elif tag == "ES":
                 out.append(Record(tag="repeatEndingStart", attrs=attrs, text="", fields={}))
             else:
-                acts = _pass_list(record.payload)
+                acts = _pass_list(repeat)
                 if acts:
                     out.append(
                         Record(
@@ -2388,7 +2389,6 @@ def _rows_others(
                     )
         elif (
             tag == "Sx"
-            and rows.byte_order == "little"
             and len(record.payload) >= _SX_END_POS + 4
             and _u16(record.payload, 0, rows.byte_order) in _SX_PLACED
         ):
@@ -2697,9 +2697,9 @@ def _one_staff_group_names(rows: MusRows) -> dict[int, dict[str, str]]:
     """
     out: dict[int, dict[str, str]] = {}
     for (tag, cmper1, _), detail in sorted(rows.details.items(), key=lambda item: item[0][2]):
-        payload = detail.payload
-        if tag != "NG" or cmper1 != 0 or len(payload) < _GROUP_FLAGS + 2:
+        if tag != "NG" or cmper1 != 0 or len(detail.payload) < _GROUP_FLAGS + 2:
             continue
+        payload = _little_words(detail.payload, rows.byte_order)
         staff = _u16(payload, 0)
         if staff != _u16(payload, 2) or _u16(payload, _GROUP_FLAGS) & _GROUP_NAME_HIDDEN:
             continue
@@ -2715,27 +2715,25 @@ def _rows_groups(rows: MusRows) -> list[Record]:
 
     ETF: `^NG(0,1) 1 2 0 -48 0 / 3 -24 0 0 0 / 1088 ...` over three incidences -- start and end
     staff, name, then the bracket type -- the order `_staff_group` already reads in the 2011
-    layout. Little-endian files only: the barline flag is a byte inside a word, and which byte
-    holds it in a big-endian file has not been checked.
+    layout. Every field is a 16-bit word, so a big-endian file is read with its words turned.
 
     The row eras keep every group an edit ever made, and NotePad 2012 writes most of them
     (`_group_is_live`), so each score-level record (`cmper1` 0) is kept unless it is one of the
     stale kinds below -- not one per span, as before.
     """
-    if rows.byte_order != "little":
-        return []
     if not any(key[0] == "NG" for key in rows.details):
         return _rows_slot_groups(rows)
     wanted: list[tuple[int, bytes, str, Record]] = []
     for (tag, cmper1, cmper2), detail in rows.details.items():
         if tag != "NG" or cmper1 != 0 or len(detail.payload) < _GROUP_FLAGS + 2:
             continue
-        fields = _staff_group(detail.payload)
+        ng = _little_words(detail.payload, rows.byte_order)
+        fields = _staff_group(ng)
         bracket = fields["bracket"]
         symbol = bracket.fields.get("id", "0") if isinstance(bracket, Record) else "0"
         if symbol not in _GROUP_SYMBOL_IDS:
             continue
-        if _u16(detail.payload, _GROUP_FLAGS) & _GROUP_NAME_HIDDEN:
+        if _u16(ng, _GROUP_FLAGS) & _GROUP_NAME_HIDDEN:
             # "Hide the name": 7 of 7 such groups with a text block are written without a name.
             fields["nameHidden"] = "true"
         if _rows_staff_name(rows, int(str(fields["endInst"]))):
@@ -2746,7 +2744,7 @@ def _rows_groups(rows: MusRows) -> list[Record]:
             text="",
             fields=fields,
         )
-        wanted.append((cmper2, detail.payload, symbol, group))
+        wanted.append((cmper2, ng, symbol, group))
     out: list[Record] = []
     seen: set[tuple[str, str, str]] = set()
     for _, payload, symbol, group in sorted(wanted, key=lambda item: item[0]):
@@ -2827,9 +2825,9 @@ def _rows_slot_groups(rows: MusRows) -> list[Record]:
         return []
     slots: list[tuple[int, int]] = []
     for at in range(0, len(iu.payload) - _ROWS_INST_SLOT + 1, _ROWS_INST_SLOT):
-        staff = _u16(iu.payload, at)
+        staff = _u16(iu.payload, at, rows.byte_order)
         if staff:
-            slots.append((staff, _u16(iu.payload, at + _SLOT_GROUP)))
+            slots.append((staff, _u16(iu.payload, at + _SLOT_GROUP, rows.byte_order)))
     out: list[Record] = []
     index = 0
     while index < len(slots):
@@ -2838,7 +2836,8 @@ def _rows_slot_groups(rows: MusRows) -> list[Record]:
         while end + 1 < len(slots) and slots[end + 1][1] == number:
             end += 1
         spec = rows.others.get(("GS", number)) if number else None
-        kind = _SLOT_GROUP_TYPES.get(_u16(spec.payload, 0)) if spec and spec.payload else None
+        symbol = _u16(spec.payload, 0, rows.byte_order) if spec and spec.payload else 0
+        kind = _SLOT_GROUP_TYPES.get(symbol)
         if kind is not None:
             fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
                 "startInst": str(slots[index][0]),
@@ -3562,6 +3561,16 @@ def _rows_lyrics(rows: MusRows) -> list[Record]:
                 )
             )
     return out
+
+
+def _little_words(payload: bytes, order: ByteOrder) -> bytes:
+    """A record made only of 16-bit words, with its words in little-endian order.
+
+    For the readers shared with the 2011 layout, which know no byte order."""
+    if order == "little":
+        return payload
+    even = len(payload) // 2 * 2
+    return b"".join(payload[at : at + 2][::-1] for at in range(0, even, 2))
 
 
 def _u16(payload: bytes, offset: int, order: ByteOrder = "little") -> int:
