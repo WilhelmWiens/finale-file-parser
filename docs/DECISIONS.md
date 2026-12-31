@@ -2876,3 +2876,18 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - The indices of the notes decide. No note takes the word's own index: the number's note sings the word and the number is not
   shown (153 files). A note takes it: the number is a syllable of its own (12 files, and one verse each in 2 more);
   the old rule wrote the word on two notes there.
+
+## 2026-12-31 — DECIDED: several syllables of one verse on a note, and which lyric lines are drawn (goal 2, lyrics 1)
+
+- Only the first slot of a verse was read, so a second syllable was lost. The slots' offsets say how they are printed (240
+  files): on one height side by side, written as one text with an elision (`4.` and `O` are `4. O`); a line further
+  down (56 notes of file 6181, one or two in 5483 and 5508) as a further line, with a number below all others.
+- NotePad writes the last syllable only where they stand side by side, so these files now differ from it by the verse numbers
+  it loses. Of two at the very same place the later one counts, a blank one never beside another.
+- 40 EVPU, a line of 10 point text, separates "one height" from "a line further down". The stored values are 0 to 24 and
+  48 or more.
+- **Lines:** the length is signed, and a negative one draws nothing. A length of 1 stands for a shape of type 39; in a file that
+  has such shapes a syllable without one has no line. A slot stored twice counts with its later length.
+- 406 of the 422 lyric lines NotePad did not have are in the 32 files whose Russian verses it writes as one text on
+  one note. Ours are right there.
+- A verse run in a Russian-charset font that has accented letters and no plain ones is Windows-1251, however short.

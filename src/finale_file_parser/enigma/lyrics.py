@@ -47,6 +47,8 @@ document uses one, so that path is exercised only by unit tests.
 _HYPHEN = "-"
 _VERSE_NUMBER = re.compile(r"\d+\.")
 
+_BLANK = " \xa0"
+
 _WORDS = re.compile(r"[ \t\r\n]+")
 """Where a syllable ends: ASCII whitespace, **not** the non-breaking space.
 
@@ -93,6 +95,12 @@ class Lyric:
     extend_events: int = 0
     """How many entries after this one the line covers, where a shape names the last, else 0."""
 
+    offset: tuple[int, int] = (0, 0)
+    """How far right and up of its place the syllable was moved, EVPU."""
+
+    line: int = 0
+    """0 for the verse's own line; 1, 2 ... for further lines of the same verse under this note."""
+
     font: str = ""
     """The font of a verse set in a music-symbol font (`New_1`: number-notation glyphs), else ''."""
 
@@ -124,7 +132,55 @@ def lyrics_by_entry(document: EnigmaDocument) -> dict[int, tuple[Lyric, ...]]:
                 continue
             entnum, lyric = resolved
             out.setdefault(entnum, []).append(lyric)
-    return {entnum: tuple(items) for entnum, items in out.items()}
+    return {entnum: _on_lines(items) for entnum, items in out.items()}
+
+
+_LINE_HEIGHT = 40
+"""EVPU: a line of 10 point text. Syllables of one verse less than this apart stand on one line."""
+
+
+def _on_lines(items: list[Lyric]) -> tuple[Lyric, ...]:
+    """An entry's lyrics with the several syllables one verse can have there put in order.
+
+    Those on one height were moved apart sideways (`4.` left of `Oh`, or `3.` `Him` `mel`) and are
+    printed as one text, left to right; one at the very place of another is a leftover under it, and
+    the later one counts. Those a line further down are the second half of a strophe printed
+    under the first. Blank ones print nothing beside another. (NotePad 2012 writes both lines, but
+    of one line only the last syllable.)
+    """
+    verses: dict[tuple[LyricKind, int], list[Lyric]] = {}
+    for item in items:
+        verses.setdefault((item.kind, item.number), []).append(item)
+    if len(verses) == len(items):
+        return tuple(items)
+    out: list[Lyric] = []
+    for group in verses.values():
+        printed = [item for item in group if item.text.strip(_BLANK)] or group[-1:]
+        lines: list[dict[int, Lyric]] = []
+        for item in sorted(printed, key=lambda lyric: -lyric.offset[1]):
+            across, up = item.offset
+            if not lines or min(o.offset[1] for o in lines[-1].values()) - up >= _LINE_HEIGHT:
+                lines.append({})
+            lines[-1][across] = item
+        for index, line in enumerate(lines):
+            out.append(replace(_joined([line[x] for x in sorted(line)]), line=index))
+    return tuple(out)
+
+
+def _joined(items: list[Lyric]) -> Lyric:
+    """Syllables side by side as one, held together by the hard space Finale has for that."""
+    first, last = items[0], items[-1]
+    after = first.syllabic in (Syllabic.MIDDLE, Syllabic.END)
+    before = last.syllabic in (Syllabic.MIDDLE, Syllabic.BEGIN)
+    return replace(
+        last,
+        text="\xa0".join(item.text.strip(_BLANK) for item in items) if items[1:] else last.text,
+        syllabic=_syllabic(after, before),
+    )
+
+
+_LENGTH_IN_SHAPE = 1
+"""The stored length of a line that is a smart shape."""
 
 
 def with_extension_ends(
@@ -133,9 +189,11 @@ def with_extension_ends(
     """`lyrics` with the end of each word extension that is a smart shape of its own.
 
     Later files draw the line from the syllable's entry to the last one held, and the length in
-    the lyric is only 1 there. `order` maps an entry to its place in its layer.
+    the lyric is only 1 there; without its shape nothing is drawn. `order` maps an
+    entry to its place in its layer.
     """
     covered: dict[tuple[int, LyricKind, int], int] = {}
+    named: set[tuple[int, LyricKind, int]] = set()
     for record in document.others.of_tag("smartShape"):
         if record.fields.get("kind") != "wordExtension":
             continue
@@ -145,12 +203,22 @@ def with_extension_ends(
         if start is None or end is None or verse is None:
             continue
         kind = LyricKind(str(record.fields.get("lyric", "verse")))
+        named.add((start, kind, verse))
         count = order.get(end, 0) - order.get(start, 0)
         if start in order and end in order and count > 0:
             covered[start, kind, verse] = count
     return {
         entnum: tuple(
-            replace(lyric, extend_events=covered.get((entnum, lyric.kind, lyric.number), 0))
+            replace(
+                lyric,
+                extend_events=covered.get((entnum, lyric.kind, lyric.number), 0),
+                extend=lyric.extend
+                and not (
+                    named
+                    and lyric.extend_length == _LENGTH_IN_SHAPE
+                    and (entnum, lyric.kind, lyric.number) not in named
+                ),
+            )
             for lyric in items
         )
         for entnum, items in lyrics.items()
@@ -185,6 +253,10 @@ def _resolve(
         syllabic=_syllabic(previous_continues, continues),
         extend="wext" in record.fields,
         extend_length=field_int(record.fields.get("wext")) or 0,
+        offset=(
+            field_int(record.fields.get("horzOff")) or 0,
+            field_int(record.fields.get("vertOff")) or 0,
+        ),
         font=_verse_font(document, kind, number),
     )
 

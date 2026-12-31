@@ -4833,7 +4833,7 @@ word extension, matching `_LYRIC_WEXT` (byte 8) in the packed 2011 layout."""
 
 def _rows_lyrics(rows: MusRows) -> list[Record]:
     """The lyric assignments of a row-based file (3.x and 2000-2005), one record per
-    (entry, verse).
+    (entry, verse, syllable).
 
     Entry details are keyed by entry number split into two words, high first. Each
     incidence names a verse and a 1-based syllable of that verse's text. First
@@ -4843,39 +4843,49 @@ def _rows_lyrics(rows: MusRows) -> list[Record]:
     NotePad's lyrics on the 606 files of the three reference sets.
     """
     out: list[Record] = []
-    seen: set[tuple[str, int, int]] = set()
-    counts: dict[tuple[str, int], int] = {}
     for (tag, cmper1, cmper2), record in rows.details.items():
         name = _ROWS_LYRIC_TAGS.get(tag)
         if name is None:
             continue
-        entnum = (cmper1 << 16) | cmper2
-        for index in range(len(record.payload) // _ROWS_LYRIC_INCIDENCE):
-            at = index * _ROWS_LYRIC_INCIDENCE
-            number = _u16(record.payload, at, rows.byte_order)
-            if not number or (name, entnum, number) in seen:
-                continue
-            seen.add((name, entnum, number))
+        slots = _lyric_slots(record.payload, rows.byte_order)
+        for inci, ((number, syllable), (across, up, length)) in enumerate(slots.items()):
             fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
                 "lyricNumber": str(number),
-                "syll": str(_u16(record.payload, at + 2, rows.byte_order)),
+                "syll": str(syllable),
             }
-            length = _u16(record.payload, at + 8, rows.byte_order)
-            if length:
+            if length > 0:
                 # The value is the line's length in EVPUs (54, 83, 129, 136 ... in the sample),
                 # not a flag: kept so the exporter can end the line near the right note.
                 fields["wext"] = str(length)
-            inci = counts.get((name, entnum), 0)
-            counts[(name, entnum)] = inci + 1
+            if across:
+                fields["horzOff"] = str(across)
+            if up:
+                fields["vertOff"] = str(up)
             out.append(
                 Record(
                     tag=name,
-                    attrs={"entnum": str(entnum), "inci": str(inci)},
+                    attrs={"entnum": str((cmper1 << 16) | cmper2), "inci": str(inci)},
                     text="",
                     fields=fields,
                 )
             )
     return out
+
+
+def _lyric_slots(payload: bytes, order: ByteOrder) -> dict[tuple[int, int], tuple[int, int, int]]:
+    """(verse, syllable) -> (x, y, length of the word extension), for one entry's lyric record.
+
+    A syllable stored twice counts once, with the values of the later copy. Several syllables of
+    one verse are all kept: `enigma.lyrics` puts them on their lines.
+    """
+    slots: dict[tuple[int, int], tuple[int, int, int]] = {}
+    for at in range(0, len(payload) - _ROWS_LYRIC_INCIDENCE + 1, _ROWS_LYRIC_INCIDENCE):
+        number = _u16(payload, at, order)
+        if number:
+            # The length is signed: a line dragged to end left of its syllable is not drawn.
+            across, up, length = (_i16(payload, at + place, order) for place in (4, 6, 8))
+            slots[number, _u16(payload, at + 2, order)] = (across, up, length)
+    return slots
 
 
 def _u16(payload: bytes, offset: int, order: ByteOrder = "little") -> int:
@@ -4989,6 +4999,8 @@ def _texts_records(
         seen.add(identity)
         if tag == "blockText":
             body = _decode_block(match.group(3), fallback, fonts)
+        elif tag in _LYRIC_TEXT_TAGS:
+            body = _decode_lyric(match.group(3), fallback, fonts)
         else:
             body = _decode_section(match.group(3), fallback, fonts)
         out.append(Record(tag=tag, attrs=attrs, text=body, fields={}))
@@ -5020,6 +5032,25 @@ def _decode_block(raw: bytes, fallback: str, fonts: dict[int, str] | None) -> st
         else:
             parts.append(_decode_section(piece, fallback, fonts))
     return "".join(parts)
+
+
+def _decode_lyric(raw: bytes, fallback: str, fonts: dict[int, str] | None) -> str:
+    """A verse's markup: as `_decode_section` reads it, but a run in a Russian-charset font that has
+    accented letters and no plain ones is Windows-1251 however short it is (`Ïîä` is `Под`).
+
+    German sung in such a font (`für`) stays: its runs have plain letters."""
+    text = _decode_section(raw, fallback, fonts)
+    cuts = sorted({0, len(raw), *(m.start() for m in _FONT_COMMAND.finditer(raw))})
+    pieces = [raw[begin:end] for begin, end in zip(cuts, cuts[1:], strict=False)]
+    for piece in pieces:
+        mark = _FONT_CHARSET.match(piece)
+        if mark is None or int(mark.group(1)) & 0xFF != _CHARSET_CYRILLIC:
+            continue
+        latin = _decode_section(piece, fallback, fonts)
+        letters = [c for c in _MARKUP_COMMAND.sub("", latin) if c.isalpha()]
+        if letters and not any(c.isascii() or "\u0400" <= c <= "\u04ff" for c in letters):
+            text = text.replace(latin, piece.decode("cp1251", errors="replace"))
+    return text
 
 
 def _decode_section(raw: bytes, fallback: str, fonts: dict[int, str] | None) -> str:

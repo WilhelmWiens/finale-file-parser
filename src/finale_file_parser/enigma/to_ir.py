@@ -188,8 +188,8 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     records = {int(r.attrs["entnum"]): r for r in document.entries.of_tag("entry")}
     transpositions = _transpositions(document)
     order = {entnum: index for index, entnum in enumerate(chain.order)}
-    lyrics = _distinct_lyric_numbers(
-        with_extension_ends(lyrics_by_entry(document), document, order)
+    lyrics = _second_lines(
+        _distinct_lyric_numbers(with_extension_ends(lyrics_by_entry(document), document, order))
     )
     signs = note_signs_by_entry(document)
     slash_flagged = any("slashFlagged" in r.fields for r in document.options.of_tag("graceOptions"))
@@ -1095,6 +1095,21 @@ def _transpositions(document: EnigmaDocument) -> dict[int, StaffTransposition]:
     return out
 
 
+def _second_lines(
+    lyrics: dict[int, tuple[EnigmaLyric, ...]],
+) -> dict[int, tuple[EnigmaLyric, ...]]:
+    """The further lines of a verse under one note, numbered below all other lyrics.
+
+    NotePad 2012 writes both halves of such a strophe with the verse's number, and a reader merges
+    them.
+    """
+    top = max((item.number for items in lyrics.values() for item in items), default=0)
+    return {
+        entnum: tuple(replace(item, number=item.number + item.line * top) for item in items)
+        for entnum, items in lyrics.items()
+    }
+
+
 def _distinct_lyric_numbers(
     lyrics: dict[int, tuple[EnigmaLyric, ...]],
 ) -> dict[int, tuple[EnigmaLyric, ...]]:
@@ -1105,7 +1120,10 @@ def _distinct_lyric_numbers(
     space, and a reader merges two lyrics of one number on a note (piece 6746:
     verse 1 and chorus 1 on 27 notes). Only a document with such a note changes.
     """
-    if not any(len({item.number for item in items}) < len(items) for items in lyrics.values()):
+    if not any(
+        len({item.number for item in items}) < len({(item.kind, item.number) for item in items})
+        for items in lyrics.values()
+    ):
         return lyrics
     top = max((item.number for items in lyrics.values() for item in items), default=0)
     base = {LyricKind.CHORUS: top, LyricKind.SECTION: top * 2}
