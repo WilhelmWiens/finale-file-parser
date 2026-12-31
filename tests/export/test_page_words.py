@@ -110,6 +110,11 @@ def test_the_room_above_a_system_shrinks_with_the_page_alone() -> None:
     assert _ys(replace(score, layout=half)) == [100, 500]
 
 
+def test_a_block_for_every_page_stays_a_credit() -> None:
+    score = _score(_text("Klingende Seiten", 0, 600, first_page=0))
+    assert (_words(score), _credits(score)) == ([], ["Klingende Seiten"])
+
+
 def test_a_system_with_its_own_staff_list_shows_only_those_staves() -> None:
     starts = bar_starts(_score(staff_tops=((2, 0),)), lambda _: 0)
     assert {start.part for start in starts} == {1}

@@ -371,7 +371,8 @@ def _append_credits(
             else:
                 x = (anchors[align] + text.x * reduction) * per_paper
             depth = page.height - top - edge - text.y * reduction
-            if not text.bottom and over_the_music(bars, depth):
+            # A block for every page (`pT(0)`, `HS(0)`) is a running head wherever it stands.
+            if text.first_page and not text.bottom and over_the_music(bars, depth):
                 bar = nearest(bars, x / per_paper, depth)
                 dropped.append((bar, depth > bar.y, text.text.replace("{page}", str(number))))
                 continue
