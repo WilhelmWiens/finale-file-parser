@@ -43,3 +43,11 @@ def test_the_stored_end_holds_after_a_backward_repeat() -> None:
     found = cell(event(Pitch("C", 4, 0, tie_end=True)), event(Pitch("C", 4, 0, tie_end=True)))
     _join_ties({(1, 5): found}, {5})
     assert ends(found) == [[True], [False]]
+
+
+def test_a_stored_end_closes_a_tie_that_is_still_open() -> None:
+    """Another note stands between them; without an open tie the same bit says nothing."""
+    start, other = Pitch("C", 4, 0, tie_start=True), Pitch("E", 4, 0, tie_end=True)
+    found = cell(event(start), event(other), event(Pitch("C", 4, 0, tie_end=True)))
+    _join_ties({(1, 1): found})
+    assert ends(found) == [[False], [False], [True]]

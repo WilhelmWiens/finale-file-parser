@@ -2547,6 +2547,7 @@ def _rows_details(
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
     out.extend(_rows_sizes(rows))
+    out.extend(_rows_loose_beams(rows))
     out.extend(_rows_tuplets(rows))
     out.extend(_rows_chords(rows))
     out.extend(_rows_staff_expressions(rows))
@@ -4780,6 +4781,30 @@ def _rows_sizes(rows: MusRows) -> list[Record]:
                 )
             )
     return out
+
+
+_BEAM_EXTENSIONS = ("UE", "DE")
+_EXTENDED_BEAMS = 8
+
+
+def _rows_loose_beams(rows: MusRows) -> list[Record]:
+    """Which beams of a group are drawn longer or shorter, as `UE` (stems up) and `DE` (stems down)
+    say it: a mask of note values in EDU, 0x200 the eighth's beam, 0x100 the sixteenth's, 0x80 the
+    32nd's. Shortened beams between two notes are the strokes of a tremolo; see `to_ir`."""
+    masks: dict[tuple[int, int], int] = {}
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag in _BEAM_EXTENSIONS and len(record.payload) >= _EXTENDED_BEAMS + 2:
+            mask = _u16(record.payload, _EXTENDED_BEAMS, rows.byte_order)
+            masks[cmper1, cmper2] = masks.get((cmper1, cmper2), 0) | mask
+    return [
+        Record(
+            tag="looseBeams",
+            attrs={"cmper1": str(cmper1), "cmper2": str(cmper2)},
+            text="",
+            fields={"mask": str(mask)},
+        )
+        for (cmper1, cmper2), mask in masks.items()
+    ]
 
 
 _ROWS_LYRIC_TAGS = {"ve": "lyrDataVerse", "ch": "lyrDataChorus", "se": "lyrDataSection"}

@@ -222,7 +222,8 @@ class Sign:
     """`above`, `below`, or "" to leave the side to the reader."""
 
     type: str = ""
-    """`upright`/`inverted` of a fermata, `up`/`down` of a strong accent."""
+    """`upright`/`inverted` of a fermata, `up`/`down` of a strong accent, `start`/`stop` of a
+    tremolo between two notes."""
 
     text: str = ""
     """A fingering's digit, a tremolo's number of strokes."""
@@ -283,6 +284,10 @@ class Event:
     dots: int = 0
     tie_start: bool = False
     tie_end: bool = False
+    loose_beams: int = 0
+    """Which beams of the group this event starts are drawn shorter or longer than from stem to
+    stem: the sum of the note values, in 1024ths of a quarter, that add them."""
+
     size: str = ""
     """The size of a rest, as `Pitch.size` says it for a note."""
 

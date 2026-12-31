@@ -702,6 +702,13 @@ Then:
 (The byte 0x8D is a second sforzato whose abbreviation is not known.) Texts such as
 `cresc.`, `dolce` or `subito p` are words.
 
+**Tremolo between two notes.** There is no record for it. Two notes of a short value (16th, 32nd)
+stand in a tuplet that stretches them to the length of the tremolo (`TP` 1 x 256 in the time of
+1 x 2048: two 32nds that sound a half), with other noteheads and with shortened beams. Each note
+is drawn with the length of both (here a half); the beams in the mask of `UE`/`DE` word 8 are the
+strokes, the others run from stem to stem. NotePad writes `<tremolo type="start">` and `stop` with
+that number of strokes on all 53 such pairs (5 files).
+
 ### 7.5 Barlines, repeats, shapes
 
 1. `MS(m)` flags say which of `BR(m)` (backward repeat), `ES(m)`, `EE(m)`,
@@ -3039,7 +3046,7 @@ Kind layout, status partly. 43 files. Record 10 bytes. Key: cmper1:cmper2 = entr
 | 0 | 2 | s16 | end1 | length change at one end, EVPU; which end is not established [not fully known] | values |
 | 2 | 2 | s16 | end2 | length change at the other end, EVPU [not fully known] | values |
 
-Named from the entry flag: BMEXTDTAIL is set on every record, and 40 of 42 are on upstem beams (13 files). NotePad does not export it. Word at 8 is 2560 in all. 2012 tag 1022: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 43 files).
+Named from the entry flag: BMEXTDTAIL is set on every record, and 40 of 42 are on upstem beams (13 files). NotePad does not export it. Word at 8 is a mask of the beams meant, by note value: 0x0200 the eighth's, 0x0100 the sixteenth's, 0x0080 the 32nd's, with 0x0800 mostly set as well. On a tremolo between two notes (section 7.4) it names the shortened beams. 2012 tag 1022: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 43 files).
 
 #### `DE` (details): downstem beam extension
 
@@ -3052,7 +3059,7 @@ Kind layout, status partly. 37 files. Record 10 to 20 (usually 10) bytes. Key: c
 | 0 | 2 | s16 | end1 | length change at one end, EVPU; which end is not established [not fully known] | values |
 | 2 | 2 | s16 | end2 | length change at the other end, EVPU [not fully known] | values |
 
-Named from the entry flag: BMEXTDTAIL is set on every record, and 28 of 28 are on downstem beams (3 files). NotePad does not export it. Word at 8 is 2560 in all. 2012 tag 1021: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 37 files).
+Named from the entry flag: BMEXTDTAIL is set on every record, and 28 of 28 are on downstem beams (3 files). NotePad does not export it. Word at 8 is a mask of the beams meant, by note value: 0x0200 the eighth's, 0x0100 the sixteenth's, 0x0080 the 32nd's, with 0x0800 mostly set as well. On a tremolo between two notes (section 7.4) it names the shortened beams. 2012 tag 1021: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 37 files).
 
 #### `SU` (details): custom upstem
 

@@ -188,6 +188,10 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     slurs = slurs_by_entry(document, location, order)
     slides = slides_by_entry(document, location, order)
     sizes = NoteSizes(document)
+    loose_beams = {
+        (int(r.attrs["cmper1"]) << 16) | int(r.attrs["cmper2"]): int(str(r.fields["mask"]))
+        for r in document.details.of_tag("looseBeams")
+    }
 
     # One pass, in chain order, so a measure's notes come out in playing order
     # rather than document order.
@@ -247,6 +251,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     slurs=slurs.get(entnum, ()),
                     slides=_on_notes(slides.get(entnum, ()), record),
                     sizes=sizes,
+                    loose_beams=loose_beams.get(entnum, 0),
                     layer=here.layer,
                     expressions=staff_expressions.get(entnum, ()),
                     tuplet_counts=_tuplet_counts(placed_tuplets, entnum),
@@ -268,6 +273,8 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         if (bars := repeats.get(measure)) is not None and bars.backward
     }
     _join_ties(cells, after_repeat)
+    for cell in cells.values():
+        _apply_tremolos(cell)
     _apply_trills(cells, trill_lines(document))
 
     for (staff, measure), spans in octave_shift_spans(document).items():
@@ -900,6 +907,67 @@ _SEMITONES_PER_OCTAVE = 12
 _SEMITONES_PER_FIFTH = 7
 
 
+_BEAM_VALUES = (512, 256, 128, 64, 32, 16)
+"""The value in EDU that adds each beam: an eighth the first, a sixteenth the second, ..."""
+
+
+def _apply_tremolos(cell: _Cell) -> None:
+    """Write a tremolo between two notes as one.
+
+    Finale has no such object. A tremolo of two half notes is stored as two 32nds in a tuplet that
+    stretches them to a half in all, with the notehead changed and the beams (or all but the first)
+    shortened so that they float between the stems. NotePad 2012 writes each note with
+    the length of both, `2 in the time of 1`, and the shortened beams as the strokes.
+    """
+    for events in cell.events_by_layer.values():
+        for index in range(len(events) - 1):
+            first, second = events[index], events[index + 1]
+            pair = _tremolo_pair(first, second)
+            if pair is not None:
+                events[index], events[index + 1] = pair
+
+
+def _tremolo_pair(first: Event, second: Event) -> tuple[Event, Event] | None:
+    written, ratio = first.written_duration, first.tuplet_ratio
+    if (
+        ratio is None
+        or ratio < 2
+        or ratio.denominator != 1
+        or ratio.numerator & (ratio.numerator - 1)
+    ):
+        return None
+    opened = [m for m in first.tuplets if m.role == "start"]
+    closed = [m for m in second.tuplets if m.role == "stop"]
+    if len(first.tuplets) != 1 or len(second.tuplets) != 1 or not opened or not closed:
+        return None
+    if (second.written_duration, second.tuplet_ratio, second.dots) != (written, ratio, first.dots):
+        return None
+    if first.is_rest or second.is_rest or len(first.beams) < 1:
+        return None
+    levels = [
+        n for n, edu in enumerate(_BEAM_VALUES[: len(first.beams)], 1) if first.loose_beams & edu
+    ]
+    if not levels:
+        return None
+    strokes = str(len(levels))
+    pair = []
+    for event, role in ((first, "start"), (second, "stop")):
+        shown = 2 * event.duration
+        pair.append(
+            replace(
+                event,
+                written_duration=shown,
+                tuplet_ratio=Fraction(1, 2),
+                tuplet_counts=(2, 1, None),
+                tuplets=(),
+                beams=tuple(beam for beam in event.beams if beam.number not in levels),
+                stem=event.stem if shown < 1 else "",
+                signs=(*event.signs, Sign("ornament", "tremolo", type=role, text=strokes)),
+            )
+        )
+    return pair[0], pair[1]
+
+
 def _join_ties(cells: dict[tuple[int, int], _Cell], after_repeat: set[int] | None = None) -> None:
     """End a tie where the note before, in the same line, starts one on the same pitch.
 
@@ -908,10 +976,14 @@ def _join_ties(cells: dict[tuple[int, int], _Cell], after_repeat: set[int] | Non
     not decide: a stop is where the previous entry of the layer (and voice) has the same pitch with
     TSBIT. Grace notes are passed over; an empty measure ends the line.
 
+    Where TEBIT stands and a tie on that pitch, started in this or the measure before in either
+    voice of the layer, still has no end, the tie ends there although other notes come between.
+
     After a backward repeat (a second ending) the start of a tie is further back than the note
     before, so there TEBIT decides for the first entry of the measure.
     """
     last: dict[tuple[int, int, bool], tuple[int, set[tuple[str, int, int]]]] = {}
+    unended: dict[tuple[int, int], dict[tuple[str, int, int], int]] = {}
     for staff, measure in sorted(cells):
         cell = cells[staff, measure]
         keys = sorted(
@@ -928,14 +1000,26 @@ def _join_ties(cells: dict[tuple[int, int], _Cell], after_repeat: set[int] | Non
                 first_after = (
                     index == 0 and measure in (after_repeat or ()) and key not in cell.pieces
                 )
+                waiting = unended.setdefault((staff, layer), {})
                 pitches = tuple(
                     replace(
                         p,
                         tie_end=(p.step, p.octave, p.alteration) in open_ties
-                        or (p.tie_end and first_after),
+                        or (
+                            p.tie_end
+                            and (
+                                first_after
+                                or waiting.get((p.step, p.octave, p.alteration), -1) >= measure - 1
+                            )
+                        ),
                     )
                     for p in event.pitches
                 )
+                for p in pitches:
+                    if p.tie_end:
+                        waiting.pop((p.step, p.octave, p.alteration), None)
+                    if p.tie_start:
+                        waiting[p.step, p.octave, p.alteration] = measure
                 if pitches:
                     events[index] = replace(
                         event, pitches=pitches, tie_end=any(p.tie_end for p in pitches)
@@ -1075,6 +1159,7 @@ def _event(
     slurs: tuple[SlurEnd, ...] = (),
     slides: tuple[SlideEnd, ...] = (),
     sizes: NoteSizes | None = None,
+    loose_beams: int = 0,
     layer: int = 1,
     harmonies: tuple[Harmony, ...] = (),
     expressions: tuple[Expression, ...] = (),
@@ -1134,6 +1219,7 @@ def _event(
         articulations=sign_names(signs)[0],
         slurs=slurs,
         slides=slides if pitches else (),
+        loose_beams=loose_beams,
         size=rest_size(record, sizes) if sizes is not None and not pitches else "",
         fingerings=sign_names(signs)[1],
         signs=signs,

@@ -1990,7 +1990,7 @@ def _append_signs(
                 continue
             node = ET.SubElement(parent, sign.name)
             if sign.name == "tremolo":
-                node.set("type", "single")
+                node.set("type", sign.type or "single")
                 node.text = sign.text
             elif sign.name == "fingering":
                 node.text = sign.text

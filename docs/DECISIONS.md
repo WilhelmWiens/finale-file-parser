@@ -2784,3 +2784,14 @@ with no entries, the only such case in the collection; Finale's file does hold t
   note has `<tied>` but no `<tie>`, as the schema asks.
 - MuseScore 4.7 mutes a `<cue/>` note but also draws it small, whatever `size` says. This was accepted: only
   about 50 visible notes in all files are silent (the others are hidden), and playing them twice would be worse.
+
+## 2026-12-31 — DECIDED: tremolos between two notes, ties over other notes (goal 2, lines 8)
+
+- **Tremolo:** two notes in a tuplet that stretches them (2, 4, 8, ... times) and whose beams are shortened by `UE`/`DE` are
+  `<tremolo type="start">` and `stop`, both notes with the length of the pair and `2 in the time of 1`. The strokes are the
+  shortened beams; a beam that stays on the stems is a `<beam>` and not counted, as MusicXML has it. Without shortened beams the
+  pair stays a tuplet.
+- A tremolo sign stored twice on one note is written once; NotePad repeats it.
+- **Ties:** a stored tie end also counts where a tie on that pitch is still open in the layer, although another note stands
+  between or the end is in the other voice. This brings back the 8 ends the rule of music 1 had lost.
+- **Not needed:** no file has a fermata of another shape or a stem `none` in NotePad's export (0 of 7,395).
