@@ -70,20 +70,19 @@ def signs(main: int, **kwargs: object) -> tuple[Sign, ...]:
 
 
 @pytest.mark.parametrize(
-    ("side", "entry", "placement", "by_stem"),
+    ("side", "entry", "placement"),
     [
-        (ABOVE, (), "above", ""),
-        (BELOW, ("upStem",), "below", ""),
-        (NOTEHEAD, ("upStem",), "below", "up"),
-        (NOTEHEAD, (), "above", "down"),
-        (STEM, ("upStem",), "above", "up"),
-        (STEM, (), "below", "down"),
-        (STEM, ("freezeStem",), "below", ""),
+        (ABOVE, (), "above"),
+        (BELOW, ("upStem",), "below"),
+        (NOTEHEAD, ("upStem",), "below"),
+        (NOTEHEAD, (), "above"),
+        (STEM, ("upStem",), "above"),
+        (STEM, (), "below"),
     ],
 )
-def test_the_side_rule(side: int, entry: tuple[str, ...], placement: str, by_stem: str) -> None:
+def test_the_side_rule(side: int, entry: tuple[str, ...], placement: str) -> None:
     assert signs(46, side=side, entry=entry) == (
-        Sign("articulation", "staccato", placement=placement, by_stem=by_stem),
+        Sign("articulation", "staccato", placement=placement),
     )
 
 
@@ -131,7 +130,7 @@ def test_a_negative_distance_crosses_the_note() -> None:
     assert signs(46, side=NOTEHEAD, entry=("upStem",), offset=-90)[0].placement == "above"
     assert signs(46, side=STEM, entry=("upStem",), offset=-90)[0].placement == "below"
     assert signs(46, side=STEM, offset=-90)[0].placement == "above"
-    assert signs(85, alt=117, side=NOTEHEAD, offset=-90)[0].type == "upright"
+    assert signs(85, alt=117, side=NOTEHEAD, offset=-90)[0].type == "inverted"
     assert signs(46, side=ABOVE, offset=-90)[0].placement == "above"
 
 
@@ -150,11 +149,23 @@ def test_only_fixed_stems_are_read(flags: tuple[str, ...], stem: str) -> None:
     assert _stem(record) == stem
 
 
+@pytest.mark.parametrize(("distance", "placement"), [(-20, "above"), (-90, "below")])
+def test_a_sign_crosses_the_note_only_when_moved_past_it(distance: int, placement: str) -> None:
+    assert signs(46, side=NOTEHEAD, offset=distance)[0].placement == placement
+    assert signs(85, alt=117, side=NOTEHEAD, offset=distance)[0].type == "inverted"
+
+
 def test_another_sign_does_not_stand_in_for_a_shape() -> None:
     assert signs(112, alt=46, side=BELOW, play=2) == ()
     assert signs(94, alt=118, side=BELOW, play=2)[0].type == "down"
 
 
-@pytest.mark.parametrize(("distance", "placement"), [(-20, "above"), (-90, "below")])
-def test_a_sign_crosses_the_note_only_when_moved_past_it(distance: int, placement: str) -> None:
-    assert signs(46, side=NOTEHEAD, offset=distance)[0].placement == placement
+@pytest.mark.parametrize(("character", "text"), [(40, "("), (41, ")"), (163, "3"), (296, "(")])
+def test_signs_without_an_element_are_words(character: int, text: str) -> None:
+    assert signs(character) == (Sign("words", "words", placement="above", text=text),)
+
+
+def test_the_drawn_stem_counts_not_the_stored_bit() -> None:
+    doc = document(46, side=NOTEHEAD, entry=("upStem",))
+    assert note_signs_by_entry(doc)[7][0].placement == "below"
+    assert note_signs_by_entry(doc, {7: False})[7][0].placement == "above"

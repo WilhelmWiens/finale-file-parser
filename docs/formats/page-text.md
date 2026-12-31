@@ -23,18 +23,13 @@ Evidence: the NotePad exports of 7,395 files (`Example2/notepad_all`), read by r
 
 - A credit of a block with the page insert carries `<credit-type>page number</credit-type>`; the block
   is written once per page it is set on, with that page's number.
-- A block on page 1 above the first system, or below the last, is a `<credit>`.
-- A block *between* page 1's first system and the foot of its last one is **not** a credit: NotePad
-  writes its words as a `<direction><words>` of the measure under it (file 42: sixteen verse
-  lines of a hymn set between the systems are words of measures 2, 6, 7 and 10; the five lines under
-  the last system and the title are credits). Long and short blocks alike (see DECISIONS
-  "page text between the systems").
-- A short block over the music keeps being words: `Solo`, `Allegretto`, `Fine`. We write the blocks we take for such words as
-  `<words>` of the top part (round 11).
+- A block set from the top margin is words of a measure if its top lies between the top line of the
+  page's first staff and the top line of its last staff; every other block is a `<credit>`. This holds
+  on every page and does not depend on the block's length or words. The part and measure are those of
+  the nearest bar start. Places of the staves: `mus-spec.md` 7.8; counts: 7.6.
 - NotePad cuts such words at the width of the text it reads, and pads them with spaces: they never
   match our page text letter for letter, so the credits and words scores can only count them out of
   one feature, not into the other.
 - The 14 piece 6866 part files: title, arranger and part name, all above the first system,
   are words because `SS` stores `top` and `bottom` with the wrong sign (+91, +113; room is stored
   negative), so NotePad's systems climb the page (`system-distance -92`) and the whole page is music.
-- Not explained: piece 3419 (`Allegretto` above the first system).

@@ -34,6 +34,7 @@ the next slice, not this one. See `docs/ARCHITECTURE.md`.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
@@ -115,6 +116,8 @@ def repeats_for(document: EnigmaDocument) -> Repeats:
     for start, stop, numbers in _endings(document, flags):
         fields = details[start].fields
         text = str(fields["text"]) if "text" in fields else None
+        if numbers in _UNSET_PASSES:
+            numbers = _printed_passes(text or "") or numbers
         out.setdefault(start, []).append(Ending(numbers=numbers, type="start", text=text))
         if "staves" in fields:
             shown[start] = frozenset(int(staff) for staff in str(fields["staves"]).split())
@@ -252,6 +255,27 @@ def _pass_lists(document: EnigmaDocument) -> dict[int, tuple[int, ...]]:
         if numbers:
             out[measure] = numbers
     return out
+
+
+_UNSET_PASSES = ((), (1,))
+"""A pass list nobody filled in: none, or the 1 that Finale puts into every new ending."""
+
+_PASS_TEXT = re.compile(r"\d{1,2}\.?(\s*([,;.+&/]|-|\s)\s*\d{1,2}\.?)*[\s:)]*")
+
+
+def _printed_passes(text: str) -> tuple[int, ...]:
+    """The passes a bracket's text names: `2.` is (2,), `1.+2.` is (1, 2), `1.-3.` is (1, 2, 3).
+
+    Only a text of nothing but numbers counts (`2. (3. verse)` does not), in rising order.
+    """
+    if not _PASS_TEXT.fullmatch(text.strip()):
+        return ()
+    numbers = [int(number) for number in re.findall(r"\d+", text)]
+    if numbers != sorted(set(numbers)) or not numbers[0]:
+        return ()
+    if len(numbers) == 2 and "-" in text:  # noqa: PLR2004
+        return tuple(range(numbers[0], numbers[1] + 1))
+    return tuple(numbers)
 
 
 def _acts(record: Record) -> tuple[str, ...]:

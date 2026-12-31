@@ -195,6 +195,9 @@ class Harmony:
 
     degrees: tuple[HarmonyDegree, ...] = ()
 
+    root_shown: bool = True
+    """False when the root's letter is not drawn (the chord still stands there and sounds)."""
+
 
 @dataclass(frozen=True)
 class TupletMark:
@@ -226,7 +229,7 @@ class Sign:
 
     kind: str
     """`articulation`, `technical`, `ornament`, `fermata`, `arpeggiate` or `dynamic`: the
-    MusicXML `<notations>` group."""
+    MusicXML `<notations>` group; `words` for a sign that is only text (`(`, `)`, a small `3`)."""
 
     name: str
     """The MusicXML element (`staccato`, `up-bow`, `tremolo`, `mf`, ...)."""
@@ -240,10 +243,6 @@ class Sign:
 
     text: str = ""
     """A fingering's digit, a tremolo's number of strokes."""
-
-    by_stem: str = ""
-    """`up` or `down`: the stem `placement` was worked out with, where the side goes by the stem
-    and the file does not fix it. "" where the side stands."""
 
 
 class SlurEnd(NamedTuple):
@@ -587,10 +586,6 @@ class Expression:
     `to_ir._place_score_wide`.
     """
 
-    top_only: bool = False
-    """This is the single copy of a score-wide marking, put on the topmost part. An exporter
-    that merges a piano pair into one part repeats it on the pair's second staff."""
-
 
 @dataclass(frozen=True)
 class Wedge:
@@ -925,14 +920,20 @@ class SystemGeometry:
     """EVPU from this system's first shown staff's top line to the last one's bottom line, when
     the file lists the staves the system shows (Finale hides the empty ones per system)."""
 
+    staff_tops: tuple[tuple[int, int], ...] = ()
+    """The staves this system shows, `(staff, EVPU of its top line below the system's origin)`,
+    where the file lists them for this system; else `Layout.staff_tops` holds."""
+
     staff_height: int = 96
     """EVPU from the top line of a staff to its bottom line before any reduction (96 is the
     nominal staff; a file can set a smaller one, which shrinks everything drawn on it)."""
 
+    above_stored: int = 0
     top_stored: int = 0
     bottom_stored: int = 0
-    """`top` and `bottom` with the sign the file stores. Room is stored negative; a positive value
-    takes room away, so that the next system starts higher (piece 6866: 91 and 113)."""
+    """`above`, `top` and `bottom` with the sign the file stores. Room is stored negative; a
+    positive value takes room away, so that the next system starts higher (piece 6866: 91
+    and 113)."""
 
 
 @dataclass(frozen=True)
@@ -996,6 +997,9 @@ class Layout:
     staff_stack: int | None = None
     """EVPU from the first staff's top line to the last staff's bottom line, in the score's
     instrument list (the height of one system's staves before its own spacing)."""
+
+    staff_tops: tuple[tuple[int, int], ...] = ()
+    """The same as `SystemGeometry.staff_tops` for every system without a list of its own."""
 
     page_text: tuple[PageText, ...] = ()
 

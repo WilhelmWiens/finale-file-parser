@@ -1984,7 +1984,7 @@ the big set converted twice into separate directories gave byte-identical MusicX
    staves of two files whose NotePad parts lack the marks ours has (file 7014 staves 3, 6,
    11 at 0x0e; piece 4698) and none of 343 staves of 41 other files with
    the marks on every part (byte 23 there 0x00, 0x01, 0x04-0x06, 0x08). piece 7014 words 0.722 ->
-   0.912. The bits' meaning is
+   0.912. (Corrected 2026-12-31: bit 0x08 alone decides, see "place and wording of words".) The bits' meaning is
    not known.
 5. **Once-marks go to the top staff the system shows.** `Iu(n)` lists the staves system n shows;
    file 118 shows only staff 9 on every system, and NotePad writes `Vorspiel`, `Fine`,
@@ -2161,6 +2161,7 @@ big words 0.831 / 0.879 / 0.840 -> 0.887 / 0.930 / 0.892, dynamics 0.896 / 0.878
    NotePad writes every `rit.`, `accel.`, `56` twice, ours once. `Expression.top_only` marks the single
    copy `_place_score_wide` makes; the exporter repeats it on the lower staff of a merged grand staff.
    Words 0.882 -> 0.887 small, 0.887 -> 0.889 big (one file each: thin evidence).
+   (Withdrawn 2026-12-31, see "place and wording of words".)
 
 **Falls.** file 1082 words 0.43 -> 0.30 (big; no other file falls on words,
 dynamics or lyrics, and none drops to 0 that had some). The marks of its list now reach the part and
@@ -2877,6 +2878,108 @@ with no entries, the only such case in the collection; Finale's file does hold t
   shown (153 files). A note takes it: the number is a syllable of its own (12 files, and one verse each in 2 more);
   the old rule wrote the word on two notes there.
 
+## 2026-12-31 — DECIDED: key and time signature of one staff (goal 2, rest 1)
+
+- **Rule.** `FL(staff, measure)` gives a staff its own key (flag 0x0800) or time (0x0400) in one measure, but only where the
+  staff's `IS` word at +22 has the matching switch: 0x8000 key, 0x4000 time. The notes are read in that key.
+- **Evidence.** 81 files have such rows. With the staff's switch, NotePad 2012 writes the row's key and pitches (files 604, 629,
+  2809, 2815, 7340: pitch 0.12 to 0.90 before, 1.000 now); a major key in the row against the minor of the measure moves
+  every note by two steps. Without the switch it writes the measure's (files 1935, 2360, 2818, 2819, 2825, 3153, and for the
+  time file 6677): the rows are left over from an earlier setting.
+- The record is kept as EnigmaXML's `floats`, so a `.musx` with such a staff is read the same way.
+
+## 2026-12-31 — DECIDED: a brace pair is two parts only if both staves print a name (goal 2, rest 2)
+
+- The rule of 2026-12-17 looked at the lower staff only and at stored names. A name the staff does not print (`IS` +22 bit 0x0100)
+  counts as none, and an unnamed upper staff over a named lower one is one part as well.
+- All 835 two-staff brace pairs of the 7,395 files: both names printed, NotePad 2012 writes two parts for 162 of 163; otherwise one part for
+  662 of 672. The files with other names change to NotePad's form (among them 1594, 2349, 2886, 2887, 3738, 5415); file 2952 changes away from it (a
+  lower staff whose name is hidden, two parts in NotePad).
+- **Not explained:** NotePad splits files 1712, 1713, 2341, 2683, 3366, 5741, 5762, 5763 (no name, or only the upper one) and
+  joins file 4583 (two names). Two bracket pairs without brace (6563, 7297) are one part there. Name, bracket, instrument, channel, group flags and staff
+  flags do not separate them. All notes are there in either form.
+
+## 2026-12-31 — DECIDED: the frames of 3.x files are read, never inferred (goal 2, rest 3)
+
+- **Found.** The reader placed unnamed frames by creation order, layout order, chains and rhythm *before* it looked at the `LL`
+  rows, and so gave some holds a frame that a row names for another (file 78: a row's frame went to the hold made just before
+  its owner). Of the 1,426 files of 3.5, 3.7 and 97, 1,203 have `LL` rows; no numbered hold without a first frame lacks them, and only 21
+  files have a frame that neither a hold nor a row names.
+- **Decision.** `GF` word 0 and `LL` are the whole reading. The inferring rules (`_UNNAMED_FRAMES`, `_FRAME_IS_MEASURE`,
+  `_CREATION_ORDER`, `_LAYOUT_ORDER`, the alignments of `_LATER_LAYERS` with their fitted threshold) are removed, about 1,250 lines.
+  Entries of earlier dates that describe them are history.
+- **Layer number.** `LL(n, k)` is layer `k + 1`, also where a layer in between is empty. Voice numbers then equal NotePad's in
+  the 14 files looked at (files 2503, 2976, 3366, 4321, 5536, 6573, 7328 and others had different ones).
+- **Left-over frames** are not exported. NotePad exports none of them (files 7220, 7095, 7099, 2690: ours had 17, 41, 41 and 21 notes too
+  many, now none).
+- **Measured** on all 1,426 files of 3.5, 3.7 and 97: pitch up in 43, exact in 48, accidentals in 16, slurs in 17, beams in 19 files,
+  down in none.
+
+## 2026-12-31 — DECIDED: a chord whose letter is not drawn is still a chord (goal 2, rest 4)
+
+- Bit 0x40 of the `CH`/`Ch` root word says that the root's letter is drawn, not that the chord exists. NotePad 2012 writes such chords with
+  `<root-step text="">`; in 945 of 945 files whose counts can be compared, the number of empty texts equals the number of clear bits
+  (12 files have some; files 3272, 3284, 4439, 4582, 6111, 6884 had no chord at all before). Exported the same way.
+- Unknown bits of the bass word no longer drop the chord (`0x8000`, files 4598, 4603, 6284, 6285, 6422 and others).
+- A second playback list in `IK` replaces the first (files 2299, 2300, 2308, 3107, 3130, 4266, 4267: seven of seven).
+- `m9` printed over a triad is a minor ninth (file 110); a root or bass moved by three semitones takes the next letter (file 2405).
+- **Left as they are:** file 2516 (B sharp from the bytes; NotePad writes C there, but B sharp for the same words in file 2512), files 1436,
+  1450, 1452, 63, 6568 (NotePad moves the chord inside a whole rest or to another beat, no byte for it), file 3632 (NotePad writes the
+  chords of a repeated frame only once), files 5740, 5757, 6316 (same notes, another MusicXML name).
+
+## 2026-12-31 — DECIDED: the printed number of an ending counts where its pass list was never set (goal 2, rest 5)
+
+- `EE` is 1 in new endings, and in about 1,000 second endings (883 files) nobody changed it. NotePad copies the 1, and a player then
+  never plays the ending. Where `EE` is 1 or missing and `ET` holds nothing but numbers, these are written as `<ending number>`.
+- A list that was set (`EE` 2, or two entries) stays, whatever the text says (about 20 endings).
+- **Cost.** The `repeats` column falls against NotePad in these files. That is intended: ours names the pass the ending is for.
+
+## 2026-12-31 — DECIDED: groups, repeats and placed shapes are read in big-endian files too (goal 2, rest 6)
+
+- The records hold only 16- and 32-bit words, so the byte order is all that differs. They were skipped before. None of the 7,397 files
+  is big-endian; the test uses generated records in both orders.
+- Looked at and left: staff list entry -2 (NotePad shows none of these marks, 23 of 23) and text repeats "until the pass" (NotePad
+  plays none, and MusicXML has no word for it).
+
+## 2026-12-31 — DECIDED: hidden notes with played lengths are written on note values (goal 2, rest 7)
+
+- **Found.** MuseScore 4.7 called files 453, 468, 478, 584, 590, 632 and 7045 damaged. Their bars are full in the file: the hidden voice that
+  plays a trill has entries of 122, 127, 78 or 179 EDU and is filled up with hidden rests of 1 to 24 EDU. MuseScore holds a note only as a
+  note value with dots and rounds, so the voice no longer fills the bar.
+- **Decision** (`export/note_values.py`, on the IR): a file that opens without a warning matters more than lengths equal to NotePad's. A
+  voice in which everything is hidden and a note has no note value (up to four dots, down to a 1024th) goes onto a grid of 1/128 of a
+  whole note; if an event would start more than one step from its place, of 1/256, 1/512 or 1/1024. Each note gets the longest value with
+  up to two dots that fits before the next, and a `<forward>` fills the rest. A tied note is filled up with notes tied to it instead.
+- **Kept:** every note, tie and sign, the voice's start, and full bars. The pieces of a voice that a second voice splits are each done alone.
+- **Left alone:** a voice with anything visible (also a rest), a tuplet or a rest for the whole bar in it, one whose only odd lengths are
+  rests, and one with more notes than the 1/1024 grid has places for.
+- **Not** `print-spacing="no"` (entry flag 0x0800), which NotePad writes: MuseScore then drops the notes (390 of 390 in file 453), and
+  the trilled note itself is silent.
+- **Cost.** 82 of 7,390 files have such voices (630 of them). A hidden note starts up to 1/32 of a quarter early or late, and lengths
+  differ from NotePad's. In the 400-file sample 8 files change (these seven and 423). Their columns for lengths, and for signs that are
+  matched by onset (`exact`, `pitchdur`, `beams`, `ties`, `cue`, `unpitched`), fall; the elements themselves are the same, in the same order.
+- **Checked** in MuseScore 4.7: these seven and 20 others of the 82 open without a warning, with as many notes as the export has.
+
+## 2026-12-31 — DECIDED: place and wording of words (goal 2, place of marks)
+
+- **Page text over the music** is placed by the geometry of the file: words if the top of the block lies between the top
+  lines of the page's first and last staff, on the part and measure whose start is nearest. This replaces the rules of
+  round 9 and 11 on length, depth and known words. In 162 files with such blocks 34 words of 975 stay on another
+  measure than NotePad's; those pages are the ones NotePad builds anew.
+- **Once-marks are not repeated on the lower staff of a piano pair.** The two copies NotePad writes in the files behind the old
+  rule come from a list that names both -1 and the top staff. Two texts on top of each other help nobody; we write one.
+- **Marks on every staff** are hidden by `IS` byte 23 bit 0x08 alone; bit 0x02 is only for text repeats.
+- **The first bar of a multi-measure rest is as wide as the rest** (`XI` word 0), not as its own `MS` width.
+- **A command left open at the end of a text** (`...^lyrics`) is not text.
+- **Parentheses as articulations:** a note with both `(` and `)` gets a notehead in parentheses, where NotePad writes two texts
+  one on the other; that is what the signs show. A single one, or the pair on a rest, and the small `3` are words at the note.
+- **Chord roots:** the degree has five bits and counts on past the octave (modulo 7).
+- **Side of articulations:** see "signs follow the stem that is drawn". The old exception for fermatas that stay above was only the
+  effect of the stored bit. `<stem>` itself is still written only where the file fixes it.
+- **3.x layers named by `LL`:** see "the frames of 3.x files are read, never inferred". Reading them first failed here only
+  because the guesses were still in place after them; without the guesses the rows are right.
+- **A text that is only `#`** prints the playback value of its definition, as NotePad writes it (2 files).
+
 ## 2026-12-31 — DECIDED: several syllables of one verse on a note, and which lyric lines are drawn (goal 2, lyrics 1)
 
 - Only the first slot of a verse was read, so a second syllable was lost. The slots' offsets say how they are printed (240
@@ -2905,14 +3008,15 @@ with no entries, the only such case in the collection; Finale's file does hold t
 
 ## 2026-12-31 — DECIDED: signs follow the stem that is drawn (goal 2, lyrics 3)
 
-- `IX` puts a sign on the notehead or stem side. The stem bit stored with an entry is only true where it is frozen, so the
-  direction is worked out as Finale draws it: layers with visible notes or rests beside each other up and down, voice 2 down, grace
-  notes up, else by the note of the beam group farthest from the middle line. In 260 files
-  99.7 % of about 130,500 notes agree with the stems NotePad writes.
-- **Across the note:** a stored distance of -48 EVPU or less puts a sign on the other side. Measured on staccato, accent and
-  tenuto with the notehead rule: from -1 to -47, 427 of 438 stay; at -72 or less, 929 of 995 cross; between, 104 of 157 cross. Before,
-  every negative distance crossed.
-- Fermatas keep their own rule.
+- `IX` puts a sign on the notehead or stem side, and the stored stem bit is only true where it is frozen. Two branches worked out the
+  drawn stem; `enigma/stem_sides.py` with the `LA` flags is kept, and every rule of the other was measured against NotePad's
+  `<stem>` on 195,021 notes (400 files). The rule is in the spec, 7.3.1.
+- **Added:** a layer in which everything is hidden does not count as another layer (76 fewer wrong, 8 files better, none worse), and a grace
+  note is up and does not end the beam group it stands in (210 fewer, 21 files better, none worse). 370 of 195,021 differ now, 666 before.
+- **Not taken:** on equal distance always down (274 more wrong), first voice up where a second one sounds (16 more wrong).
+- **Across the note:** a negative distance puts a fermata on the other side at once, other signs only from -48 EVPU on. On staccato, accent
+  and tenuto with the notehead rule 427 of 438 stay from -1 to -47, 929 of 995 cross at -72 or less, 104 of 157 between. In the 400
+  files 44 of 4,120 sides differ, 72 before. For fermatas the limit helps 5 files and hurts 5, so they have none.
 
 ## 2026-12-31 — DECIDED: small notes under a beam, a layer hidden by its hold (goal 2, lyrics 4)
 

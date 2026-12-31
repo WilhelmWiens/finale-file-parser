@@ -9,6 +9,8 @@ definitions prints a fortissimo in every part of every file.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from finale_file_parser.enigma.document import (
     DetailsPool,
     EnigmaDocument,
@@ -462,3 +464,22 @@ def test_a_staff_expression_resolves_to_the_same_text_as_a_score_expression() ->
     found = staff_expressions_by_entry(document)
     assert list(found) == [2407]
     assert found[2407][0].text == "a2"
+
+
+def _hash_text(play_type: str | None, value: int, body: str = "#") -> str:
+    made = definition(42, value=value)
+    if play_type is not None:
+        made = replace(made, fields={**made.fields, "playType": play_type})
+    doc = document(*library(), made, text(42, body), assignment(4, 42))
+    (found,) = expressions_by_measure(doc)[(1, 4)]
+    return found.text
+
+
+def test_a_lone_number_sign_prints_the_playback_value() -> None:
+    assert _hash_text("1", 60) == "60"
+
+
+def test_a_number_sign_stays_without_a_value_or_inside_other_text() -> None:
+    assert _hash_text("1", 0) == "#"
+    assert _hash_text(None, 60) == "#"
+    assert _hash_text("1", 60, "No. #") == "No. #"

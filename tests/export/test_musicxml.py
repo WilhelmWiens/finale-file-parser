@@ -1472,7 +1472,7 @@ def test_a_3x_block_set_from_the_bottom_lifts_from_the_margin_and_sits_below_its
 
 def test_a_block_off_the_paper_is_not_a_credit() -> None:
     above = PageText(text="Twice", x=0, y=7680, size=24, align="center")
-    below = PageText(text="Seite 2", x=0, y=-3300, size=12, align="center")
+    below = PageText(text="Seite 2", x=0, y=-9000, size=12, align="center")
     on = PageText(text="Once", x=0, y=161, size=24, align="center")
     assert _credits(_with_text(above, below, on)) == [("1", "Once")]
 
@@ -1502,79 +1502,6 @@ def test_an_alternating_block_is_left_on_even_pages_and_right_on_odd_ones() -> N
         ("left", "2"),
         ("right", "3"),
     ]
-
-
-def test_words_over_the_music_are_not_credits_but_a_line_at_the_foot_is() -> None:
-    over = PageText(text="Solo", x=0, y=-500, size=10, align="left")
-    foot = PageText(text="(c)", x=0, y=-2900, size=10, align="left")
-    title = PageText(text="Title", x=0, y=-100, size=10, align="left")
-    score = _with_text(title, over, foot, percent=100)
-    assert _credits(score) == [("1", "Title"), ("1", "(c)")]
-
-
-def test_long_deep_blocks_and_note_labels_are_credits_over_the_music() -> None:
-    long_line = PageText(text="Deutsch: E. Beispiel", x=0, y=-1288, size=10, align="left")
-    label = PageText(text="Dis1 1/8", x=0, y=-1678, size=10, align="left")
-    short = PageText(text="tutti", x=0, y=-1288, size=10, align="left")
-    score = _with_text(long_line, label, short, percent=100)
-    assert _credits(score) == [("1", "Deutsch: E. Beispiel"), ("1", "Dis1 1/8")]
-
-
-def _with_systems(*texts: PageText, systems: int = 3) -> Score:
-    """Page 1 of 3 systems, each 793 EVPU apart, the first at 207 below the top margin."""
-    score = _with_text(*texts, percent=100)
-    assert score.layout is not None
-    row = tuple(
-        SystemGeometry(first_measure=1 + i, top=207 if i == 0 else 0, bottom=793)
-        for i in range(systems)
-    )
-    return replace(score, layout=replace(score.layout, systems=row, page_starts=()))
-
-
-def test_a_line_between_the_systems_is_words_but_a_line_under_the_last_system_is_a_credit() -> None:
-    between = PageText(
-        text="Hier steht eine erste Zeile, die etwas sagt", x=0, y=-1100, size=10, align="left"
-    )
-    under = PageText(
-        text="zwei - te Zei - le ge - trennt, mit Sil - ben", x=0, y=-2300, size=10, align="left"
-    )
-    title = PageText(text="Übung", x=0, y=100, size=24, align="center")
-    score = _with_systems(title, between, under)
-    assert _credits(score) == [
-        ("1", "Übung"),
-        ("1", "zwei - te Zei - le ge - trennt, mit Sil - ben"),
-    ]
-
-
-def test_a_short_word_between_the_first_system_and_400_evpu_stays_a_credit() -> None:
-    credit = PageText(text="Satz: E.M.", x=0, y=-300, size=10, align="left")
-    assert _credits(_with_systems(credit)) == [("1", "Satz: E.M.")]
-
-
-def _words(score: Score) -> list[tuple[str | None, str | None]]:
-    part = _tree(score).find("part")
-    assert part is not None
-    return [(m.get("number"), w.text) for m in part.findall("measure") for w in m.iter("words")]
-
-
-def test_a_dropped_block_is_written_as_words_of_the_top_part() -> None:
-    tutti = PageText(text="tutti", x=0, y=-1288, size=10, align="left")
-    score = _with_text(tutti, percent=100)
-    assert _credits(score) == []
-    assert "tutti" in [text for _, text in _words(score)]
-
-
-def test_systems_stacked_upward_make_a_title_above_them_words() -> None:
-    title = PageText(text="Kleine Übung hier", x=0, y=100, size=16, align="center")
-    foot = PageText(text="Verlag", x=0, y=50, size=8, align="left", bottom=True)
-    score = _with_systems(title, foot)
-    assert score.layout is not None
-    stacked = tuple(
-        replace(system, top_stored=91, bottom_stored=113) for system in score.layout.systems
-    )
-    score = replace(score, layout=replace(score.layout, systems=stacked))
-    assert _credits(score) == [("1", "Verlag")]
-    assert "Kleine Übung hier" in [text for _, text in _words(score)]
 
 
 def test_a_title_read_off_the_page_is_not_repeated_as_the_work_title() -> None:
@@ -1660,14 +1587,14 @@ def test_a_metronome_expression_is_a_printed_metronome_with_its_tempo() -> None:
     assert prints_as_words(mark) is False
 
 
-def test_a_once_only_metronome_is_not_repeated_on_the_second_staff() -> None:
+def test_a_mark_of_the_upper_staff_is_not_repeated_on_the_second_staff() -> None:
     grand = _grand()
     from finale_file_parser.ir import MetronomeMark
 
     note = MetronomeMark("quarter", 0, per_minute=112)
     mark = Expression(text="", category="", metronome=note)
     word = Expression(text="rit.", category="")
-    marks = tuple(replace(e, top_only=True) for e in (mark, word))
+    marks = (mark, word)
     top = replace(
         grand.parts[0], measures=(replace(grand.parts[0].measures[0], expressions=marks),)
     )
@@ -1678,7 +1605,7 @@ def test_a_once_only_metronome_is_not_repeated_on_the_second_staff() -> None:
         for d in first.findall("direction")
         if d.find("direction-type/words") is not None
     ]
-    assert staves == ["1", "2"]
+    assert staves == ["1"]
     assert len(first.findall("direction/direction-type/metronome")) == 1
 
 

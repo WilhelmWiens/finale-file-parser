@@ -5,15 +5,17 @@ Two records, as usual. A `chordAssign` entry detail (ETF `CH`) places a chord on
     chordAssign(entnum) -> root, bass, suffix
     chordSuffix(suffix) -> text, intervals
 
-**The root is a scale degree of the key, not a note name.** Its low three bits are the degree
-(0 = tonic, 6 = seventh), so the letter is the key's tonic letter moved up that many steps and
-the accidental is the one the key signature gives that letter -- in D major `0xE3` is G, and the
-same chord in a minor key counts from the minor tonic (`A` in A minor). On a
-transposing staff the key is the written one. Bits 8-11 are a signed
+**The root is a scale degree of the key, not a note name.** Its low five bits are the degree (0 =
+tonic, 6 = seventh; 7 and more go on in the next octave: 11 is degree 4), so the letter is the
+key's tonic letter moved up that many steps and the accidental is the one the key signature gives
+that letter -- in D major `0xE3` is G, and the same chord in a minor key counts from the minor
+tonic (`A` in A minor). On a transposing staff the key is the written one. Bits 8-11 are a signed
 chromatic alteration (`0x1E3` raises degree 3 by a semitone, `0xFE0` lowers degree 0). Bit 6
-(0x40) means the chord is *shown* -- ETF's own example, `^CH(0,1) 97 99 1 0 10`, reads "shown and
-played" for `0x61`, `0x63`, which are bits 6 and 5 -- and a chord without it is playback only.
-The same layout holds for the bass word (second word), where bit 6 again means shown.
+(0x40) means the root's *letter* is drawn -- ETF's own example, `^CH(0,1) 97 99 1 0 10`, reads
+"shown and played" for `0x61`, `0x63`, which are bits 6 and 5. Without it the chord is still
+there: NotePad 2012 writes it with `<root-step text="">`, in 945 of 945 files exactly as many as
+have the bit clear. The same layout holds for the bass word (second word), where a bass without
+bit 6 is none at all.
 
 **The quality comes from the suffix's playback, not from its letters.** `IV` (a suffix) is a run
 of characters drawn in a font the file does not let us resolve (`m`, `Maj`, `7`, but also
@@ -26,7 +28,7 @@ only where they are plain ASCII.
 NotePad 2012 writes `minor` for 513 of 513 such chords with the bit and `major` for 21,183 of
 21,183 without it, whatever the key. A suffix number whose records are missing reads the same way.
 
-Bits 3, 4, 12, 13 and 14 have no known meaning and change nothing NotePad writes. Not read:
+Bits 12, 13 and 14 have no known meaning and change nothing NotePad writes. Not read:
 learned chords (`hC`), which carry a hash of the notes instead of a suffix.
 """
 
@@ -53,13 +55,13 @@ _ASSIGN = "chordAssign"
 _SUFFIX = "chordSuffix"
 
 _SHOWN = 0x40
-_DEGREE = 0x07
+_DEGREE = 0x1F
 _ALTER_SHIFT = 8
 _SIGN_BITS = 0xF000
 _MINOR = 0x8000
-_KNOWN_BASS_BITS = _DEGREE | 0x20 | _SHOWN | 0x80 | (0xF << _ALTER_SHIFT)
 
 _LETTERS = "CDEFGAB"
+_NATURALS = (0, 2, 4, 5, 7, 9, 11)
 _SHARP_ORDER = "FCGDAEB"
 _FLAT_ORDER = "BEADGCF"
 
@@ -80,6 +82,7 @@ _KINDS: dict[frozenset[int], str] = {
     frozenset({0, 4, 8, 10}): "augmented-seventh",
     frozenset({0, 4, 7, 9}): "major-sixth",
     frozenset({0, 3, 7, 9}): "minor-sixth",
+    frozenset({0, 2, 3, 7, 9}): "minor-ninth",
     frozenset({0, 2, 4, 7, 10}): "dominant-ninth",
     frozenset({0, 2, 4, 7, 11}): "major-ninth",
     frozenset({0, 2, 3, 7, 10}): "minor-ninth",
@@ -125,6 +128,10 @@ _TEXT_KINDS: dict[str, str] = {
 keep no playback for their suffixes; file 5251 draws `m` for the minor
 chords, and NotePad 2012 exports them as `minor` with the text `m` (16 of 16)."""
 
+_FULLER_TEXTS = {("m9", "minor"): "minor-ninth"}
+"""A printed text that names more notes than the playback has: `m9` over a plain minor triad
+(file 110) is read as printed, as NotePad 2012 does."""
+
 _TEXT_DEGREES = {"4": (HarmonyDegree(4, 0, "add"),), "m4": (HarmonyDegree(4, 0, "add"),)}
 
 _MAX_TEXT = 16
@@ -141,6 +148,7 @@ class ChordSymbol:
     bass_degree: int | None = None
     bass_alter: int = 0
     degrees: tuple[HarmonyDegree, ...] = ()
+    root_shown: bool = True
 
 
 def kind_for_intervals(intervals: tuple[int, ...]) -> str:
@@ -149,6 +157,11 @@ def kind_for_intervals(intervals: tuple[int, ...]) -> str:
     The root is always part of the chord, and the pitch classes are taken mod 12.
     """
     return _named(intervals)[0]
+
+
+def _degree(word: int) -> int:
+    """The scale degree of a root or bass word: its low five bits, counted on past the octave."""
+    return (word & _DEGREE) % len(_LETTERS)
 
 
 def _named(intervals: tuple[int, ...]) -> tuple[str, tuple[HarmonyDegree, ...]]:
@@ -162,7 +175,7 @@ def _signed_nibble(word: int) -> int:
 
 
 def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSymbol, ...]]:
-    """Every shown, fully understood chord, keyed by entry number, in incidence order."""
+    """Every chord with a readable quality, keyed by entry number, in incidence order."""
     suffixes = {
         int(r.attrs["cmper"]): r for r in document.others.of_tag(_SUFFIX) if "cmper" in r.attrs
     }
@@ -174,10 +187,9 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
         root = field_int(record.fields.get("root"))
         bass = field_int(record.fields.get("bass")) or 0
         suffix_id = field_int(record.fields.get("suffix")) or 0
-        if entnum is None or root is None or not root & _SHOWN:
+        if entnum is None or root is None:
             continue
-        if bass & ~_KNOWN_BASS_BITS:
-            continue
+        shown = bool(root & _SHOWN)
         # A suffix number without a record draws nothing, like no suffix at all.
         suffix = suffixes.get(suffix_id)
         intervals = _intervals(suffix) if suffix is not None else _plain_triad(root)
@@ -194,38 +206,43 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
             if named is not None:
                 out.setdefault(entnum, []).append(
                     ChordSymbol(
-                        root_degree=root & _DEGREE,
+                        root_degree=_degree(root),
                         root_alter=_signed_nibble(root),
                         kind=named,
                         text=printed,
-                        bass_degree=bass & _DEGREE if bass & _SHOWN else None,
+                        bass_degree=_degree(bass) if bass & _SHOWN else None,
                         bass_alter=_signed_nibble(bass) if bass & _SHOWN else 0,
                         degrees=_TEXT_DEGREES.get(printed, ()),
+                        root_shown=shown,
                     )
                 )
                 continue
             out.setdefault(entnum, []).append(
                 ChordSymbol(
-                    root_degree=root & _DEGREE,
+                    root_degree=_degree(root),
                     root_alter=_signed_nibble(root),
                     kind=WORDS_KIND,
                     text=printed,
+                    root_shown=shown,
                 )
             )
             continue
         kind, degrees = _named(intervals)
+        if suffix is not None:
+            kind = _FULLER_TEXTS.get((_text(suffix) or "", kind), kind)
         # A plain major triad prints nothing; a lone letter there (piece 6499 draws `n`) is a glyph
         # from the suffix font read as ASCII, so the text is dropped rather than shown wrongly.
         text = "" if suffix is None or (kind == "major" and not degrees) else _text(suffix)
         out.setdefault(entnum, []).append(
             ChordSymbol(
-                root_degree=root & _DEGREE,
+                root_degree=_degree(root),
                 root_alter=_signed_nibble(root),
                 kind=kind,
                 text=text,
-                bass_degree=bass & _DEGREE if bass & _SHOWN else None,
+                bass_degree=_degree(bass) if bass & _SHOWN else None,
                 bass_alter=_signed_nibble(bass) if bass & _SHOWN else 0,
                 degrees=degrees,
+                root_shown=shown,
             )
         )
     return {entnum: tuple(chords) for entnum, chords in out.items()}
@@ -263,7 +280,14 @@ def _letter_alteration(letter: str, fifths: int) -> int:
 
 def _note(tonic: str, fifths: int, degree: int, alter: int) -> tuple[str, int]:
     step = _LETTERS[(_LETTERS.index(tonic[0]) + degree) % 7]
-    return step, _letter_alteration(step, fifths) + alter
+    alter += _letter_alteration(step, fifths)
+    if abs(alter) <= 2:
+        return step, alter
+    # Three signs cannot be written: A raised by three semitones is a C (file 2405, NotePad too).
+    sound = (_NATURALS[_LETTERS.index(step)] + alter) % 12
+    if sound in _NATURALS:
+        return _LETTERS[_NATURALS.index(sound)], 0
+    return _LETTERS[_NATURALS.index(sound - 1)], 1
 
 
 def harmony_in_key(symbol: ChordSymbol, key: KeySignature) -> Harmony:
@@ -280,4 +304,5 @@ def harmony_in_key(symbol: ChordSymbol, key: KeySignature) -> Harmony:
         bass_step=bass[0] if bass else None,
         bass_alter=bass[1] if bass else 0,
         degrees=symbol.degrees,
+        root_shown=symbol.root_shown,
     )
