@@ -2886,3 +2886,14 @@ with no entries, the only such case in the collection; Finale's file does hold t
   every note by two steps. Without the switch it writes the measure's (files 1935, 2360, 2818, 2819, 2825, 3153, and for the
   time file 6677): the rows are left over from an earlier setting.
 - The record is kept as EnigmaXML's `floats`, so a `.musx` with such a staff is read the same way.
+
+## 2026-12-31 — DECIDED: a brace pair is two parts only if both staves print a name (goal 2, rest 2)
+
+- The rule of 2026-12-17 looked at the lower staff only and at stored names. A name the staff does not print (`IS` +22 bit 0x0100)
+  counts as none, and an unnamed upper staff over a named lower one is one part as well.
+- All 835 two-staff brace pairs of the 7,395 files: both names printed, NotePad 2012 writes two parts for 162 of 163; otherwise one part for
+  662 of 672. The files with other names change to NotePad's form (among them 1594, 2349, 2886, 2887, 3738, 5415); file 2952 changes away from it (a
+  lower staff whose name is hidden, two parts in NotePad).
+- **Not explained:** NotePad splits files 1712, 1713, 2341, 2683, 3366, 5741, 5762, 5763 (no name, or only the upper one) and
+  joins file 4583 (two names). Two bracket pairs without brace (6563, 7297) are one part there. Name, bracket, instrument, channel, group flags and staff
+  flags do not separate them. All notes are there in either form.
