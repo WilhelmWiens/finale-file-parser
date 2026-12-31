@@ -2556,6 +2556,7 @@ def _rows_details(
     out.extend(_rows_articulations(rows))
     out.extend(_rows_sizes(rows))
     out.extend(_rows_loose_beams(rows))
+    out.extend(_rows_beam_breaks(rows))
     out.extend(_rows_tuplets(rows))
     out.extend(_rows_chords(rows))
     out.extend(_rows_staff_expressions(rows))
@@ -3528,6 +3529,24 @@ def _rows_loose_beams(rows: MusRows) -> list[Record]:
             fields={"mask": str(mask)},
         )
         for (cmper1, cmper2), mask in masks.items()
+    ]
+
+
+def _rows_beam_breaks(rows: MusRows) -> list[Record]:
+    """Entries at which the secondary beams break (`sB`, entry flag SECBEAMBIT).
+
+    The record is ten bytes of per-beam switches whose order is not known. In every record with
+    an effect to be seen the first word is set, and NotePad 2012 breaks every beam above the
+    first there; a record with only later words set is left alone."""
+    return [
+        Record(
+            tag="beamBreak",
+            attrs={"cmper1": str(cmper1), "cmper2": str(cmper2)},
+            text="",
+            fields={},
+        )
+        for (tag, cmper1, cmper2), record in rows.details.items()
+        if tag == "sB" and any(record.payload[:2])
     ]
 
 

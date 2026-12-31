@@ -46,6 +46,8 @@ class BeamedNote:
     """Enigma's `beam` bit: this entry opens a new group."""
 
     is_grace: bool = False
+    breaks_secondary: bool = False
+    """The beams above the first end before this entry and start again at it."""
 
 
 def beams_for(notes: Sequence[BeamedNote]) -> list[tuple[Beam, ...]]:
@@ -61,8 +63,9 @@ def beams_for(notes: Sequence[BeamedNote]) -> list[tuple[Beam, ...]]:
             continue
         # A rest under the beam carries the primary beam only, so it parts the others.
         levels = [1 if notes[index].is_rest else _levels(notes[index]) for index in group]
+        cuts = [position for position, index in enumerate(group) if notes[index].breaks_secondary]
         for level in range(1, max(levels) + 1):
-            for start, end in _runs(levels, level):
+            for start, end in _runs(levels, level, cuts if level > 1 else []):
                 _assign(out, group, levels, level, start, end)
     for index, note in enumerate(notes):
         if note.is_rest:
@@ -131,11 +134,15 @@ def _levels(note: BeamedNote) -> int:
     return count
 
 
-def _runs(levels: Sequence[int], level: int) -> list[tuple[int, int]]:
-    """(first, last) positions of each maximal run of notes reaching `level`."""
+def _runs(levels: Sequence[int], level: int, cuts: Sequence[int] = ()) -> list[tuple[int, int]]:
+    """(first, last) positions of each maximal run of notes reaching `level`; a run also ends
+    before each position in `cuts`."""
     runs: list[tuple[int, int]] = []
     start: int | None = None
     for position, count in enumerate(levels):
+        if position in cuts and start is not None:
+            runs.append((start, position - 1))
+            start = None
         if count >= level:
             if start is None:
                 start = position
