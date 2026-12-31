@@ -2306,6 +2306,10 @@ def _rows_others(
                 _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order) & _INSTFLAG_NO_TIME
             ):
                 staff_fields["hideTime"] = "1"
+            if len(record.payload) > _STAFF_INSTFLAG + 1 and (
+                _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order) & _INSTFLAG_HIDE_KEY
+            ):
+                staff_fields["hideKey"] = "1"
             if (
                 legacy_3x
                 and len(record.payload) > _STAFF_INSTFLAG + 1
@@ -5672,6 +5676,9 @@ _STAFF_INSTFLAG = 22
 _INSTFLAG_NO_TIME = 0x10
 """`IS` +22: the staff shows no time signature. NotePad 2012 writes a `<time>` on 0 of 61 such
 staves."""
+_INSTFLAG_HIDE_KEY = 0x20
+"""`IS` +22: the staff keeps its key but prints no key signature. NotePad 2012 writes
+`<key print-object="no">` there."""
 _INSTFLAG_NO_KEY = 1
 """`IS+22` (`instflag`) bit 0: a 3.x staff that ignores the key signature.
 

@@ -684,6 +684,9 @@ class Measure:
     changes, so an exporter emits an attribute only when it must."""
 
     is_minor: bool = False
+    key_hidden: bool = False
+    """The staff keeps its key but prints no key signature."""
+
     time: TimeSignature | None = None
     """The signature as *printed*, where one is. The measure can be shorter: a pickup of one
     quarter is printed 4/4. Its real length is that of its voices."""

@@ -337,6 +337,11 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         for r in document.others.of_tag("staffSpec")
         if "part" not in r.attrs and r.fields.get("hideTime") == "1"
     }
+    no_key_print = {
+        int(r.attrs["cmper"])
+        for r in document.others.of_tag("staffSpec")
+        if "part" not in r.attrs and r.fields.get("hideKey") == "1"
+    }
     quiet = {
         int(r.attrs["cmper"])
         for r in document.others.of_tag("staffSpec")
@@ -390,6 +395,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     signatures=signatures,
                     printed_times=printed_times,
                     time_hidden=staff in no_time,
+                    key_hidden=staff in no_key_print,
                     label=labels.get(number, (None, True)),
                     clef_table=clef_table,
                     clef_at=clef_at,
@@ -1469,6 +1475,7 @@ def _measure(
     signatures: dict[int, EnigmaTimeSignature],
     printed_times: dict[int, PrintedTime] | None = None,
     time_hidden: bool = False,
+    key_hidden: bool = False,
     label: tuple[str | None, bool] = (None, True),
     clef_table: dict[int, Clef],
     clef_at: dict[tuple[int, int], int],
@@ -1528,6 +1535,7 @@ def _measure(
         # A transposing staff prints its written key, not the concert key.
         key_fifths=_written_fifths(key.fifths, transposition) if key_changed else None,
         is_minor=key.mode is Mode.MINOR,
+        key_hidden=key_hidden,
         time=_printed_time(
             (printed_times or {}).get(number),
             (printed_times or {}).get(previous) if previous is not None else None,

@@ -1803,6 +1803,14 @@ def _ending_text(ending: Ending) -> str:
     return ", ".join(f"{number}." for number in ending.numbers)
 
 
+def _append_key(attributes: ET.Element, measure: Measure, number: str | None = None) -> None:
+    key = ET.SubElement(attributes, "key", {"number": number} if number else {})
+    if measure.key_hidden:
+        key.set("print-object", "no")
+    ET.SubElement(key, "fifths").text = str(measure.key_fifths)
+    ET.SubElement(key, "mode").text = "minor" if measure.is_minor else "major"
+
+
 def _append_attributes(
     element: ET.Element,
     measure: Measure,
@@ -1820,7 +1828,8 @@ def _append_attributes(
     lower_key = (
         lower is not None
         and lower.key_fifths is not None
-        and (lower.key_fifths != measure.key_fifths or lower.is_minor != measure.is_minor)
+        and (lower.key_fifths, lower.is_minor, lower.key_hidden)
+        != (measure.key_fifths, measure.is_minor, measure.key_hidden)
     )
     lower_time = lower is not None and lower.time is not None and lower.time != measure.time
     lower_clef = lower is not None and lower.clef_sign is not None
@@ -1842,13 +1851,9 @@ def _append_attributes(
     if emit_divisions:
         ET.SubElement(attributes, "divisions").text = str(divisions)
     if measure.key_fifths is not None:
-        key = ET.SubElement(attributes, "key")
-        ET.SubElement(key, "fifths").text = str(measure.key_fifths)
-        ET.SubElement(key, "mode").text = "minor" if measure.is_minor else "major"
+        _append_key(attributes, measure)
     if lower is not None and lower_key:
-        key = ET.SubElement(attributes, "key", number="2")
-        ET.SubElement(key, "fifths").text = str(lower.key_fifths)
-        ET.SubElement(key, "mode").text = "minor" if lower.is_minor else "major"
+        _append_key(attributes, lower, number="2")
     if measure.time is not None:
         _append_time(attributes, measure.time)
     if lower is not None and lower_time and lower.time is not None:

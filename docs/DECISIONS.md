@@ -2887,3 +2887,5 @@ with no entries, the only such case in the collection; Finale's file does hold t
   grand staff is now written with that `<staff>` and keeps the voice of its own staff, as
   NotePad does (1,034 of 1,034 moved notes of the 53 files). A note sent to a staff of another
   part has no MusicXML form and stays on its own staff.
+- **Hidden key signature** (`IS` +22 bit 0x20): the key stays (pitches are unchanged) and is
+  written with `print-object="no"`, as NotePad does.
