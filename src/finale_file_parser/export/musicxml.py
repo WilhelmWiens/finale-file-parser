@@ -1780,6 +1780,10 @@ def _append_note(
         grace = ET.SubElement(note, "grace")
         if event.grace_slash and not event.beams:
             grace.set("slash", "yes")
+    # `<cue/>` is a note that is not played; how large it is drawn is on `<type>`.
+    silent = pitch is not None and pitch.silent
+    if silent:
+        ET.SubElement(note, "cue")
     if chord:
         ET.SubElement(note, "chord")
     if pitch is None:
@@ -1803,13 +1807,17 @@ def _append_note(
     # slur. Both are required for a tie to survive a round trip through most
     # applications.
     tie_end, tie_start = _ties(event, pitch)
-    if tie_end:
+    if tie_end and not silent:
         ET.SubElement(note, "tie", type="stop")
-    if tie_start:
+    if tie_start and not silent:
         ET.SubElement(note, "tie", type="start")
     ET.SubElement(note, "voice").text = str(voice.number + (_LOWER_VOICE_BASE if staff == 2 else 0))
     if typed:
-        ET.SubElement(note, "type").text = _note_type(event)
+        value = ET.SubElement(note, "type")
+        value.text = _note_type(event)
+        size = pitch.size if pitch is not None else event.size
+        if size or silent:
+            value.set("size", size or "full")
     for _ in range(event.dots):
         ET.SubElement(note, "dot")
     if pitch is not None:

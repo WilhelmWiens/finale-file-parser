@@ -50,6 +50,7 @@ from finale_file_parser.enigma.octave_shifts import (
 )
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
+from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
 from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
 from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
 from finale_file_parser.enigma.text import file_info, staff_names
@@ -186,6 +187,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     staff_expressions = staff_expressions_by_entry(document)
     slurs = slurs_by_entry(document, location, order)
     slides = slides_by_entry(document, location, order)
+    sizes = NoteSizes(document)
 
     # One pass, in chain order, so a measure's notes come out in playing order
     # rather than document order.
@@ -244,6 +246,8 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     slash_flagged=slash_flagged,
                     slurs=slurs.get(entnum, ()),
                     slides=_on_notes(slides.get(entnum, ()), record),
+                    sizes=sizes,
+                    layer=here.layer,
                     expressions=staff_expressions.get(entnum, ()),
                     tuplet_counts=_tuplet_counts(placed_tuplets, entnum),
                     tuplets=_tuplet_marks(placed_tuplets, entnum),
@@ -1070,6 +1074,8 @@ def _event(
     slash_flagged: bool = False,
     slurs: tuple[SlurEnd, ...] = (),
     slides: tuple[SlideEnd, ...] = (),
+    sizes: NoteSizes | None = None,
+    layer: int = 1,
     harmonies: tuple[Harmony, ...] = (),
     expressions: tuple[Expression, ...] = (),
     tuplet_counts: tuple[int, int, Fraction | None] | None = None,
@@ -1089,6 +1095,8 @@ def _event(
         )
         for note, spelled in ((n, spell_note(n, key, transposition)) for n in entry.notes)
     )
+    if sizes is not None:
+        pitches = tuple(sized(pitches, record, layer, sizes))
     written = Fraction(written_edu, _WHOLE_EDU)
     duration = Fraction(sounded_edu) / _WHOLE_EDU
     # A ratio of 1 means no tuplet; recording it anyway would make every note
@@ -1126,6 +1134,7 @@ def _event(
         articulations=sign_names(signs)[0],
         slurs=slurs,
         slides=slides if pitches else (),
+        size=rest_size(record, sizes) if sizes is not None and not pitches else "",
         fingerings=sign_names(signs)[1],
         signs=signs,
         stem=_stem(record) if pitches and written < 1 else "",

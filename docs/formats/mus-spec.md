@@ -280,7 +280,7 @@ Names are those of the ETF spec.
 | 0x0010 | | rest added to fill the measure (inferred). Nearly all in files of 2001 on. 7,684 of 8,004 such rests stand in the run of rests that ends a measure (control, other rests: 13,192 of 39,915) |
 | 0x0100 | | grace note with a slash (weak). 100 of 112 are grace notes. In 9 files that use it all 56 single eighths with it have NotePad's slash; elsewhere the slash comes from document option `44` +8 bit 0, which slashes every unbeamed flagged grace note (114 of 114 files with the bit; 16 of 62 without it have slashes, all from this flag) |
 | 0x0200 | | not known (23 notes, 19 files) |
-| 0x0400 | | the entry does not play (correlation). All such notes are hidden. NotePad writes `cue` on 275 of 302 such notes, against 464 of 3,388 other hidden notes |
+| 0x0400 | | the entry does not play (correlation). All such notes are hidden. NotePad writes `cue` on 589 of 591 such notes; on other hidden notes only where the layer does not play them (`LA` flags without 0x3000) |
 | 0x0800 | | the entry takes no space (correlation). NotePad writes print-spacing "no" on all 1,946 (14 files); all are hidden |
 | 0x1000 | | beam grouping set by hand (inferred). Of notes with it 62 % break or join the beam against the quarter-note beat, of others 16 % |
 
@@ -2210,7 +2210,7 @@ Kind layout, status partly. 7395 files. Record 12 bytes. Key: cmper = layer, 0 t
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
 | 0 | 2 | s16 | restOffset | vertical offset of rests in this layer, steps [not fully known] | values: layer 1 +6 (5,885 files), layer 2 -6 (6,083), others 0; the 2012 copy keeps it. Not compared with drawn rests, 7395 |
-| 10 | 2 | u16 | flags | which settings apply (stem direction, use only with other layers ...); 0x0F80 or 0x7F80 in layer 1, 0x0B80 or 0x7B80 in layer 2, 0 or 0x3000 in 3 and 4; single bits not known [not fully known] | values, 7395 |
+| 10 | 2 | u16 | flags | which settings apply (stem direction, use only with other layers ...); 0x0F80 or 0x7F80 in layer 1, 0x0B80 or 0x7B80 in layer 2, 0 or 0x3000 in 3 and 4; 0x3000: hidden notes of the layer are played (NotePad writes `<cue/>` on all 965 hidden notes in layers without it, on none of about 22,250 with it); the other bits not known [not fully known] | values, 7395 |
 
 Words 1 to 4 are 0 in all files. 2012 tag 163: layout changed, values prove it (10 files).
 

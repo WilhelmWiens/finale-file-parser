@@ -2774,3 +2774,13 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - Type 39 names the last note of a word extension. Where such a shape exists the lyric line ends there, and the estimate
   from the length is not used (the length is only 1 in those files).
 - User-made line styles (word 40) are not read.
+
+## 2026-12-31 — DECIDED: small notes and notes that are not played (goal 2, lines 7)
+
+- **Size:** `AS` (entry) and `CN`/`cn` (one note) in percent: below 100 `<type size="cue">`, above `large`; a grace note
+  set to 100 is `full`. The exact percentage is not exported, MusicXML has no place for it on a note.
+- **Not played:** `<cue/>`, as NotePad writes it: the entry's extended flag 0x0400, the note flag 0x00400000, or a hidden note in a
+  layer whose `LA` flags lack 0x3000. The drawn size stays on `<type>`, `full` if nothing else is said, and such a
+  note has `<tied>` but no `<tie>`, as the schema asks.
+- MuseScore 4.7 mutes a `<cue/>` note but also draws it small, whatever `size` says. This was accepted: only
+  about 50 visible notes in all files are silent (the others are hidden), and playing them twice would be worse.

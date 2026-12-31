@@ -68,6 +68,13 @@ class Pitch:
     """Which notes of a chord are tied. Where no pitch of an event says, the event's own
     `tie_start` / `tie_end` hold for all."""
 
+    size: str = ""
+    """``cue`` for a note drawn small, ``large``, or ``full`` for a grace note as large as the
+    others; empty for the usual size."""
+
+    silent: bool = False
+    """The note is written but not played."""
+
 
 @dataclass(frozen=True)
 class TimeSignature:
@@ -276,6 +283,9 @@ class Event:
     dots: int = 0
     tie_start: bool = False
     tie_end: bool = False
+    size: str = ""
+    """The size of a rest, as `Pitch.size` says it for a note."""
+
     hidden: bool = False
     """Finale does not show the entry (a written-out trill kept for playback, a spacer).
     Its written duration need not be a note value."""

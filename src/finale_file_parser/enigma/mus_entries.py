@@ -99,6 +99,11 @@ _FREEZSTEM = 0x00000100
 _DBLSTEMBIT = 0x00000004
 _X_GRACE_SLASH = 0x0100
 """Extended flag: this grace note has a slash (spec 5.2)."""
+_X_SILENT = 0x0400
+"""Extended flag: the entry is not played. NotePad writes `<cue/>` for 589 of the 591 notes that
+have it, all of them hidden."""
+_NOTE_SILENT = 0x00400000
+"""TCD flag: this note of the chord is not played (`<cue/>` in NotePad's file, 49 of 49)."""
 _UPSTEMBIT = 0x00000001
 """Stem up; Finale recomputes it unless the stem is frozen."""
 
@@ -414,6 +419,8 @@ def _entry_record(stream: bytes, offset: int, stored_count: int, order: ByteOrde
     if flag & _IGNOREBIT:
         # EnigmaXML's `<isHidden/>`.
         fields["isHidden"] = ""
+    if _u16(stream, offset + 22, order) & _X_SILENT:
+        fields["silent"] = ""
     if flag & _GRACENOTE:
         # Presence is the signal, as it is in EnigmaXML's `<graceNote/>`.
         fields["graceNote"] = ""
@@ -454,6 +461,8 @@ def _note_record(stream: bytes, offset: int, order: ByteOrder) -> Record:
         fields["showAcci"] = ""
         if flag & _PARENTHESIZED:
             fields["parenAcci"] = ""
+    if flag & _NOTE_SILENT:
+        fields["silent"] = ""
     return Record(tag="note", attrs={}, text="", fields=fields)
 
 

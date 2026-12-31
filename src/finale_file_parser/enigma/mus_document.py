@@ -2457,6 +2457,16 @@ def _rows_others(
                     fields=_rows_artic_def(rows, record.payload),
                 )
             )
+        elif tag == "LA" and len(record.payload) >= _LAYER_FLAGS + 2:
+            plays = _u16(record.payload, _LAYER_FLAGS, rows.byte_order) & _LAYER_PLAYS_HIDDEN
+            out.append(
+                Record(
+                    tag="layerAtts",
+                    attrs=attrs,
+                    text="",
+                    fields={"playsHidden": "1" if plays else "0"},
+                )
+            )
         elif tag == "IV" and len(record.payload) >= _ROWS_CHORD_CHAR:
             out.append(_chord_suffix(rows, cmper, record, attrs))
         elif tag == "TX":
@@ -2536,6 +2546,7 @@ def _rows_details(
         )
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
+    out.extend(_rows_sizes(rows))
     out.extend(_rows_tuplets(rows))
     out.extend(_rows_chords(rows))
     out.extend(_rows_staff_expressions(rows))
@@ -4730,6 +4741,45 @@ def _chord_suffix(rows: MusRows, cmper: int, record: MusRowRecord, attrs: dict[s
             notes.append(value)
         fields["intervals"] = ",".join(str(value) for value in notes)
     return Record(tag="chordSuffix", attrs=attrs, text="", fields=fields)
+
+
+_LAYER_FLAGS = 10
+_LAYER_PLAYS_HIDDEN = 0x3000
+"""`LA` flag bits: the layer's hidden notes are played. NotePad writes `<cue/>` on all 965 hidden
+notes of layers without them and on none of about 22,250 in layers with them; 160 notes of one more
+layer (flags 0x0D80, without the bits) have no `<cue/>`."""
+
+_SIZE_TAGS = {"AS": "entrySize", "CN": "noteSize", "cn": "noteSize"}
+_SIZE_SLOT = 10
+
+
+def _rows_sizes(rows: MusRows) -> list[Record]:
+    """Sizes in percent: `AS` of a whole entry, `CN` (2001 on `cn`) of single notes, one per 10
+    bytes, the note's id first. 0 means unchanged."""
+    out: list[Record] = []
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        name = _SIZE_TAGS.get(tag)
+        if name is None:
+            continue
+        for index in range(len(record.payload) // _SIZE_SLOT if name == "noteSize" else 1):
+            at = index * _SIZE_SLOT
+            if at + 4 > len(record.payload):
+                break
+            percent = _u16(record.payload, at + 2, rows.byte_order)
+            if not percent:
+                continue
+            out.append(
+                Record(
+                    tag=name,
+                    attrs={"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(index)},
+                    text="",
+                    fields={
+                        "noteID": str(_u16(record.payload, at, rows.byte_order)),
+                        "percent": str(percent),
+                    },
+                )
+            )
+    return out
 
 
 _ROWS_LYRIC_TAGS = {"ve": "lyrDataVerse", "ch": "lyrDataChorus", "se": "lyrDataSection"}

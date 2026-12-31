@@ -1,0 +1,77 @@
+"""Note sizes and notes that are not played (`AS`, `CN`, `LA`), on synthetic records."""
+
+from __future__ import annotations
+
+from finale_file_parser.enigma.document import (
+    DetailsPool,
+    EnigmaDocument,
+    EntriesPool,
+    OptionsPool,
+    OthersPool,
+    Pool,
+    Record,
+    TextsPool,
+)
+from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
+from finale_file_parser.ir import Pitch
+
+CHORD = (Pitch(step="C", octave=4, alteration=0), Pitch(step="E", octave=4, alteration=0))
+
+
+def _sizes(*details: Record, layer_plays: str = "1") -> NoteSizes:
+    layer = Record("layerAtts", {"cmper": "0"}, "", {"playsHidden": layer_plays})
+    return NoteSizes(
+        EnigmaDocument(
+            version="test",
+            header=Pool(records=()),
+            mappings=Pool(records=()),
+            options=OptionsPool(records=()),
+            others=OthersPool(records=(layer,)),
+            details=DetailsPool(records=details),
+            entries=EntriesPool(records=()),
+            texts=TextsPool(records=()),
+        )
+    )
+
+
+def _detail(tag: str, percent: int, note: int = 0) -> Record:
+    fields = {"percent": str(percent), "noteID": str(note)}
+    return Record(tag, {"cmper1": "0", "cmper2": "9", "inci": "0"}, "", dict(fields))
+
+
+def _entry(*marks: str, silent_note: int = 0) -> Record:
+    notes = tuple(
+        Record("note", {}, "", {"noteID": str(n), **({"silent": ""} if n == silent_note else {})})
+        for n in (1, 2)
+    )
+    return Record("entry", {"entnum": "9"}, "", {"note": notes, **dict.fromkeys(marks, "")})
+
+
+def test_a_percentage_names_the_size_of_the_whole_chord() -> None:
+    def size(percent: int) -> list[str]:
+        return [p.size for p in sized(CHORD, _entry(), 1, _sizes(_detail("entrySize", percent)))]
+
+    assert [size(n) for n in (75, 100, 120)] == [["cue"] * 2, [""] * 2, ["large"] * 2]
+    assert rest_size(_entry(), _sizes(_detail("entrySize", 75))) == "cue"
+
+
+def test_one_note_of_a_chord_can_be_small() -> None:
+    small = sized(CHORD, _entry(), 1, _sizes(_detail("noteSize", 60, note=2)))
+    assert [p.size for p in small] == ["", "cue"]
+
+
+def test_a_grace_note_of_full_size_says_so() -> None:
+    grace = _entry("graceNote")
+    assert [p.size for p in sized(CHORD, grace, 1, _sizes(_detail("entrySize", 100)))][0] == "full"
+    assert [p.size for p in sized(CHORD, grace, 1, _sizes())][0] == ""
+
+
+def test_what_is_not_played() -> None:
+    def silent(entry: Record, plays: str = "1") -> list[bool]:
+        return [p.silent for p in sized(CHORD, entry, 1, _sizes(layer_plays=plays))]
+
+    assert silent(_entry("silent")) == [True, True]
+    assert silent(_entry(silent_note=1)) == [True, False]
+    assert silent(_entry("isHidden")) == [False, False]
+    assert silent(_entry("isHidden"), plays="0") == [True, True]
+    assert silent(_entry(), plays="0") == [False, False]

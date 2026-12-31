@@ -1011,6 +1011,19 @@ def test_a_drawn_line_is_dashes_or_a_bracket_with_its_hooks() -> None:
     ]
 
 
+def test_a_silent_note_is_a_cue_of_its_own_size_without_a_sounding_tie() -> None:
+    silent = Pitch(step="C", alteration=0, octave=4, silent=True, tie_start=True)
+    small = Pitch(step="C", alteration=0, octave=4, size="cue", tie_end=True)
+    root = _tree(_score(replace(_note(), pitches=(silent,)), replace(_note(), pitches=(small,))))
+    first, second = list(root.iter("note"))
+    assert [child.tag for child in first][:3] == ["cue", "pitch", "duration"]
+    assert first.find("tie") is None
+    assert first.find("notations/tied") is not None
+    sizes = [value.get("size") for note in (first, second) for value in note.iter("type")]
+    assert sizes == ["full", "cue"]
+    assert second.find("cue") is None
+
+
 def test_a_slide_stands_on_the_note_it_names() -> None:
     from finale_file_parser.ir import SlideEnd
 
