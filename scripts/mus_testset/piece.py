@@ -589,7 +589,7 @@ class Piece:
         if self.release.number in (9, 10, 11):
             spec[12] = 0x626C if kind == "block" else 0x7870
         elif self.release.number == 12:
-            spec[12] = 2006
+            spec[12] = 2004 if kind == "block" else 2006
         elif self.release.number < 9:
             spec += [0] * 6
         if self.release.number > 1:
@@ -642,6 +642,8 @@ class Piece:
         """Set the flags of `MS` that say which other records a measure has."""
         bits = {"RU": (10, 0x01), "ES": (10, 0x02), "BR": (10, 0x04), "DY": (10, 0x4000)}
         bits["Mx"] = (8, 0x2000)
+        for _, measure in [(s, m) for tag, s, m in self.details if tag == "mt"]:
+            self.turn_on("MS", measure, 10, 0x0100)
         for tag, cmper in list(self.others):
             if tag in bits and ("MS", cmper) in self.others:
                 self.turn_on("MS", cmper, *bits[tag])

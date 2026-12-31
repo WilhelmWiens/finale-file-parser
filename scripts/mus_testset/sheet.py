@@ -18,6 +18,9 @@ __all__ = ["Sheet", "Spot"]
 Spot = tuple[int, int, int]
 """Staff, measure and place in the measure in EDU."""
 
+_LINE_STYLES = {25: 1, 26: 3}
+"""Word 40 of a glissando and of a slide: without it NotePad leaves the line out."""
+
 _SIGNS = {"##": "double-sharp", "#": "sharp", "bb": "flat-flat", "b": "flat", "": "natural"}
 
 
@@ -243,6 +246,9 @@ class Sheet:
         words[18:20] = [end[0][0], end[0][1]]
         words[22:25] = [0, 12, 0x4201]
         words[25:29] = [250, 0, 0, 36]
+        if kind in _LINE_STYLES:
+            words[9] = words[24] = 0
+            words[38:41] = [1, 1, _LINE_STYLES[kind]]
         number = self._shape(words, start[0][1], end[0][1])
         for one in {id(start[1]): start[1], id(end[1]): end[1]}.values():
             one.detail("Ex", number, 0, 0, 0, 0)

@@ -1039,6 +1039,24 @@ its right end is at the barline (offset 18 below 30).
 NotePad writes the 1. Read the text (`ET`) where it is nothing but numbers and `EE` is 1 or
 missing: a player that follows `EE` never reaches such a second ending.
 
+### 7.11 Values a reader does not need and NotePad does
+
+Found by writing files (`mus-testset.md`) that NotePad 2012 opened but showed without the item. They say
+little about music, yet a file is only like Finale's with them.
+
+| record | value | without it |
+|---|---|---|
+| `DT`, 2004 on, words 6 to 17 | 3, 0, 0, 1, 0, 0, 2, 0, 3, 0, 0, 0 | the marking stands at the start of the measure, not at its place |
+| `IS`, 2003 on, words 17 to 22 | -517, 1536, 0, 0, 0, 9247 | beams are dropped, rests hidden |
+| `MS` offset 10, flag 0x0100 | set where `mt` has a record | the measure text is missing |
+| `Sx` types 25 and 26, words 38 to 40 | 1, 1 and 1 (glissando) or 3 (slide) | the line is missing |
+| `TX`, 2006, word 12 | 2004 for text blocks, 2006 for expressions | names and page texts are missing |
+| `FL`, 2000 on | 10 words, not 5 | the staff's own key is not read |
+| `Iu` list 65400, 2006 | a slot for staff 32767, then all staves | no instruments |
+| header 0x6C, 0x92 (4 bytes each) | version of the program | "Enigma error", the file is refused (together with the creator tags) |
+
+NotePad does not check the checksums of the pools.
+
 ## 8. Tags
 
 "o" records are in the others pool, "d" in the details pool. Status:
@@ -1102,7 +1120,7 @@ Kind music, status partly. 7397 files. Record 36 to 72 (usually 36) bytes. Key: 
 | 30 | 2 | u16 | fullName | text block number of the full name; 0 none | converter; ETF spec, 197 |
 | 32 | 2 | u16 | abbrvName | text block number of the abbreviated name; 0 none | converter; ETF spec |
 
-36 bytes up to 2003, 72 bytes in later files (bytes 36-71 unknown). botLines 4 with topLines 1 is a one-line staff (NotePad staff-lines 1: 76 of 77). 2012 tag 231: layout changed, 16 word(s) followed by value (7368 files).
+36 bytes up to 2002, 72 bytes from 2003 on (bytes 36-71 not known; words 17 to 22 are mostly -517, 1536, 0, 0, 0, 9247, and with zeros NotePad drops beams and hides rests). botLines 4 with topLines 1 is a one-line staff (NotePad staff-lines 1: 76 of 77). 2012 tag 231: layout changed, 16 word(s) followed by value (7368 files).
 
 #### `MS` (others): measure spec
 
@@ -1117,7 +1135,7 @@ Kind music, status partly. 7397 files. Record 12 to 36 (usually 24) bytes. Key: 
 | 4 | 2 | u16 | beats | beats per measure; with a composite signature the count of the first group | converter; ETF spec |
 | 6 | 2 | u16 | divbeat | length of one beat, EDU; with a composite signature the TL/TU number | converter; ETF spec |
 | 8 | 2 | u16 | auxflag | 0x0001 space by time signature (ETF); 0x0008 probably "always print the time signature" (4 files; NotePad does not follow it); 0x0010 a change of time signature is not printed here; 0x0040 composite time signature (TL/TU); 0x0400 measure spacing record MI here; 0x2000 smart shape Mx here; the other bits not known [not fully known] | converter; ETF spec; records present: MI 23,464 of 25,123, Mx 78,729 of 81,380; 0x0010: NotePad writes no time at 573 of 573 changes with it, and one at 11,302 of 11,319 without (the 17 follow a composite signature) |
-| 10 | 2 | u16 | meflag | 0x01 text repeat RU here; 0x02 ending (ES, EE, ET) here; 0x04 backward repeat BR here; 0x08 forward repeat; bits 4-7 right barline (0 none, 1 normal, 2 double, 3 dashed, 4 heavy, 5 final); 0x4000 expression DY here; the other bits not known. In 2001 to 2006 the last measure is drawn final where it stores 1 [not fully known] | records present: RU 1,443 of 1,443, BR 3,066 of 3,066, ES 3,506 of 3,506, DY 55,491 of 55,780; NotePad barlines: double 12,596 of 12,613, final 5,024 of 5,024, heavy 1,247 of 1,270 |
+| 10 | 2 | u16 | meflag | 0x01 text repeat RU here; 0x02 ending (ES, EE, ET) here; 0x04 backward repeat BR here; 0x08 forward repeat; 0x0100 measure text mt here (at 436 of 616 measures with a record and 353 of 77,352 without); bits 4-7 right barline (0 none, 1 normal, 2 double, 3 dashed, 4 heavy, 5 final); 0x4000 expression DY here; the other bits not known. In 2001 to 2006 the last measure is drawn final where it stores 1 [not fully known] | records present: RU 1,443 of 1,443, BR 3,066 of 3,066, ES 3,506 of 3,506, DY 55,491 of 55,780; NotePad barlines: double 12,596 of 12,613, final 5,024 of 5,024, heavy 1,247 of 1,270 |
 | 12 | 2 | u16 | dispBeats | beats of the printed time signature, used with 0x04 of `dispFlags`; with 0x0100 the number of a TU record [records of 24 bytes or more] | NotePad time: 11,302 of 11,302 printed changes; a pickup stored as 1/4 is printed 4/4 |
 | 14 | 2 | u16 | dispDivbeat | beat length of the printed time signature, EDU; with 0x0200 the number of a TL record | as dispBeats |
 | 16 | 2 | u16 | dispFlags | 0x04 the printed signature is the one at 12 and 14; 0x02 it is abbreviated (C, cut C); 0x0100 and 0x0200 (seen together) it is composite; 0x0010 to 0x0080 (0xF0 in most files) and 0x0800 not known [not fully known] | NotePad: symbol "common" or "cut" on 421 of 421 with 0x06, on 0 of 321 with 0x04 alone; composite 5 files |

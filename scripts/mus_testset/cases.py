@@ -331,15 +331,15 @@ def two_signs(s: Sheet) -> None:
 
 @case()
 def noteheads(s: Sheet) -> None:
-    """Changed noteheads: `CN` up to 2000, `cn` from 2001; an x and a slash."""
+    """Changed noteheads: `CN` up to 2000, `cn` from 2001; an x and a diamond."""
     tag = "CN" if s.release.number < 6 else "cn"
     size = 0 if tag == "CN" else 100
     one, two, *_ = s.play(1, 1, "C5:4 D5:4 E5:2")
-    for entry, char in ((one, 192), (two, 243)):
+    for entry, char in ((one, 192), (two, 226)):
         look = [0, char - 256] if tag == "CN" else [char - 256, 0, 0, 0, 0, 0, 0]
         entry.detail(tag, 1, size, 0, *look)
     s.play(1, 2, "F5:1")
-    s.expect("notehead", "m1.s1@0 C5 x", "m1.s1@1 D5 slash")
+    s.expect("notehead", "m1.s1@0 C5 x", "m1.s1@1 D5 diamond")
 
 
 @case()
