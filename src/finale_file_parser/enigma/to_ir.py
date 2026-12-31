@@ -33,7 +33,7 @@ from finale_file_parser.enigma.expressions import (
 from finale_file_parser.enigma.groups import has_staff_list, staff_groups, staff_order
 from finale_file_parser.enigma.hairpins import wedges_by_measure
 from finale_file_parser.enigma.jumps import jumps_by_measure
-from finale_file_parser.enigma.key import Mode, decode_key
+from finale_file_parser.enigma.key import KeySignature, Mode, decode_key
 from finale_file_parser.enigma.layout import folded_bars, measure_widths, multi_rests, read_layout
 from finale_file_parser.enigma.lines import lines_by_measure
 from finale_file_parser.enigma.location import effective_keys, locate_entries, unkeyed_staves
@@ -48,7 +48,12 @@ from finale_file_parser.enigma.octave_shifts import (
     octave_shift_marks,
     octave_shift_spans,
 )
-from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
+from finale_file_parser.enigma.pitch import (
+    StaffTransposition,
+    read_transposition,
+    spell_note,
+    transpose_key,
+)
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
 from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
@@ -237,12 +242,13 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                 if "v2Launch" in record.fields:
                     onset = _layer_end(cell, here.layer, target)
                     launched[slot] = ("launch", onset)
+            transposition = transpositions.get(here.staff, _NO_TRANSPOSITION)
             cell.starts_beam[target].append("beam" in record.fields)
             cell.events_by_layer[target].append(
                 _event(
                     record=record,
                     key_raw=here.key_signature,
-                    transposition=transpositions.get(here.staff, _NO_TRANSPOSITION),
+                    transposition=transposition,
                     written_edu=chain.written_edu[entnum],
                     sounded_edu=sounded[entnum],
                     lyrics=lyrics.get(entnum, ()),
@@ -257,7 +263,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     tuplet_counts=_tuplet_counts(placed_tuplets, entnum),
                     tuplets=_tuplet_marks(placed_tuplets, entnum),
                     harmonies=tuple(
-                        harmony_in_key(chord, decode_key(here.key_signature))
+                        harmony_in_key(chord, _written_key(here.key_signature, transposition))
                         for chord in chords.get(entnum, ())
                     ),
                 )
@@ -1228,6 +1234,11 @@ def _event(
         expressions=tuple(item for item in expressions if not item.fermata),
         fermatas=tuple(item.fermata for item in expressions if item.fermata),
     )
+
+
+def _written_key(key_raw: int, transposition: StaffTransposition) -> KeySignature:
+    """The key a staff is written in: chord symbols name the written notes, as NotePad has them."""
+    return transpose_key(decode_key(key_raw), transposition.interval, transposition.adjust)
 
 
 def _on_notes(ends: tuple[tuple[int, SlideEnd], ...], record: Record) -> tuple[SlideEnd, ...]:

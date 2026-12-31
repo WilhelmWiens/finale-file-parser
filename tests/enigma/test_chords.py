@@ -120,3 +120,13 @@ def test_a_chord_without_its_fifth_keeps_its_kind() -> None:
         "minor-seventh",
         "dominant",
     ]
+
+
+def test_on_a_transposing_staff_the_degree_counts_in_the_written_key() -> None:
+    """Concert C on a B flat instrument is written in D: the tonic chord is D."""
+    from finale_file_parser.enigma.pitch import StaffTransposition
+    from finale_file_parser.enigma.to_ir import _written_key
+
+    (symbol,) = chord_symbols_by_entry(document(((5, 0x40, 0, 1),), {1: ("", "4,7")}))[5]
+    written = _written_key(0, StaffTransposition(interval=1, adjust=2))
+    assert harmony_in_key(symbol, written).root_step == "D"

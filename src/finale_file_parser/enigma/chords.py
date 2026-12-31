@@ -8,7 +8,8 @@ Two records, as usual. A `chordAssign` entry detail (ETF `CH`) places a chord on
 **The root is a scale degree of the key, not a note name.** Its low three bits are the degree
 (0 = tonic, 6 = seventh), so the letter is the key's tonic letter moved up that many steps and
 the accidental is the one the key signature gives that letter -- in D major `0xE3` is G, and the
-same chord in a minor key counts from the minor tonic (`A` in A minor). Bits 8-11 are a signed
+same chord in a minor key counts from the minor tonic (`A` in A minor). On a
+transposing staff the key is the written one. Bits 8-11 are a signed
 chromatic alteration (`0x1E3` raises degree 3 by a semitone, `0xFE0` lowers degree 0). Bit 6
 (0x40) means the chord is *shown* -- ETF's own example, `^CH(0,1) 97 99 1 0 10`, reads "shown and
 played" for `0x61`, `0x63`, which are bits 6 and 5 -- and a chord without it is playback only.

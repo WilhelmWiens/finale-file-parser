@@ -1586,7 +1586,7 @@ Kind music, status partly. 758 files. Record 20 to 60 (usually 20) bytes. Key: c
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 shown; 0x20 played (ETF); 0x8000 without a suffix: minor triad (not where bits 12-15 are all set, the sign of the alteration); 0x80 and bits 12-14 not known [repeats every 20; not fully known] | ETF spec; NotePad root 10,529 of 10,529, 328 |
+| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor; on a transposing staff of the key it is written in); bits 8-11 alteration, signed; 0x40 shown; 0x20 played (ETF); 0x8000 without a suffix: minor triad (not where bits 12-15 are all set, the sign of the alteration); 0x80 and bits 12-14 not known [repeats every 20; not fully known] | ETF spec; NotePad root 10,529 of 10,529, 328 |
 | 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set [repeats every 20; not fully known] | ETF spec; NotePad bass 244 of 244, none without 0x40 (10,285), 56 |
 | 4 | 2 | u16 | suffix | IV/IK number; 0 none [repeats every 20] | converter; ETF spec |
 | 6 | 2 | s16 | x | horizontal offset, EVPU [repeats every 20] | ETF spec; NotePad gives a relative-x only now and then, not equal to it |
@@ -1656,7 +1656,7 @@ Kind music, status partly. 401 files. Record 10 to 20 (usually 10) bytes. Key: c
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 shown; 0x20 played (ETF); 0x8000 without a suffix: minor triad (not where bits 12-15 are all set, the sign of the alteration), NotePad minor 513 of 513 against major 21,183 of 21,183; 0x80 and bits 12-14 not known [repeats every 10; not fully known] | ETF spec; NotePad root 5,855 of 5,858, 164 |
+| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor; on a transposing staff of the key it is written in); bits 8-11 alteration, signed; 0x40 shown; 0x20 played (ETF); 0x8000 without a suffix: minor triad (not where bits 12-15 are all set, the sign of the alteration), NotePad minor 513 of 513 against major 21,183 of 21,183; 0x80 and bits 12-14 not known [repeats every 10; not fully known] | ETF spec; NotePad root 5,855 of 5,858, 164 |
 | 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set [repeats every 10; not fully known] | ETF spec; NotePad bass 135 of 135, none without 0x40 (5,723), 24 |
 | 4 | 2 | u16 | suffix | IV/IK number; 0 none [repeats every 10] | converter; ETF spec |
 | 6 | 2 | s16 | x | horizontal offset, EVPU [repeats every 10] | ETF spec; NotePad relative-x is it plus 12 |

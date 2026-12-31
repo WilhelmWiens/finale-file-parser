@@ -2763,6 +2763,8 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Unknown root bits** no longer drop a chord; they change nothing NotePad writes.
 - **Playback sets without a fifth or third** are named, and sets no kind covers get `<degree>`. `{0, 3, 6, 10}` stays
   `half-diminished`, which means the same as NotePad's minor seventh with a lowered fifth.
+- **Transposing staves:** the root and the bass are degrees of the key the staff is written in, so a chord names the written
+  notes like the notes under it (11 files whose roots were all wrong agree with NotePad now).
 - **Not shown** (bit 0x40 clear, 225 chords): NotePad writes them as visible chords. The page does not show them, so ours
   leaves them out.
 
