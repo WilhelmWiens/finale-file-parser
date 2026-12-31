@@ -109,6 +109,33 @@ def test_an_unknown_action_a_pass_limit_and_the_unknown_bit_play_nothing(flags: 
     assert _placed(WORDS, on_pass=2, target=5, flags=flags) == [Jump("D.S. al")]
 
 
+@pytest.mark.parametrize(
+    ("text", "stored", "numbers"),
+    [
+        (b"2.", (1,), (2,)),
+        (b"1.+2. ", (1,), (1, 2)),
+        (b"1 - 3", (1,), (1, 2, 3)),
+        (b"1,2,4", (1,), (1, 2, 4)),
+        (b"3.", (), (3,)),
+        (b"2.", (3,), (3,)),
+        (b"1.", (1, 2), (1, 2)),
+        (b"2. (3. verse)", (1,), (1,)),
+        (b"play twice", (1,), (1,)),
+        (b"", (1,), (1,)),
+    ],
+)
+def test_a_printed_number_replaces_a_pass_list_left_at_its_default(
+    text: bytes, stored: tuple[int, ...], numbers: tuple[int, ...]
+) -> None:
+    entries = {
+        ("ES", 4): _words(*[0] * 12),
+        ("EE", 4): _words(*stored, *[0] * (6 - len(stored))),
+        ("ET", 4): text + bytes(12 - len(text) if len(text) < 12 else 2),
+    }
+    (start, _) = repeats_for(_document(entries, 2003)).get(4).endings
+    assert start.numbers == numbers
+
+
 def test_a_blank_text_keeps_its_jump() -> None:
     found = _placed(BLANK, on_pass=2, target=30, flags=0x0400)
     assert found == [Jump(sound=(("tocoda", "30"),), at_end=True)]

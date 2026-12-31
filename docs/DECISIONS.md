@@ -2925,3 +2925,10 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Left as they are:** file 2516 (B sharp from the bytes; NotePad writes C there, but B sharp for the same words in file 2512), files 1436,
   1450, 1452, 63, 6568 (NotePad moves the chord inside a whole rest or to another beat, no byte for it), file 3632 (NotePad writes the
   chords of a repeated frame only once), files 5740, 5757, 6316 (same notes, another MusicXML name).
+
+## 2026-12-31 — DECIDED: the printed number of an ending counts where its pass list was never set (goal 2, rest 5)
+
+- `EE` is 1 in new endings, and in about 1,000 second endings (883 files) nobody changed it. NotePad copies the 1, and a player then
+  never plays the ending. Where `EE` is 1 or missing and `ET` holds nothing but numbers, these are written as `<ending number>`.
+- A list that was set (`EE` 2, or two entries) stays, whatever the text says (about 20 endings).
+- **Cost.** The `repeats` column falls against NotePad in these files. That is intended: ours names the pass the ending is for.
