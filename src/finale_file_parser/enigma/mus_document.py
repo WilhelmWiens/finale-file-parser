@@ -3407,7 +3407,9 @@ def _chord_suffix(rows: MusRows, cmper: int, record: MusRowRecord, attrs: dict[s
     """A `chordSuffix`: the printed characters and the playback's semitone offsets.
 
     The playback is `IK` under the same cmper: u16 words as signed semitones from the root, ended
-    by a zero. The text is kept only when every character is plain ASCII.
+    by a zero. A second list after the first one replaces it: seven files keep an unfinished list
+    (`5` alone, `12` alone) in the first row and the chord in the second, and NotePad names it.
+    The text is kept only when every character is plain ASCII.
     """
     order = rows.byte_order
     text: str | None = ""
@@ -3435,9 +3437,10 @@ def _chord_suffix(rows: MusRows, cmper: int, record: MusRowRecord, attrs: dict[s
         for at in range(0, len(playback.payload) - 1, 2):
             raw = _u16(playback.payload, at, order)
             value = raw - 0x10000 if raw >= 0x8000 else raw
-            if not value:
-                break
-            notes.append(value)
+            if value and at and not _u16(playback.payload, at - 2, order):
+                notes = []
+            if value:
+                notes.append(value)
         fields["intervals"] = ",".join(str(value) for value in notes)
     return Record(tag="chordSuffix", attrs=attrs, text="", fields=fields)
 

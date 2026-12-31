@@ -1878,12 +1878,16 @@ def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = N
         accidental = {1: "#", -1: "b", 2: "##", -2: "bb"}.get(harmony.root_alter, "")
         direction = ET.SubElement(element, "direction", placement="above")
         words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
-        words.text = harmony.root_step + accidental + (harmony.text or "")
+        letter = harmony.root_step + accidental if harmony.root_shown else ""
+        words.text = letter + (harmony.text or "")
         _put_staff(direction, staff)
         return
     node = ET.SubElement(element, "harmony")
     root = ET.SubElement(node, "root")
-    ET.SubElement(root, "root-step").text = harmony.root_step
+    step = ET.SubElement(root, "root-step")
+    step.text = harmony.root_step
+    if not harmony.root_shown:
+        step.set("text", "")  # MusicXML's way to say that the letter is not drawn
     if harmony.root_alter:
         ET.SubElement(root, "root-alter").text = str(harmony.root_alter)
     kind = ET.SubElement(node, "kind")

@@ -2913,3 +2913,15 @@ with no entries, the only such case in the collection; Finale's file does hold t
   many, now none).
 - **Measured** on all 1,426 files of 3.5, 3.7 and 97: pitch up in 43, exact in 48, accidentals in 16, slurs in 17, beams in 19 files,
   down in none.
+
+## 2026-12-31 — DECIDED: a chord whose letter is not drawn is still a chord (goal 2, rest 4)
+
+- Bit 0x40 of the `CH`/`Ch` root word says that the root's letter is drawn, not that the chord exists. NotePad 2012 writes such chords with
+  `<root-step text="">`; in 945 of 945 files whose counts can be compared, the number of empty texts equals the number of clear bits
+  (12 files have some; files 3272, 3284, 4439, 4582, 6111, 6884 had no chord at all before). Exported the same way.
+- Unknown bits of the bass word no longer drop the chord (`0x8000`, files 4598, 4603, 6284, 6285, 6422 and others).
+- A second playback list in `IK` replaces the first (files 2299, 2300, 2308, 3107, 3130, 4266, 4267: seven of seven).
+- `m9` printed over a triad is a minor ninth (file 110); a root or bass moved by three semitones takes the next letter (file 2405).
+- **Left as they are:** file 2516 (B sharp from the bytes; NotePad writes C there, but B sharp for the same words in file 2512), files 1436,
+  1450, 1452, 63, 6568 (NotePad moves the chord inside a whole rest or to another beat, no byte for it), file 3632 (NotePad writes the
+  chords of a repeated frame only once), files 5740, 5757, 6316 (same notes, another MusicXML name).

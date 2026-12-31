@@ -623,7 +623,8 @@ text font NotePad writes the letters as words, not as an articulation. Character
   whether bracket and number are drawn.
 - **Chord:** the record names a suffix `n`: the characters are `IV(n)`, the
   sounding notes `IK(n)`. Root and bass are scale degrees of the key in `MS`; in a
-  minor key (mode bank 1) degree 0 is the minor tonic (16,384 of 16,387 chords).
+  minor key (mode bank 1) degree 0 is the minor tonic (16,384 of 16,387 chords). A chord
+  whose letter is not drawn (root bit 0x40 clear) is still a chord.
 
 ### 7.4 Expressions
 
@@ -1227,7 +1228,7 @@ Kind music, status decoded. 7220 files. Record 12 to 24 (usually 12) bytes. Key:
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | s16 | note | one word per note, ends at 0; ETF: MIDI numbers (C triad 60 64 67) [repeats every 2] | converter; ETF spec |
+| 0 | 2 | s16 | note | one word per note, ends at 0; a second list in the next 12 bytes replaces the first; ETF: MIDI numbers (C triad 60 64 67) [repeats every 2] | converter; ETF spec |
 
 ETF calls them MIDI note numbers, the converter names them intervals; both give the same chord modulo 12. Modulo 12 the set gives NotePad's chord kind, e.g. 0 3 7 minor, 0 4 7 10 dominant (423 files). 2012 tag 126: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 7193 files).
 
@@ -1602,7 +1603,7 @@ Kind music, status partly. 758 files. Record 20 to 60 (usually 20) bytes. Key: c
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 shown; 0x20 played (ETF); 0x80 and bits 12-15 not known [repeats every 20; not fully known] | ETF spec; NotePad root 10,529 of 10,529, 328 |
+| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x8000 minor if there is no suffix; 0x80 and the other bits not known [repeats every 20; not fully known] | ETF spec; NotePad root 10,529 of 10,529, 328 |
 | 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set [repeats every 20; not fully known] | ETF spec; NotePad bass 244 of 244, none without 0x40 (10,285), 56 |
 | 4 | 2 | u16 | suffix | IV/IK number; 0 none [repeats every 20] | converter; ETF spec |
 | 6 | 2 | s16 | x | horizontal offset, EVPU [repeats every 20] | ETF spec; NotePad gives a relative-x only now and then, not equal to it |
@@ -1672,7 +1673,7 @@ Kind music, status partly. 401 files. Record 10 to 20 (usually 10) bytes. Key: c
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 shown; 0x20 played (ETF); 0x80 and bits 12-15 not known [repeats every 10; not fully known] | ETF spec; NotePad root 5,855 of 5,858, 164 |
+| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x8000 minor if there is no suffix; 0x80 and the other bits not known [repeats every 10; not fully known] | ETF spec; NotePad root 5,855 of 5,858, and root-step text "" exactly as often as 0x40 is clear in 945 of 945 files, 164 |
 | 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set [repeats every 10; not fully known] | ETF spec; NotePad bass 135 of 135, none without 0x40 (5,723), 24 |
 | 4 | 2 | u16 | suffix | IV/IK number; 0 none [repeats every 10] | converter; ETF spec |
 | 6 | 2 | s16 | x | horizontal offset, EVPU [repeats every 10] | ETF spec; NotePad relative-x is it plus 12 |

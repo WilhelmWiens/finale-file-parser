@@ -195,6 +195,9 @@ class Harmony:
 
     degrees: tuple[HarmonyDegree, ...] = ()
 
+    root_shown: bool = True
+    """False when the root's letter is not drawn (the chord still stands there and sounds)."""
+
 
 @dataclass(frozen=True)
 class TupletMark:
