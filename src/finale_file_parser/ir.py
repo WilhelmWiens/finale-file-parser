@@ -88,6 +88,9 @@ class Pitch:
     silent: bool = False
     """The note is written but not played."""
 
+    stem: str = ""
+    """`up` or `down` where this note of a chord has a stem of its own (a split stem)."""
+
     on_part: str = ""
     """`Part.id` of the staff the note is drawn on, where that is not its own (cross staff)."""
 

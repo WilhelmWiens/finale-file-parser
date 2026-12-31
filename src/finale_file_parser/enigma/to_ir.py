@@ -218,6 +218,10 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     # rather than document order.
     drums = drum_staves(document)
     heads = noteheads_by_entry(document)
+    beam_breaks = {
+        (int(r.attrs["cmper1"]) << 16) | int(r.attrs["cmper2"])
+        for r in document.details.of_tag("beamBreak")
+    }
     crosses = cross_staff_by_entry(document)
     cells: dict[tuple[int, int], _Cell] = {}
     # Per (staff, measure, layer): the second-voice state in this frame, the onset a V2 launch
@@ -296,7 +300,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
             )
 
     for cell in cells.values():
-        _apply_beams(cell)
+        _apply_beams(cell, beam_breaks)
         _apply_tuplet_brackets(cell)
     _apply_note_signs(document, cells)
     repeats = repeats_for(document)
@@ -983,7 +987,7 @@ class _StemSides:
         return middle_line(_MUSICXML_SIGNS.get(clef.sign), _clef_line(clef), clef.octave_change)
 
 
-def _apply_beams(cell: _Cell) -> None:
+def _apply_beams(cell: _Cell, breaks: set[int]) -> None:
     """Replace each layer's events with the same events carrying their beams.
 
     Beaming is a property of a run of notes, not of one note, so it can only be
@@ -999,8 +1003,9 @@ def _apply_beams(cell: _Cell) -> None:
                 is_rest=event.is_rest,
                 starts_group=starts,
                 is_grace=event.is_grace,
+                breaks_secondary=entnum in breaks,
             )
-            for event, starts in zip(events, flags, strict=True)
+            for event, starts, entnum in zip(events, flags, cell.entnums[layer], strict=True)
         ]
         cell.events_by_layer[layer] = [
             replace(event, beams=tuple(beams)) if beams else event
@@ -1324,6 +1329,9 @@ def _event(
             _with_head(pitch, heads.get(note.note_id), font, hollow=written >= _OPEN_HEAD)
             for note, pitch in zip(entry.notes, pitches, strict=True)
         )
+    stem = _stem(record) if pitches and written < 1 else ""
+    if "splitStem" in record.fields and pitches and written < 1:
+        stem, pitches = _split_stems(record, pitches)
     if crosses:
         pitches = tuple(
             replace(pitch, on_part=f"P{crosses[note.note_id]}")
@@ -1373,7 +1381,7 @@ def _event(
         size=rest_size(record, sizes) if sizes is not None and not pitches else "",
         fingerings=sign_names(signs)[1],
         signs=signs,
-        stem=_stem(record) if pitches and written < 1 else "",
+        stem=stem,
         tie_side=_tie_side(record),
         harmonies=harmonies,
         expressions=tuple(item for item in expressions if not item.fermata),
@@ -1413,12 +1421,30 @@ def _stem(record: Record) -> str:
     An unfrozen stem's stored bit is what Finale last computed (right for 91 % of the notes with
     one layer, 75 % with more), and a reader chooses its own better than that. A frozen one is
     right for 99.8 % with one layer (93 % with more, where layers can be paired wrongly). Split
-    stems (NotePad: `double` on 78 %) are left alone."""
+    stems are told per note, by `_split_stems`."""
     if "dblStem" in record.fields:
         return "double"
     if "freezeStem" not in record.fields:
         return ""
     return "up" if "upStem" in record.fields else "down"
+
+
+def _split_stems(record: Record, pitches: tuple[Pitch, ...]) -> tuple[str, tuple[Pitch, ...]]:
+    """The stems of a split stem (flag SPLITBIT): the event's stem and the notes with theirs.
+
+    A single note is drawn with both stems. In a chord the notes with the note flag UPSPBIT
+    stand on the upper stem and the others on the lower one. NotePad 2012 writes exactly this
+    (4,743 of 4,743 notes)."""
+    if len(pitches) == 1:
+        return "double", pitches
+    notes = record.fields["note"]
+    assert isinstance(notes, tuple)
+    return "", tuple(
+        replace(
+            pitch, stem="up" if isinstance(note, Record) and "upSplit" in note.fields else "down"
+        )
+        for note, pitch in zip(notes, pitches, strict=True)
+    )
 
 
 def _tie_side(record: Record) -> str:

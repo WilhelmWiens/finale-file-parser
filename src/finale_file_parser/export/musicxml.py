@@ -1951,8 +1951,8 @@ def _append_note(
             ET.SubElement(modification, "normal-type").text = unit[0]
             for _ in range(unit[1]):
                 ET.SubElement(modification, "normal-dot")
-    if event.stem and pitch is not None:
-        ET.SubElement(note, "stem").text = event.stem
+    if pitch is not None and (pitch.stem or event.stem):
+        ET.SubElement(note, "stem").text = pitch.stem or event.stem
     enclosed = pitch is not None and _in_parentheses(event)
     if pitch is not None and (pitch.notehead or enclosed):
         head = ET.SubElement(note, "notehead")
