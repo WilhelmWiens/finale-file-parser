@@ -265,7 +265,7 @@ Names are those of the ETF spec.
 | 0x00000008 | REVDWSTEMBIT | reverse the downstems. Tested: 121 notes with UPSTEMBIT clear have stem up (3 files) |
 | 0x00000004 | DBLSTEMBIT | double stem. Tested: NotePad writes "double" on 344 of 346 notes, on almost no other |
 | 0x00000002 | SPLITBIT | split stem. Tested: NotePad writes "double" on 666 of 907 notes (46 files), "down" on most others (8 files) |
-| 0x00000001 | UPSTEMBIT | stem up (recomputed by Finale unless frozen). Tested without freeze: right for 91 % in measures with one layer, 68 % with more |
+| 0x00000001 | UPSTEMBIT | stem up (recomputed by Finale unless frozen). Tested without freeze: right for 91 % in measures with one layer, 68 % with more; how the drawn stem is found: 7.3.1 |
 
 ### 5.2 Extended entry flag (16 bits)
 
@@ -561,12 +561,14 @@ Fixed clef table (Finale 3.x, 98, 2000), `index: (adjust, character)`:
 A 3.x `GF` has one row of five words: frame of layer 1, clef, unknown, **made
 number** (rises with the order in which the holds were created), flags. Frames that
 no hold names belong to other holds. Which ones is partly known from the file and
-otherwise inferred; apply in this order, always only to holds still without that
+otherwise inferred; always only for holds still without that
 frame. Ignore holds on staff 32767 and past the last measure.
 
 **Stored.** `LL(made, k)`, k = 1 to 3, has in word 0 the frame of the k-th further
 layer of the hold with that made number (word 3 repeats the number). Ignore a frame
 that a hold already has, a frame two holds claim, and made numbers two holds share.
+Rows can be out of date: used before steps 1 to 4 below they take frames that are the
+first layer of another hold (wrong notes in over 40 files), so apply them after step 4.
 
 **Inferred** where no `LL` row names the frame. Nothing in the file says these;
 agreement with NotePad was checked on single files only, so treat them as best
@@ -630,13 +632,27 @@ text font NotePad writes the letters as words, not as an articulation. Character
 | 102 `f`, 70 `F`, 112 `p`, 196, 185 | dynamics f, mf, p, ff, pp | 86, 76, 30, 20, at least 17 |
 
   A trill line is character 126 repeated. NotePad writes nothing for shapes and for
-  the characters 92, 161, 163, 42, 222 and 243.
+  the characters 92, 161, 42, 222 and 243.
 - **Tuplet:** from this entry, `symbolicNum` notes of `symbolicDur` last as long
   as `refNum` notes of `refDur`. The record also names its last entry and says
   whether bracket and number are drawn.
 - **Chord:** the record names a suffix `n`: the characters are `IV(n)`, the
   sounding notes `IK(n)`. Root and bass are scale degrees of the key in `MS`; in a
   minor key (mode bank 1) degree 0 is the minor tonic (16,384 of 16,387 chords).
+
+#### 7.3.1 Which way a stem is drawn
+
+The stored stem bit (0x1) is what Finale last worked out and is often out of date. Signs that stand
+on the stem's or the notehead's side (`IX` +10) follow the drawn stem:
+
+1. A frozen stem (0x100) keeps its bit.
+2. Where another layer has notes in the measure, the `LA` flags of the layer decide (0x0B80 set):
+   up with 0x0400, else down. Of two voices in one layer the first is up, the second down.
+3. Else the note of the beam group or chord that is farthest from the middle line: below it up,
+   above it down. At equal distance the sum of each note's highest and lowest place decides; on the line down.
+
+NotePad 2012 draws these directions on 21,823 of 21,823 single flagged notes, 11,361 of 11,365
+beamed and 14,925 of 14,960 beside another layer (58 files).
 
 ### 7.4 Expressions
 
@@ -1462,7 +1478,7 @@ Kind music, status partly. 3373 files. Record 10 to 60 (usually 10) bytes. Key: 
 | 0 | 2 | u16 | definition | IX number [repeats every 10] | converter; ETF spec |
 | 2 | 2 | s16 | x | horizontal offset from the left edge of the notehead, EVPU. Drawn at x plus the xMain or xAlt of IX [repeats every 10] | NotePad default-x agrees within 2.5 EVPU for 35,268 of 39,086 (control x = 0: 10,843), 1369 |
 | 4 | 2 | s16 | xLength | length added to a sideways repeated sign (wavy line, char 126); 0 on nearly all others [repeats every 10; not fully known] | values: non-zero in 43 of 48,305, 27 of them char 126, 16 the arpeggio char 103, 28 |
-| 6 | 2 | s16 | y | vertical distance, EVPU. Negative: the sign is across the note from the side its rule names (a fermata above stays) (NotePad side follows in 92 % / 84 % for side rules 0 / 1) [repeats every 10; not fully known] | equals yDefault of IX in 88 % of the signs whose definition has flag 0x08 (2 % without); NotePad compare for the side, 1369 |
+| 6 | 2 | s16 | y | vertical distance, EVPU. Negative: the sign is across the note from the side its rule names, counted from the drawn stem (7.3.1), not from the stored stem bit [repeats every 10; not fully known] | equals yDefault of IX in 88 % of the signs whose definition has flag 0x08 (2 % without); NotePad compare for the side, 1369 |
 | 8 | 2 | s16 | yLength | second vertical value of the arpeggio sign (repeated upwards); 0 on nearly all others [repeats every 10; not fully known] | values: 892 of the 915 non-zero ones are char 103, 22 char 126, 128 |
 
 The spec once had x at offset 4; the ETF example `1 0 0 10 0` and the comparison both put it at 2. Which end of a stem or note y counts from is fitted, not proven: signs above an upstem start at the stem end (84 EVPU over the note). 2012 tag 1009: payload copied unchanged (94 % of the records that differ from their neighbour, shifted control 0 %; 3370 files).
@@ -2263,7 +2279,7 @@ Kind layout, status partly. 7395 files. Record 12 bytes. Key: cmper = layer, 0 t
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
 | 0 | 2 | s16 | restOffset | vertical offset of rests in this layer, steps [not fully known] | values: layer 1 +6 (5,885 files), layer 2 -6 (6,083), others 0; the 2012 copy keeps it. Not compared with drawn rests, 7395 |
-| 10 | 2 | u16 | flags | which settings apply (stem direction, use only with other layers ...); 0x0F80 or 0x7F80 in layer 1, 0x0B80 or 0x7B80 in layer 2, 0 or 0x3000 in 3 and 4; single bits not known [not fully known] | values, 7395 |
+| 10 | 2 | u16 | flags | 0x0B80 set: the layer fixes its stems where another layer has notes in the measure, up with 0x0400, else down (7.3.1). 0x0F80 or 0x7F80 in layer 1, 0x0B80 or 0x7B80 in layer 2, 0 or 0x3000 in 3 and 4; without 0x3000 hidden notes do not play. Other bits not known [not fully known] | values; stems worked out this way are NotePad's on 14,925 of 14,960 notes beside another layer (58 files), 7395 |
 
 Words 1 to 4 are 0 in all files. 2012 tag 163: layout changed, values prove it (10 files).
 

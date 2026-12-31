@@ -2477,13 +2477,16 @@ def _rows_others(
                 )
             )
         elif tag == "LA" and len(record.payload) >= _LAYER_FLAGS + 2:
-            plays = _u16(record.payload, _LAYER_FLAGS, rows.byte_order) & _LAYER_PLAYS_HIDDEN
+            flags = _u16(record.payload, _LAYER_FLAGS, rows.byte_order)
             out.append(
                 Record(
                     tag="layerAtts",
                     attrs=attrs,
                     text="",
-                    fields={"playsHidden": "1" if plays else "0"},
+                    fields={
+                        "playsHidden": "1" if flags & _LAYER_PLAYS_HIDDEN else "0",
+                        "flags": str(flags),
+                    },
                 )
             )
         elif tag == "IV" and len(record.payload) >= _ROWS_CHORD_CHAR:

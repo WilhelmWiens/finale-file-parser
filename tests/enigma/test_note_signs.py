@@ -130,7 +130,7 @@ def test_a_negative_distance_crosses_the_note() -> None:
     assert signs(46, side=NOTEHEAD, entry=("upStem",), offset=-90)[0].placement == "above"
     assert signs(46, side=STEM, entry=("upStem",), offset=-90)[0].placement == "below"
     assert signs(46, side=STEM, offset=-90)[0].placement == "above"
-    assert signs(85, alt=117, side=NOTEHEAD, offset=-90)[0].type == "upright"
+    assert signs(85, alt=117, side=NOTEHEAD, offset=-90)[0].type == "inverted"
     assert signs(46, side=ABOVE, offset=-90)[0].placement == "above"
 
 
@@ -157,3 +157,9 @@ def test_another_sign_does_not_stand_in_for_a_shape() -> None:
 @pytest.mark.parametrize(("character", "text"), [(40, "("), (41, ")"), (163, "3"), (296, "(")])
 def test_signs_without_an_element_are_words(character: int, text: str) -> None:
     assert signs(character) == (Sign("words", "words", placement="above", text=text),)
+
+
+def test_the_drawn_stem_counts_not_the_stored_bit() -> None:
+    doc = document(46, side=NOTEHEAD, entry=("upStem",))
+    assert note_signs_by_entry(doc)[7][0].placement == "below"
+    assert note_signs_by_entry(doc, {7: False})[7][0].placement == "above"

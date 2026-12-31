@@ -14,7 +14,9 @@ what `to_ir` uses.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.ir import Sign
@@ -115,13 +117,23 @@ class _Stem:
     rest: bool
 
 
-def note_signs_by_entry(document: EnigmaDocument) -> dict[int, tuple[Sign, ...]]:
+def note_signs_by_entry(
+    document: EnigmaDocument, stems: Mapping[int, bool] = MappingProxyType({})
+) -> dict[int, tuple[Sign, ...]]:
     """The signs of each entry, in the order its assignments are stored.
+
+    `stems`: whether the stem of an entry points up on the page (`stem_sides`); an entry it does
+    not name counts with its stored bit.
 
     One definition counts once per entry (a `.mus` stores an assignment twice); two definitions
     that draw the same sign give it twice, as NotePad writes it."""
     definitions = _definitions(document)
-    stems = {int(r.attrs["entnum"]): _stem(r) for r in document.entries.of_tag("entry") if r.attrs}
+    entries = {
+        number: _stem(record, stems.get(number))
+        for record in document.entries.of_tag("entry")
+        if record.attrs
+        for number in (int(record.attrs["entnum"]),)
+    }
     out: dict[int, dict[tuple[int, str, str, str], Sign]] = {}
     for record in document.details.of_tag("articAssign"):
         entnum = field_int(record.attrs.get("entnum"))
@@ -130,7 +142,7 @@ def note_signs_by_entry(document: EnigmaDocument) -> dict[int, tuple[Sign, ...]]
         if entnum is None or number is None or definition is None:
             continue
         offset = field_int(record.fields.get("vertOff")) or 0
-        for sign in _signs(definition, stems.get(entnum, _Stem(False, False)), offset):
+        for sign in _signs(definition, entries.get(entnum, _Stem(False, False)), offset):
             key = (number, sign.kind, sign.name, sign.text)
             out.setdefault(entnum, {}).setdefault(key, sign)
     return {entnum: tuple(signs.values()) for entnum, signs in out.items()}
@@ -142,13 +154,12 @@ def sign_names(signs: tuple[Sign, ...]) -> tuple[tuple[str, ...], tuple[str, ...
     return marks, tuple(s.text for s in signs if s.name == "fingering")
 
 
-def _placement(definition: _Definition, stem: _Stem, offset: int, fermata: bool) -> str:
+def _placement(definition: _Definition, stem: _Stem, offset: int) -> str:
     """`above` or `below`.
 
     Sides 2 and 3 are fixed (99 % of NotePad's placements). Sides 0 (notehead) and 1 (stem)
-    follow the stored stem direction, which Finale recomputes unless it is frozen. A negative
-    distance in the assignment (`IM` +6) puts the sign across the note, on the other side;
-    only a fermata that would be above stays there."""
+    follow the stem as it is drawn (`stem_sides`), not its stored bit. A negative distance in the
+    assignment (`IM` +6) puts the sign across the note, on the other side."""
     side = definition.flags & _SIDE_BITS
     if side == _SIDE_ABOVE:
         return "above"
@@ -159,15 +170,13 @@ def _placement(definition: _Definition, stem: _Stem, offset: int, fermata: bool)
     if stem.rest:
         return "above"
     above = stem.up if side == _SIDE_STEM else not stem.up
-    if offset < 0 and not (fermata and above):
+    if offset < 0:
         above = not above
     return "above" if above else "below"
 
 
 def _signs(definition: _Definition, stem: _Stem, offset: int) -> list[Sign]:
-    entries = _TABLE.get(definition.main & _LOW_BYTE, ())
-    fermata = any(name == "fermata" for _, name, _ in entries)
-    placement = _placement(definition, stem, offset, fermata)
+    placement = _placement(definition, stem, offset)
     alternative = placement == "below" or (
         placement == "above" and bool(definition.flags & _ABOVE_USES_ALT)
     )
@@ -204,9 +213,9 @@ def _names(character: int) -> set[str]:
     return {name for _, name, _ in _TABLE.get(character & _LOW_BYTE, ())}
 
 
-def _stem(record: Record) -> _Stem:
+def _stem(record: Record, up: bool | None) -> _Stem:
     return _Stem(
-        up="upStem" in record.fields,
+        up="upStem" in record.fields if up is None else up,
         rest=record.fields.get("numNotes") == "0" or "positionedRest" in record.fields,
     )
 

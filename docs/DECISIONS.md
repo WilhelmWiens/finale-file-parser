@@ -2892,3 +2892,9 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Parentheses as articulations:** a note with both `(` and `)` gets a notehead in parentheses, where NotePad writes two texts
   one on the other; that is what the signs show. A single one, or the pair on a rest, and the small `3` are words at the note.
 - **Chord roots:** the degree has five bits and counts on past the octave (modulo 7).
+- **Side of articulations:** counted from the stem as it is drawn, worked out anew (spec 7.3.1), because the stored bit is
+  often out of date. A negative distance always puts the sign across the note; the exception for fermatas was only the effect
+  of the old bit. `<stem>` itself is still written only where the file fixes it.
+- **3.x layers named by `LL`** stay after the guesses for holds that name no frame. Taking them first was tried and
+  dropped: it added wrong notes in more than 40 files (also in file 1749, the file it was meant for).
+- **A text that is only `#`** prints the playback value of its definition, as NotePad writes it (2 files).
