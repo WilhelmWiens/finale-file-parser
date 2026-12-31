@@ -47,13 +47,18 @@ def test_a_no_playback_suffix_with_a_symbol_is_words_with_the_symbol() -> None:
     assert [(c.kind, c.text) for c in found[5]] == [(WORDS_KIND, "n\u00f7")]
 
 
-def test_a_chord_with_no_suffix_is_the_key_s_own_triad() -> None:
-    doc = document(((5, 0x61, 0, 0),), {})
-    chord = chord_symbols_by_entry(doc)[5][0]
-    # degree 1 of a minor key is diminished; a major key keeps the major triad (NotePad 2012
-    # writes `major` for these in the major-key files of the corpus)
-    assert harmony_in_key(chord, decode_key(0x0100)).kind == "diminished"
-    assert harmony_in_key(chord, decode_key(0x0000)).kind == "major"
+def test_a_chord_with_no_suffix_is_major_unless_its_minor_bit_is_set() -> None:
+    def kind(root: int) -> str:
+        chord = chord_symbols_by_entry(document(((5, root, 0, 0),), {}))[5][0]
+        # the key plays no part, minor or major
+        kinds = {harmony_in_key(chord, decode_key(key)).kind for key in (0x0100, 0x0000)}
+        assert len(kinds) == 1
+        return kinds.pop()
+
+    assert kind(0x40E1) == "major"
+    assert kind(0xC0E1) == "minor"
+    # 0xFFE1 is a root lowered by a semitone, its sign carried on to the top bits
+    assert kind(0xFFE1) == "major"
 
 
 def _block(number: int, target: int, kind: bytes) -> MusRowRecord:

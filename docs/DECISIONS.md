@@ -2753,3 +2753,13 @@ with no entries, the only such case in the collection; Finale's file does hold t
   makes MuseScore 4.7 draw it one note too far, and the start alone draws nothing wrong while a syllable follows. If none
   follows but notes do, MuseScore would draw on under them, so the line is left out there.
 - NotePad writes a bare `<extend/>` for every stored length and leaves the end to the reader.
+
+## 2026-12-31 — DECIDED: more chord kinds (goal 2, lines 7)
+
+- **No suffix:** bit 0x8000 of the root word is a minor triad (NotePad 513 of 513), otherwise major (21,183 of 21,183). The
+  degree of the key does not matter; the diatonic guess is gone. A suffix number without records reads the same (457).
+- **Unknown root bits** no longer drop a chord; they change nothing NotePad writes.
+- **Playback sets without a fifth or third** are named, and sets no kind covers get `<degree>`. `{0, 3, 6, 10}` stays
+  `half-diminished`, which means the same as NotePad's minor seventh with a lowered fifth.
+- **Not shown** (bit 0x40 clear, 225 chords): NotePad writes them as visible chords. The page does not show them, so ours
+  leaves them out.

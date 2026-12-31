@@ -21,18 +21,21 @@ semitone offsets from the root. Those name the quality unambiguously: `{0, 3, 7,
 minor seventh whatever symbol the file draws for it. The printed characters are kept as `text`
 only where they are plain ASCII.
 
-Not read, and deliberately skipped rather than guessed: a chord whose root word has bits other
-than the degree, the shown/played flags, bit 13 and the alteration nibble (bits 3-4, 12, 14, 15);
+**A chord without a suffix is a major triad, or a minor one where bit 15 of the root word is set.**
+NotePad 2012 writes `minor` for 513 of 513 such chords with the bit and `major` for 21,183 of
+21,183 without it, whatever the key. A suffix number whose records are missing reads the same way.
+
+Bits 3, 4, 12, 13 and 14 have no known meaning and change nothing NotePad writes. Not read:
 learned chords (`hC`), which carry a hash of the notes instead of a suffix.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
-from finale_file_parser.enigma.key import KeySignature, Mode
-from finale_file_parser.ir import Harmony
+from finale_file_parser.enigma.key import KeySignature
+from finale_file_parser.ir import Harmony, HarmonyDegree
 
 __all__ = [
     "WORDS_KIND",
@@ -51,7 +54,8 @@ _SUFFIX = "chordSuffix"
 _SHOWN = 0x40
 _DEGREE = 0x07
 _ALTER_SHIFT = 8
-_KNOWN_ROOT_BITS = _DEGREE | 0x20 | _SHOWN | 0x80 | 0x2000 | 0x4000 | 0x8000 | (0xF << _ALTER_SHIFT)
+_SIGN_BITS = 0xF000
+_MINOR = 0x8000
 _KNOWN_BASS_BITS = _DEGREE | 0x20 | _SHOWN | 0x80 | (0xF << _ALTER_SHIFT)
 
 _LETTERS = "CDEFGAB"
@@ -80,8 +84,28 @@ _KINDS: dict[frozenset[int], str] = {
     frozenset({0, 2, 3, 7, 10}): "minor-ninth",
     frozenset({0, 2, 4, 5, 7, 10}): "dominant-11th",
     frozenset({0, 2, 4, 7, 9, 10}): "dominant-13th",
+    # Chords without the fifth (or without the third), named by the notes they do have.
+    frozenset({0, 4}): "major",
+    frozenset({0, 3}): "minor",
+    frozenset({0, 5}): "suspended-fourth",
+    frozenset({0, 10}): "dominant",
+    frozenset({0, 4, 10}): "dominant",
+    frozenset({0, 3, 10}): "minor-seventh",
+    frozenset({0, 4, 9}): "major-sixth",
+    frozenset({0, 4, 5, 7, 10}): "dominant",
+    frozenset({0, 3, 5, 7, 10}): "minor-11th",
 }
 """Pitch-class sets (semitones above the root) -> MusicXML `kind-value`."""
+
+_DEGREE_KINDS: dict[frozenset[int], tuple[str, tuple[HarmonyDegree, ...]]] = {
+    frozenset({0, 1, 4, 7, 10}): ("dominant", (HarmonyDegree(9, -1, "add"),)),
+    frozenset({0, 3, 4, 7, 10}): ("dominant", (HarmonyDegree(9, 1, "add"),)),
+    frozenset({0, 2, 4, 7}): ("major", (HarmonyDegree(2, 0, "add"),)),
+    frozenset({0, 2, 4, 7, 9}): ("major-sixth", (HarmonyDegree(9, 0, "add"),)),
+    frozenset({0, 5, 7, 10}): ("suspended-fourth", (HarmonyDegree(7, 0, "add"),)),
+    frozenset({0, 6}): ("major", (HarmonyDegree(5, -1, "alter"),)),
+}
+"""Sets that no `kind-value` names alone: the nearest kind and the notes that differ from it."""
 
 _TEXT_KINDS: dict[str, str] = {
     "m": "minor",
@@ -92,10 +116,15 @@ _TEXT_KINDS: dict[str, str] = {
     "dim": "diminished",
     "aug": "augmented",
     "sus": "suspended-fourth",
+    "\N{DEGREE SIGN}": "diminished",
+    "4": "major",
+    "m4": "minor",
 }
 """A suffix with no playback (`IK`) whose printed text names a quality outright. Finale 3.x files
 keep no playback for their suffixes; file 5251 draws `m` for the minor
 chords, and NotePad 2012 exports them as `minor` with the text `m` (16 of 16)."""
+
+_TEXT_DEGREES = {"4": (HarmonyDegree(4, 0, "add"),), "m4": (HarmonyDegree(4, 0, "add"),)}
 
 _MAX_TEXT = 16
 
@@ -110,8 +139,7 @@ class ChordSymbol:
     text: str | None
     bass_degree: int | None = None
     bass_alter: int = 0
-    diatonic: bool = False
-    """The chord names no suffix, so it is the triad the key builds on that degree."""
+    degrees: tuple[HarmonyDegree, ...] = ()
 
 
 def kind_for_intervals(intervals: tuple[int, ...]) -> str:
@@ -119,7 +147,12 @@ def kind_for_intervals(intervals: tuple[int, ...]) -> str:
 
     The root is always part of the chord, and the pitch classes are taken mod 12.
     """
-    return _KINDS.get(frozenset({0, *(value % 12 for value in intervals)}), "other")
+    return _named(intervals)[0]
+
+
+def _named(intervals: tuple[int, ...]) -> tuple[str, tuple[HarmonyDegree, ...]]:
+    notes = frozenset({0, *(value % 12 for value in intervals)})
+    return _DEGREE_KINDS.get(notes) or (_KINDS.get(notes, "other"), ())
 
 
 def _signed_nibble(word: int) -> int:
@@ -140,15 +173,13 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
         root = field_int(record.fields.get("root"))
         bass = field_int(record.fields.get("bass")) or 0
         suffix_id = field_int(record.fields.get("suffix")) or 0
-        if entnum is None or root is None or not root & _SHOWN or root & ~_KNOWN_ROOT_BITS:
+        if entnum is None or root is None or not root & _SHOWN:
             continue
         if bass & ~_KNOWN_BASS_BITS:
             continue
+        # A suffix number without a record draws nothing, like no suffix at all.
         suffix = suffixes.get(suffix_id)
-        if suffix_id and suffix is None:
-            continue
-        intervals = _intervals(suffix) if suffix is not None else (4, 7)
-        diatonic = suffix is None
+        intervals = _intervals(suffix) if suffix is not None else _plain_triad(root)
         if intervals is None:
             # A suffix with a printed text and no playback (`n`, `M7` in file 103) names no
             # quality: NotePad prints the root letter and the text as words, in the chord's font.
@@ -168,6 +199,7 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
                         text=printed,
                         bass_degree=bass & _DEGREE if bass & _SHOWN else None,
                         bass_alter=_signed_nibble(bass) if bass & _SHOWN else 0,
+                        degrees=_TEXT_DEGREES.get(printed, ()),
                     )
                 )
                 continue
@@ -180,10 +212,10 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
                 )
             )
             continue
-        kind = kind_for_intervals(intervals)
+        kind, degrees = _named(intervals)
         # A plain major triad prints nothing; a lone letter there (piece 6499 draws `n`) is a glyph
         # from the suffix font read as ASCII, so the text is dropped rather than shown wrongly.
-        text = "" if suffix is None or kind == "major" else _text(suffix)
+        text = "" if suffix is None or (kind == "major" and not degrees) else _text(suffix)
         out.setdefault(entnum, []).append(
             ChordSymbol(
                 root_degree=root & _DEGREE,
@@ -192,10 +224,16 @@ def chord_symbols_by_entry(document: EnigmaDocument) -> dict[int, tuple[ChordSym
                 text=text,
                 bass_degree=bass & _DEGREE if bass & _SHOWN else None,
                 bass_alter=_signed_nibble(bass) if bass & _SHOWN else 0,
-                diatonic=diatonic,
+                degrees=degrees,
             )
         )
     return {entnum: tuple(chords) for entnum, chords in out.items()}
+
+
+def _plain_triad(root: int) -> tuple[int, ...]:
+    """The triad of a chord with no suffix. Four set top bits are the sign of a lowered root
+    (`0xFFE4`), not the minor bit."""
+    return (3, 7) if root & _MINOR and root & _SIGN_BITS != _SIGN_BITS else (4, 7)
 
 
 def _intervals(suffix: Record) -> tuple[int, ...] | None:
@@ -227,22 +265,8 @@ def _note(tonic: str, fifths: int, degree: int, alter: int) -> tuple[str, int]:
     return step, _letter_alteration(step, fifths) + alter
 
 
-_DIATONIC_MAJOR = ("major", "minor", "minor", "major", "major", "minor", "diminished")
-_DIATONIC_MINOR = ("minor", "diminished", "major", "minor", "minor", "major", "major")
-"""The triad each scale degree builds in a major key and in the natural minor."""
-
-
 def harmony_in_key(symbol: ChordSymbol, key: KeySignature) -> Harmony:
-    """The chord's letter names, resolved against the key it sits in.
-
-    A chord with no suffix is the key's own triad on its degree, not always a major one: in a
-    minor key piece 1989 has `G minor` where the file names no quality
-    (NotePad 2012: `minor`), and piece 5251 has `D major` on the third
-    degree of B minor.
-    """
-    if symbol.diatonic and not symbol.root_alter and key.mode is Mode.MINOR:
-        table = _DIATONIC_MINOR
-        symbol = replace(symbol, kind=table[symbol.root_degree], text="")
+    """The chord's letter names, resolved against the key it sits in."""
     root, root_alter = _note(key.tonic, key.fifths, symbol.root_degree, symbol.root_alter)
     bass: tuple[str, int] | None = None
     if symbol.bass_degree is not None:
@@ -254,4 +278,5 @@ def harmony_in_key(symbol: ChordSymbol, key: KeySignature) -> Harmony:
         text=symbol.text,
         bass_step=bass[0] if bass else None,
         bass_alter=bass[1] if bass else 0,
+        degrees=symbol.degrees,
     )

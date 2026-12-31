@@ -96,9 +96,27 @@ def test_a_chord_that_is_not_shown_is_playback_only() -> None:
     assert chord_symbols_by_entry(document(((5, 0x20, 0, 1),), {1: ("", "4,7")})) == {}
 
 
-def test_unknown_root_bits_are_skipped_not_guessed() -> None:
-    assert chord_symbols_by_entry(document(((5, 0x1000 | 0x40, 0, 1),), {1: ("", "4,7")})) == {}
+def test_root_bits_without_a_known_meaning_change_nothing() -> None:
+    suffixes = {1: ("", "4,7")}
+    plain = chord_symbols_by_entry(document(((5, 0x40, 0, 1),), suffixes))
+    assert chord_symbols_by_entry(document(((5, 0x1000 | 0x58, 0, 1),), suffixes)) == plain
 
 
-def test_a_missing_suffix_is_skipped() -> None:
-    assert chord_symbols_by_entry(document(((5, 0x40, 0, 9),), {})) == {}
+def test_a_suffix_number_without_a_record_is_a_plain_triad() -> None:
+    chords = chord_symbols_by_entry(document(((5, 0x40, 0, 9), (6, 0x8040, 0, 9)), {}))
+    assert [chords[n][0].kind for n in (5, 6)] == ["major", "minor"]
+
+
+def test_a_note_outside_the_kind_is_a_degree() -> None:
+    (symbol,) = chord_symbols_by_entry(document(((5, 0x40, 0, 1),), {1: ("", "1,4,7,10")}))[5]
+    assert (symbol.kind, symbol.degrees) == ("dominant", ((9, -1, "add"),))
+    assert harmony_in_key(symbol, decode_key(0)).degrees == ((9, -1, "add"),)
+
+
+def test_a_chord_without_its_fifth_keeps_its_kind() -> None:
+    assert [kind_for_intervals(x) for x in ((4,), (3,), (3, 10), (4, 10))] == [
+        "major",
+        "minor",
+        "minor-seventh",
+        "dominant",
+    ]

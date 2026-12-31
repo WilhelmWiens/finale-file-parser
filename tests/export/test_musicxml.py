@@ -1123,6 +1123,15 @@ def test_a_chord_symbol_is_written_before_its_note() -> None:
     assert node.findtext("bass/bass-alter") == "-1"
 
 
+def test_a_chord_note_outside_the_kind_is_a_degree() -> None:
+    from finale_file_parser.ir import Harmony, HarmonyDegree
+
+    harmony = Harmony("C", 0, "dominant", degrees=(HarmonyDegree(9, -1, "add"),))
+    node = _tree(_score(_note(harmonies=(harmony,)))).find("part/measure/harmony")
+    assert node is not None
+    assert [child.text for child in node.findall("degree/*")] == ["9", "-1", "add"]
+
+
 def _laid_out_score() -> Score:
     def measure(number: int, **kwargs: object) -> Measure:
         return Measure(

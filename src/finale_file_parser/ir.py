@@ -132,6 +132,19 @@ class Lyric:
     syllable is extended, not for how long."""
 
 
+class HarmonyDegree(NamedTuple):
+    """One note a chord has besides, or instead of, those of its kind."""
+
+    value: int
+    """Degree above the root: 9 is the ninth."""
+
+    alter: int
+    """Semitones from the degree's natural size in a dominant chord."""
+
+    role: str
+    """`add` or `alter`."""
+
+
 @dataclass(frozen=True)
 class Harmony:
     """A chord symbol printed above one event: root, quality, and an optional bass."""
@@ -153,6 +166,8 @@ class Harmony:
     """Letter of a slash-chord bass, or None."""
 
     bass_alter: int = 0
+
+    degrees: tuple[HarmonyDegree, ...] = ()
 
 
 @dataclass(frozen=True)

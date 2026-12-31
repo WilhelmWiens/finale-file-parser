@@ -1684,6 +1684,11 @@ def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = N
         ET.SubElement(bass, "bass-step").text = harmony.bass_step
         if harmony.bass_alter:
             ET.SubElement(bass, "bass-alter").text = str(harmony.bass_alter)
+    for value, alter, role in harmony.degrees:
+        degree = ET.SubElement(node, "degree")
+        ET.SubElement(degree, "degree-value").text = str(value)
+        ET.SubElement(degree, "degree-alter").text = str(alter)
+        ET.SubElement(degree, "degree-type").text = role
     _put_staff(node, staff)
 
 
