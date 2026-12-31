@@ -276,7 +276,7 @@ def test_a_line_reaches_the_notes_that_begin_before_its_stored_end() -> None:
             n.find("lyric/extend").get("type")
             for n in root.iter("note")
             if n.find("lyric/extend") is not None
-        ]  # type: ignore[union-attr]
+        ]
 
     assert held(20) == ["start", "stop"]
     assert held(150) == ["start", "stop"]

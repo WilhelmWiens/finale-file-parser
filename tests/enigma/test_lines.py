@@ -76,7 +76,9 @@ def test_lines_that_overlap_have_numbers_of_their_own() -> None:
 
 
 def test_a_slide_names_a_note_at_each_end() -> None:
-    location = {n: (EntryLocation(n, 1, 1, 0, 1),) for n in (1, 2)}
+    location: dict[int, tuple[EntryLocation, ...]] = {
+        n: (EntryLocation(n, 1, 1, 0, 1),) for n in (1, 2)
+    }
     document = _document(_shape(kind="glissando", startNote="2", endNote="1"))
     assert slides_by_entry(document, location, {1: 0, 2: 1}) == {
         1: ((2, SlideEnd("start", 5, 0, True)),),
@@ -85,7 +87,9 @@ def test_a_slide_names_a_note_at_each_end() -> None:
 
 
 def test_a_slide_stored_backwards_starts_at_the_first_note() -> None:
-    location = {n: (EntryLocation(n, 1, 1, 0, 1),) for n in (1, 2)}
+    location: dict[int, tuple[EntryLocation, ...]] = {
+        n: (EntryLocation(n, 1, 1, 0, 1),) for n in (1, 2)
+    }
     document = _document(_shape(kind="slide", startNote="2", endNote="1"))
     ends = slides_by_entry(document, location, {2: 0, 1: 1})
     assert ends[2] == ((1, SlideEnd("start", 5, 0)),)
@@ -93,7 +97,7 @@ def test_a_slide_stored_backwards_starts_at_the_first_note() -> None:
 
 
 def test_a_word_extension_shape_names_the_last_note_held() -> None:
-    sung = {
+    sung: dict[int, tuple[Lyric, ...]] = {
         1: (
             Lyric(LyricKind.VERSE, 1, "ah", Syllabic.SINGLE, True, 1),
             Lyric(LyricKind.VERSE, 2, "oh", Syllabic.SINGLE, False),

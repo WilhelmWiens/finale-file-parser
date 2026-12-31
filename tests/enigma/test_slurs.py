@@ -37,7 +37,7 @@ def _slurs(
         entries=EntriesPool(records=()),
         texts=TextsPool(records=()),
     )
-    location = {
+    location: dict[int, tuple[EntryLocation, ...]] = {
         entry: (EntryLocation(entry, staff, measure, 0, layer),)
         for entry, (staff, measure, layer) in places.items()
     }
