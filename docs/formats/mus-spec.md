@@ -763,7 +763,8 @@ that number of strokes on all 53 such pairs (5 files).
 A drawing with `dc` instructions writes characters (low byte of the number, in the font `sf` names).
 
 - **In a frame** (`re`, or at least four drawn lines, or `el`) one or two of them are a rehearsal mark,
-  as with a framed text (`De`): 1,228 marks, nearly all numbers, in some 200 files.
+  as with a framed text (`De`): 1,228 marks, nearly all numbers, in 232 files. In 184 of 186 files with
+  three or more the numbers rise from the start of the piece to its end.
 - **Without a frame** a word of three or more characters is words: `cresc.`, 43 marks in 18 files.
 
 NotePad 2012 exports none of them. The other drawings (about 1,600 marks: single lines, two lines that

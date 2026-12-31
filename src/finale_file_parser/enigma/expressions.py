@@ -353,7 +353,7 @@ def _drawn(played: Expression, definition: Record | None, record: Record) -> Exp
     if frame and _is_rehearsal_label(text):
         rounded = frame if frame == "circle" else None
         return replace(played, text=text, is_rehearsal=True, enclosure=rounded)
-    if not frame and len(text) > _MAX_LABEL:
+    if text and not frame:
         return replace(played, text=text)
     return played
 

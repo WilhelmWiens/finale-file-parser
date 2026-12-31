@@ -6,6 +6,7 @@ around it, or four lines. The drawing says both, so it is read like a framed tex
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -13,6 +14,8 @@ __all__ = ["DrawnLabel", "drawn_label"]
 
 _RECTANGLE, _ELLIPSE, _LINE, _CHARACTER = "re", "el", "rl", "dc"
 _SIDES = 4
+_WORD = re.compile("[A-Za-z]{3}")
+"""Without a frame, letters apart from each other are note signs of the music font."""
 
 
 @dataclass(frozen=True)
@@ -33,4 +36,6 @@ def drawn_label(shape: Sequence[tuple[str, Sequence[int]]]) -> DrawnLabel | None
     lines = sum(code == _LINE and any(data) for code, data in shape)
     if _RECTANGLE in names or lines >= _SIDES:
         return DrawnLabel(text, "rectangle")
-    return DrawnLabel(text, "circle" if _ELLIPSE in names else "")
+    if _ELLIPSE in names:
+        return DrawnLabel(text, "circle")
+    return DrawnLabel(text, "") if _WORD.search(text) else None
