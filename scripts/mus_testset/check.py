@@ -36,6 +36,7 @@ KNOWN_NOTEPAD: Known = {
     ("articulations", "sign"): ("all", "a fermata above is upright for NotePad, whatever is drawn"),
     ("chord-looks", "harmony"): ("all", "NotePad draws it but does not write how"),
     ("drawn-hairpins", "wedge"): ("all", "NotePad leaves drawings out"),
+    ("drawn-signs", "sign"): ("all", "NotePad leaves drawings out"),
     ("drawn-texts", "rehearsal"): ("all", "NotePad leaves drawings out"),
     ("drawn-texts", "words"): ("all", "NotePad leaves drawings out"),
     ("endings", "ending"): ("3.5-98", "NotePad does not end the last ending of old files"),

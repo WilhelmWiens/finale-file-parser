@@ -623,6 +623,10 @@ class Expression:
     """A drawn hairpin. `enigma.drawn_hairpins` turns it into `Measure.wedges`, so a finished score
     has none."""
 
+    drawn_sign: str = ""
+    """A sign drawn with lines, by its name in `enigma.drawn_signs`, which puts it on its note; a
+    finished score has none."""
+
     score_wide: bool = False
     """The file attached this to a **staff list** rather than to one staff.
 

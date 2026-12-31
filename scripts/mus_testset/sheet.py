@@ -202,6 +202,11 @@ class Sheet:
         steps += [("so", origin), ("sf", (1, 18, 0)), *(("dc", (ord(c),)) for c in words)]
         self._drawing(number, [*steps, ("st", ())])
 
+    def drawn_lines(self, number: int, *lines: tuple[int, int]) -> None:
+        """Shape expression `number`: straight lines, one after the other."""
+        origin = (0, 0, 0, 0, 0, 0, 1000, 1000, 0, 0, 0)
+        self._drawing(number, [("so", origin), *(("rl", line) for line in lines), ("st", ())])
+
     def _drawing(self, number: int, steps: Sequence[tuple[str, tuple[int, ...]]]) -> None:
         """`DO` with its shape: `SD` names the list of instructions `sL` and their data `sb`."""
         piece, shape = self.piece, 600 + number

@@ -439,6 +439,27 @@ def drawn_texts(s: Sheet) -> None:
     s.expect("words", "m2.s1@2 cresc.")
 
 
+@case(measures=3)
+def drawn_signs(s: Sheet) -> None:
+    """Signs that are drawings: breath marks, both strokes of the pick, an accent."""
+    s.drawn_lines(41, (14, 28))
+    s.drawn_lines(42, (10, -28), (10, 28))
+    s.drawn_lines(43, (10, 28), (10, -28))
+    s.drawn_lines(44, (32, -8), (-32, -8))
+    s.drawn_lines(45, (77, 36))
+    s.play(1, 1, "C5:2 D5:4 r:4")
+    s.play(1, 2, "C5:8 D5:8 E5:2 F5:4")
+    s.play(1, 3, "C5:2 D5:2")
+    s.drawn_mark((1, 1, 1536), 41)
+    s.drawn_mark((1, 1, 3072), 41)
+    s.drawn_mark((1, 2, 0), 42)
+    s.drawn_mark((1, 2, 512), 43)
+    s.drawn_mark((1, 3, 2048), 44)
+    s.drawn_mark((1, 3, 0), 45)
+    s.expect("sign", "m1.s1@0 breath-mark tick", "m1.s1@2 breath-mark tick", "m2.s1@0 down-bow",
+             "m2.s1@0.5 up-bow", "m3.s1@2 accent")  # fmt: skip
+
+
 @case(measures=4)
 def lines(s: Sheet) -> None:
     """Octave line, trill line, dashed and solid lines, a line with a hook."""

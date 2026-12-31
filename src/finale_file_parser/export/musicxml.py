@@ -2263,7 +2263,7 @@ def _append_signs(
             if sign.name == "tremolo":
                 node.set("type", sign.type or "single")
                 node.text = sign.text
-            elif sign.name == "fingering":
+            elif sign.name in ("fingering", "breath-mark") and sign.text:
                 node.text = sign.text
             elif sign.type:
                 node.set("type", sign.type)

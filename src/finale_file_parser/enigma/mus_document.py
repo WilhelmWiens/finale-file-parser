@@ -66,6 +66,7 @@ from finale_file_parser.enigma.document import (
 )
 from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin
 from finale_file_parser.enigma.drawn_labels import drawn_label
+from finale_file_parser.enigma.drawn_signs import drawn_sign
 from finale_file_parser.enigma.drum_staves import drum_records, has_one_line
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.models import CorruptScoreError
@@ -3172,7 +3173,7 @@ def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRe
             fields["enclosure"] = shapes[bool(flags & _DE_EQUAL_SIDES)] if drawn else ""
     if tag == "shapeExprDef":
         drawing = _shape_drawing(rows, _u16(record.payload, 0, order))
-        label = drawn_label(drawing)
+        label = drawn_label(drawing, lambda font, raw: _cyrillic(rows, font, raw))
         if label is not None:
             fields["drawnText"], fields["drawnFrame"] = label.text, label.frame
             fields["drawnStyle"] = str(label.style)
@@ -3180,7 +3181,16 @@ def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRe
         if found is not None:
             fields["hairpin"] = found.kind
             fields["hairpinLeft"], fields["hairpinRight"] = str(found.left), str(found.right)
+        elif label is None:
+            fields["drawnSign"] = drawn_sign(drawing)
     return Record(tag=tag, attrs={"cmper": str(cmper)}, text="", fields=fields)
+
+
+def _cyrillic(rows: MusRows, font: int, raw: bytes) -> str | None:
+    """`raw` as Cyrillic letters where the font has that character set."""
+    if _font_charsets(rows).get(font) != _CHARSET_CYRILLIC:
+        return None
+    return raw.decode("cp1251", "replace")
 
 
 def _shape_drawing(rows: MusRows, number: int) -> list[tuple[str, tuple[int, ...]]]:
@@ -3295,6 +3305,12 @@ def _rows_artic_def(
         name = _font_names(rows).get(font, "") if font else ""
         if name and not is_symbol_font_name(name):
             fields["textFont"] = ""
+    if len(payload) >= _IX_SHAPE_AT + 4:
+        for at, name in ((_IX_SHAPE_AT, "mainDrawing"), (_IX_SHAPE_AT + 2, "altDrawing")):
+            shape = _u16(payload, at, order)
+            drawing = _shape_drawing(rows, shape) if shape else []
+            if drawing:
+                fields[name] = drawn_sign(drawing)
     return fields
 
 

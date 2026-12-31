@@ -28,6 +28,7 @@ from finale_file_parser.enigma.clef import (
 from finale_file_parser.enigma.cross_staff import cross_staff_by_entry
 from finale_file_parser.enigma.document import EnigmaDocument, Record
 from finale_file_parser.enigma.drawn_hairpins import with_drawn_hairpins
+from finale_file_parser.enigma.drawn_signs import with_drawn_signs
 from finale_file_parser.enigma.drum_staves import DrumStaff, drum_staves
 from finale_file_parser.enigma.expressions import (
     EVERY_STAFF,
@@ -478,7 +479,9 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     ]
     layout = read_layout(document)
     parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]
-    parts = [with_drawn_hairpins(part, measure_spaces(document)) for part in parts]
+    parts = [
+        with_drawn_signs(with_drawn_hairpins(part, measure_spaces(document))) for part in parts
+    ]
     if layout is not None:
         parts = _fold_rest_runs(parts, document)
     return Score(

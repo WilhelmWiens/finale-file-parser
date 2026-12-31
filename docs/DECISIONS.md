@@ -10,6 +10,12 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2027-01-01 — DECIDED: signs drawn with lines are read by their lines
+
+Breath marks, pick strokes, accents and strong accents that somebody drew instead of taking them from a font (spec 7.4.4), about 1,000
+marks. A `V` and `^` as expressions count only where one part has both. NotePad 2012 exports no drawing, so it cannot confirm them;
+the evidence is where they stand and, for articulations, the character the definition keeps beside the drawing.
+
 ## 2027-01-01 — DECIDED: how a chord is drawn is written, though MuseScore does not show it
 
 From 3.7 on a root word without 0x2000 hides the suffix and 0x8000 draws a small letter; the bass has bits for a small letter and its

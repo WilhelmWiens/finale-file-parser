@@ -768,8 +768,24 @@ font number, point size, style bits as `DT` style).
   three or more the numbers rise from the start of the piece to its end.
 - **Without a frame** a word of three or more characters is words: `cresc.`, 43 marks in 18 files.
 
-NotePad 2012 exports none of them. The other drawings (about 1,600 marks: single lines, two lines that
-are no hairpin, ellipses, filled curves, music signs) have no certain meaning and are left out.
+Characters of a font with the Cyrillic character set are read as such (`1` + `0xEA` in a circle: verse 1).
+NotePad 2012 exports none of them.
+
+#### 7.4.4 Signs drawn with lines
+
+All seen in NotePad 2012, which draws them and exports none. Sizes in EVPU after the scale.
+
+| lines | as | meaning | evidence |
+|---|---|---|---|
+| one, steep to the right or upright, 24 to 45 high | expression | breath mark | 163 marks in 17 files, only choir parts, on the last long note of a phrase |
+| `V` and `^`: two of 10 x 28 | expression | strokes of the pick, down and up | mandolin parts; `V` on the beat 37 of 39, `^` after it 28 of 29 |
+| the same | articulation | strong accent up / down | the definition's own characters are `^` |
+| two of 32 x 8, with a level line of 33 | articulation | accent with tenuto | the definition's own character is `>`; 242 marks in 29 files |
+
+Not exported: two or three parallel lines 88 x 25 between the systems (dividers, layout); a level line
+with a short upright end and a number beside it (an ending drawn by hand, 15 files); circles with
+two lines and dots over accordion parts (registers: MuseScore reads no `accordion-registration`);
+a level line with a slanted end over accordion parts (not known).
 
 ### 7.5 Barlines, repeats, shapes
 

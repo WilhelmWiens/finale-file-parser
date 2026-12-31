@@ -357,7 +357,8 @@ def _playback(definition: Record | None) -> Expression | None:
 
 def _drawn(played: Expression, definition: Record | None, record: Record) -> Expression:
     """`played` with what the drawing of a shape expression shows, as far as it has a name."""
-    played = replace(played, hairpin=_hairpin(definition, record))
+    sign = str(definition.fields.get("drawnSign") or "") if definition is not None else ""
+    played = replace(played, hairpin=_hairpin(definition, record), drawn_sign=sign)
     text = str(definition.fields.get("drawnText") or "") if definition is not None else ""
     frame = str(definition.fields.get("drawnFrame") or "") if definition is not None else ""
     bits = field_int(definition.fields.get("drawnStyle")) if definition is not None else None
@@ -372,7 +373,7 @@ def _drawn(played: Expression, definition: Record | None, record: Record) -> Exp
 
 
 def _shows(expression: Expression) -> bool:
-    return bool(expression.text) or expression.hairpin is not None
+    return bool(expression.text or expression.drawn_sign) or expression.hairpin is not None
 
 
 def _hairpin(definition: Record | None, record: Record) -> DrawnHairpin | None:
