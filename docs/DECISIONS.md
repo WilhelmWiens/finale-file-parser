@@ -2922,3 +2922,11 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - Small hidden rests stay in our file; NotePad leaves them out.
 - **Hidden layer:** in 3.x files flags 0x0006 of a frame hold (`GF`) hide layer 1 in that measure (all 161 notes; files 3627, 3629,
   3631, 3632, 4614). These notes play, whatever the layer says of its hidden notes.
+
+## 2026-12-31 — DECIDED: data of the MIDI tool is not exported (goal 2, lyrics 5)
+
+- `ME` holds volume curves (172 files), one volume per staff (101), pitch wheel (20), pedal (3) and program changes (14). MusicXML has
+  no unprinted form for the first four that MuseScore plays; as hairpins or pedal lines they would be printed.
+- **Program changes:** 11 files have them only at the start of measure 1, two (7185, 7186) repeat one in every measure. Of the files
+  compared, 1458 and 7185 name the sound the part has anyway; 5347 and 6824 name sounds for parts stored as piano, where MuseScore
+  chooses by name. Only file 5188 changes the sound inside the piece; it is left out for now.

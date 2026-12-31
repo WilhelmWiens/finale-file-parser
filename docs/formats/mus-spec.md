@@ -1770,7 +1770,7 @@ Kind music, status partly. 277 files. Record 10 to 4710 (usually 20) bytes. Key:
 | 6 | 2 | u16 | controller | controller number (7 volume, 64 pedal, 5, 6, 100, 101) [repeats every 10] | values only |
 | 8 | 2 | u16 | value | 0 to 127 [repeats every 10] | range |
 
-NotePad writes none of it to MusicXML, so the meaning rests on the values (MIDI numbers) and on the ETF name. 2012 tag 1054: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 277 files).
+NotePad writes none of it to MusicXML, so the meaning rests on the values (MIDI numbers) and on the ETF name. Contents: volume (controller 7) in 273 files, as curves in 172 and one value per staff in 101; pitch wheel off centre in 20; pedal (64) in 3; program changes in 14: at the start of measure 1 (11), in every measure (7185, 7186), inside the piece (5188). 2012 tag 1054: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 277 files).
 
 #### `io` (others): second staff list, parts
 
