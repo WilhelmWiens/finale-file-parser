@@ -2868,10 +2868,11 @@ Kind layout, status partly. 318 files. Record 10 to 40 (usually 10) bytes. Key: 
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | noteId | note ID [repeats every 10] | ETF spec; is an ID of the entry in 671 of 747, 134 |
 | 2 | 2 | u16 | percent | notehead size in percent; 0 = unchanged [repeats every 10] | ETF spec; NotePad marks the note cue size, 15 |
+| 4 | 2 | s16 | noteheadX | horizontal shift of the notehead, EVPU (inferred from the small values) [repeats every 10; not fully known] | values; NotePad does not export it |
 | 6 | 2 | s16 | accidentalX | horizontal shift of the accidental, EVPU [repeats every 10] | 113 of 123 single notes with a value show an accidental; NotePad does not export the shift, 57 |
-| 8 | 2 | s16 | noteheadX | horizontal shift of the notehead, EVPU (inferred: the values -30 and -6 are notehead widths) [repeats every 10; not fully known] | values; NotePad does not export it (16 of 16 unmoved) |
+| 8 | 2 | u16 | character | low byte: notehead character in the staff's notehead font, 0 = unchanged; high byte only its sign (-30 is 226) [repeats every 10] | NotePad writes diamond, x and open normal heads on these notes; 243 (slash, 1 file) it leaves out |
 
-Entry flag NOTEDTAIL is set on 608 of 610. Word at 4: only 0, -2, -3 seen. 2012 tag 1058: layout changed, 5 word(s) followed by value (84 files).
+Entry flag NOTEDTAIL is set on 608 of 610. 2012 tag 1058: layout changed, 5 word(s) followed by value (84 files).
 
 #### `AS` (details): entry size
 
@@ -3039,9 +3040,10 @@ Kind layout, status partly. 58 files. Record 20 to 40 (usually 20) bytes. Key: c
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | noteId | note ID [repeats every 10] | is an ID of the entry in 118 of 121, 15 |
 | 2 | 2 | u16 | percent | notehead size in percent; 100 = unchanged [repeats every 10] | NotePad marks the note cue size, 3 |
-| 6 | 2 | s16 | noteheadX | horizontal shift of the notehead, EVPU (inferred: usually -31, a notehead width) [repeats every 10; not fully known] | values; NotePad does not export it |
+| 4 | 2 | s16 | noteheadX | horizontal shift of the notehead, EVPU (inferred from the small values) [repeats every 10; not fully known] | values; NotePad does not export it |
+| 6 | 2 | u16 | character | low byte: notehead character in the staff's notehead font, 0 = unchanged; high byte only its sign (-30 is 226) [repeats every 10] | as CN |
 
-Entry flag NOTEDTAIL is set on 111 of 111. Word at 4 not known. 2012 tag 1058: payload copied unchanged (97 % of the records that differ from their neighbour, shifted control 0 %; 58 files).
+Entry flag NOTEDTAIL is set on 111 of 111. 2012 tag 1058: payload copied unchanged (97 % of the records that differ from their neighbour, shifted control 0 %; 58 files).
 
 #### `UE` (details): upstem beam extension
 

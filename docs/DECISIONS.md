@@ -10,6 +10,18 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-31 — DECIDED: a note's own notehead (`CN`, `cn`) is written
+
+Word 4 of `CN` (to 2000) and word 3 of `cn` (from 2001) is the character of the notehead, one byte with
+its sign, not a horizontal shift: -30 is 226, a filled diamond, and NotePad 2012 writes `diamond`,
+`x` or an open `normal` head on exactly these notes. Judgement calls:
+
+- An ordinary head is written only where it differs from the one the length gives.
+- File 6709 has 580 notes with character 243, a slash. NotePad writes no head for them; the bytes are
+  as clear as in the other files, so ours writes `slash`.
+- Size (percent) and shifts of the same records are not written. No file shows a hidden or
+  parenthesised head stored for a note.
+
 ## 2026-12-31 — DECIDED: percussion staves are written unpitched, by `IS` +10 bit 0x2000
 
 The bit stands on exactly the 40 parts NotePad 2012 writes unpitched. `IS` +6, taken for the map before,

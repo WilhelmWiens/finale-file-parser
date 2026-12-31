@@ -98,6 +98,7 @@ from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, rea
 from finale_file_parser.enigma.mus_playback import ONE_WORD_RELEASE, instrument_records
 from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows, read_mus_rows
 from finale_file_parser.enigma.music import MAX_DURATION_EDU
+from finale_file_parser.enigma.noteheads import notehead_records
 from finale_file_parser.enigma.text import plain_text, staff_names
 from finale_file_parser.enigma.text_fonts import (
     any_reading_chosen,
@@ -119,8 +120,9 @@ UNTRANSLATED = (
     "Smart shapes in a .mus: type 14 (trill) IS read as a trill mark on the nearest note -- see "
     "enigma.trills; its extension line (`<wavy-line>`) is not, the file's words do not say when "
     "the reference draws one.",
-    "Slur direction (above/below) and notehead changes (`CN`, a size percentage) in a .mus are "
-    "not read: see the 'LEFT OUT' entry in docs/DECISIONS.md for the evidence.",
+    "Slur direction (above/below) and the notehead size and shift of `CN` and `cn` in a .mus are "
+    "not read (their character is, see enigma.noteheads): see the 'LEFT OUT' "
+    "entry in docs/DECISIONS.md for the evidence.",
     "Tempo in a .mus: `AC` (playback tempo changes) IS read as absolute quarter-note bpm and "
     "exported as a hidden metronome plus `<sound tempo>` on the top part -- see enigma.tempo. "
     "Not read: relative changes (flag bit 0: a percentage of the tempo in force), flag bit "
@@ -2576,6 +2578,7 @@ def _rows_details(
     out.extend(_rows_staff_expressions(rows))
     out.extend(_rows_measure_texts(rows))
     out.extend(_rows_groups(rows))
+    out.extend(notehead_records(rows))
     return out
 
 

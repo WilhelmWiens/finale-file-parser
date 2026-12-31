@@ -105,6 +105,8 @@ _UPSTEMBIT = 0x00000001
 _GRACENOTE = 0x00800000
 """eeppd.txt: set for grace notes. Surfaced as a `graceNote` field so the
 duration model gives them zero sounded time, as it does for a `.musx`."""
+_NOTE_ID_SHIFT = 16
+_NOTE_ID_MASK = 0x1F
 _TIE_START = 0x40000000
 _TIE_END = 0x20000000
 _SHOW_ACCIDENTAL = 0x01000000
@@ -450,7 +452,9 @@ def _note_record(stream: bytes, offset: int, order: ByteOrder) -> Record:
         fields["showAcci"] = ""
         if flag & _PARENTHESIZED:
             fields["parenAcci"] = ""
-    return Record(tag="note", attrs={}, text="", fields=fields)
+    number = flag >> _NOTE_ID_SHIFT & _NOTE_ID_MASK
+    # EnigmaXML's `<note id>`, by which note details name a note.
+    return Record(tag="note", attrs={"id": str(number)} if number else {}, text="", fields=fields)
 
 
 _ = Duration  # re-exported type used in the public signature

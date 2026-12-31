@@ -8,12 +8,12 @@ docs/superpowers/specs/2026-07-23-typed-entries-design.md and docs/eeppd.txt.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from fractions import Fraction
 from typing import cast
 
-from finale_file_parser.enigma.document import Record
+from finale_file_parser.enigma.document import Record, field_int
 from finale_file_parser.errors import FinaleFileError
 
 _WHOLE_EDU = 4096
@@ -81,6 +81,9 @@ class Note:
 
     parentheses: bool = False
     """The printed accidental is in parentheses (only with `show_accidental`)."""
+
+    note_id: int = field(default=0, compare=False)
+    """The number by which note details name this note of its entry; 0 where it has none."""
 
     @property
     def diatonic_step(self) -> int:
@@ -196,6 +199,7 @@ def _note(record: Record) -> Note:
         tie_end="tieEnd" in record.fields,
         show_accidental="showAcci" in record.fields,
         parentheses="showAcci" in record.fields and "parenAcci" in record.fields,
+        note_id=field_int(record.attrs.get("id")) or 0,
     )
 
 

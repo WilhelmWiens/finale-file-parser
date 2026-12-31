@@ -9,8 +9,10 @@ working.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from types import MappingProxyType
 
 from finale_file_parser.enigma.barlines import barline_styles
 from finale_file_parser.enigma.beams import BeamedNote, beams_for
@@ -42,6 +44,7 @@ from finale_file_parser.enigma.lyrics import LyricKind, lyrics_by_entry
 from finale_file_parser.enigma.measure_text import measure_texts_by_staff
 from finale_file_parser.enigma.music import read_entry
 from finale_file_parser.enigma.note_signs import note_signs_by_entry, sign_names
+from finale_file_parser.enigma.noteheads import MUSIC_FONT, notehead, noteheads_by_entry
 from finale_file_parser.enigma.numbering import measure_labels
 from finale_file_parser.enigma.octave_shifts import (
     ShiftSpan,
@@ -184,6 +187,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     # One pass, in chain order, so a measure's notes come out in playing order
     # rather than document order.
     drums = drum_staves(document)
+    heads = noteheads_by_entry(document)
     cells: dict[tuple[int, int], _Cell] = {}
     # Per (staff, measure, layer): the second-voice state in this frame, the onset a V2 launch
     # set (waiting for its run) or the key of the run being filled.
@@ -242,6 +246,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     tuplet_counts=_tuplet_counts(placed_tuplets, entnum),
                     tuplets=_tuplet_marks(placed_tuplets, entnum),
                     drums=drums.get(here.staff),
+                    heads=heads.get(entnum, {}),
                     harmonies=tuple(
                         harmony_in_key(chord, decode_key(here.key_signature))
                         for chord in chords.get(entnum, ())
@@ -1005,6 +1010,7 @@ def _event(
     tuplet_counts: tuple[int, int, Fraction | None] | None = None,
     tuplets: tuple[TupletMark, ...] = (),
     drums: DrumStaff | None = None,
+    heads: Mapping[int, int] = MappingProxyType({}),
 ) -> Event:
     entry = read_entry(record)
     key = decode_key(key_raw)
@@ -1023,6 +1029,12 @@ def _event(
     written = Fraction(written_edu, _WHOLE_EDU)
     if drums is not None:
         pitches = tuple(drums.pitch(note, hollow=written >= _OPEN_HEAD) for note in entry.notes)
+    if heads:
+        font = drums.font if drums is not None else MUSIC_FONT
+        pitches = tuple(
+            _with_head(pitch, heads.get(note.note_id), font, hollow=written >= _OPEN_HEAD)
+            for note, pitch in zip(entry.notes, pitches, strict=True)
+        )
     duration = Fraction(sounded_edu) / _WHOLE_EDU
     # A ratio of 1 means no tuplet; recording it anyway would make every note
     # carry a pointless <time-modification>.
@@ -1064,6 +1076,14 @@ def _event(
         expressions=tuple(item for item in expressions if not item.fermata),
         fermatas=tuple(item.fermata for item in expressions if item.fermata),
     )
+
+
+def _with_head(pitch: Pitch, character: int | None, font: str, *, hollow: bool) -> Pitch:
+    """`pitch` with the notehead of a note that has one of its own."""
+    if character is None:
+        return pitch
+    name, filled = notehead(character, font, hollow=hollow)
+    return replace(pitch, notehead=name, notehead_filled=filled)
 
 
 def _stem(record: Record) -> str:
