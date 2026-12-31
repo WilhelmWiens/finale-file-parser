@@ -2939,3 +2939,17 @@ with no entries, the only such case in the collection; Finale's file does hold t
   is big-endian; the test uses generated records in both orders.
 - Looked at and left: staff list entry -2 (NotePad shows none of these marks, 23 of 23) and text repeats "until the pass" (NotePad
   plays none, and MusicXML has no word for it).
+
+## 2026-12-31 — OPEN: hidden trill notes with played lengths make MuseScore call a file damaged (goal 2, rest 7)
+
+- **Files** 453, 468, 478, 584, 590, 632, 7045. The bars are neither too long nor too short in the file: the hidden voice that plays a trill has
+  entries of 122, 127, 78 or 179 EDU and is filled up with hidden rests of 1 to 24 EDU. Our export writes these lengths exactly, and
+  NotePad's has the same bars except for rounding to its divisions.
+- **Cause.** MuseScore 4.7 can hold a note only as a note value with dots and rounds the lengths, so voices no longer fill the bar.
+  NotePad's exports of six of the seven load only because they say `print-spacing="no"` (entry flag 0x0800), and MuseScore then drops
+  these notes: 78 of 78 in file 7045, 390 of 390 in file 453. Its export of file 478 is refused as well.
+- **Not done:** writing `print-spacing="no"`. The trilled note itself is silent, so the trill would be lost from playback.
+- **Proposal, tried on the seven files outside the converter:** put the notes of an all-hidden voice with such lengths on a grid of 1/32 of a
+  quarter, each with the longest note value that fits, and fill with `<forward>`. All seven load and no note is dropped. Shortening
+  single notes without the grid is not enough (three files crash MuseScore). The price is a shift of at most 1/64 of a quarter for most
+  notes, and lengths that no longer equal NotePad's.
