@@ -173,6 +173,34 @@ class Sheet:
         """Expression `number` on a note (`ED`)."""
         entry.detail("ED", number, x, y, 0, 0x8000)
 
+    def drawn_hairpin(self, number: int, width: int, *, crescendo: bool) -> None:
+        """Shape expression `number`: a line from the open end to the tip at the origin and back.
+
+        The line is stored 360 wide and scaled, as Finale's own hairpins are."""
+        across = -360 if crescendo else 360
+        begin = width if crescendo else -width
+        frame = (min(begin, 0), 18, max(begin, 0), -18)
+        steps: list[tuple[str, tuple[int, ...]]] = [
+            ("so", (begin, 18, *frame, width * 1000 // 360, 500, 0, 0, 0)),
+            ("lw", (128,)),
+            ("sd", (18, 0)),
+            ("rl", (across, -36)),
+            ("rl", (-across, -36)),
+            ("st", ()),
+        ]
+        piece, shape = self.piece, 600 + number
+        piece.other("DO", number, shape, 0, 0, 0, 0, 0x0800)
+        piece.other("SD", shape, shape, shape, 0, 0, 0, 0)
+        codes = [(ord(code[0]) << 8 | ord(code[1]), len(data)) for code, data in steps]
+        piece.other("sL", shape, *(w for code, n in codes for w in (code, piece.pair(n, 0))))
+        numbers = [value & 0xFFFFFFFF for _, data in steps for value in data]
+        piece.other("sb", shape, *(w for value in numbers for w in piece.long(value)))
+
+    def drawn_mark(self, spot: Spot, number: int) -> None:
+        """Shape expression `number` at a place in a measure (`DY` with the shape flag)."""
+        staff, measure, at = spot
+        self.piece.add("DY", measure, number, at, -60, 0, 0, self.piece.pair(staff, 0x30))
+
     def sign(
         self, entry: Entry, number: int, char: int, *, y: int = 48, play: int = 0, font: int = 0
     ) -> None:

@@ -13,7 +13,14 @@ from dataclasses import replace
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.ir import Layout, PageGeometry, PageText, SystemGeometry
 
-__all__ = ["folded_bars", "multi_rests", "measure_widths", "read_layout", "system_ranges"]
+__all__ = [
+    "folded_bars",
+    "measure_spaces",
+    "measure_widths",
+    "multi_rests",
+    "read_layout",
+    "system_ranges",
+]
 
 _PERCENT = 100
 _UNSTRETCHED = 10_000
@@ -476,7 +483,7 @@ def _systems_per_page(
 def read_layout(document: EnigmaDocument) -> Layout | None:
     """The document's layout, or None when it records none."""
     page = _page(document)
-    spaces = _measure_spaces(document)
+    spaces = measure_spaces(document)
     systems = _without_stale(_systems(document), spaces)
     texts = tuple(
         PageText(
@@ -571,7 +578,7 @@ def multi_rests(document: EnigmaDocument) -> dict[int, int]:
     }
 
 
-def _measure_spaces(document: EnigmaDocument) -> dict[int, int]:
+def measure_spaces(document: EnigmaDocument) -> dict[int, int]:
     """Stored measure space per bar; the first bar of a multi-measure rest has the rest's own
     width (`XI`), the bars folded into it take none."""
     folded = folded_bars(document)
@@ -615,7 +622,7 @@ def measure_widths(document: EnigmaDocument, layout: Layout | None) -> dict[int,
     Only measures inside a system whose first and last measure the file fixes are given a width,
     and none for a system whose widths would overflow the page's text area.
     """
-    spaces = _measure_spaces(document)
+    spaces = measure_spaces(document)
     if layout is None:
         return {}
     out: dict[int, int] = {}

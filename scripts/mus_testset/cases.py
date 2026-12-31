@@ -401,6 +401,18 @@ def hairpins(s: Sheet) -> None:
 
 
 @case(measures=4)
+def drawn_hairpins(s: Sheet) -> None:
+    """Hairpins that are drawings: one bent line with the tip left and right."""
+    for measure in range(1, 5):
+        s.play(1, measure, "C5:4 D5:4 E5:4 F5:4")
+    s.drawn_hairpin(41, 250, crescendo=True)
+    s.drawn_hairpin(42, 250, crescendo=False)
+    s.drawn_mark((1, 1, 0), 41)
+    s.drawn_mark((1, 2, 3072), 42)
+    s.expect("wedge", "m1.s1@0 crescendo", "m1.s1@2 stop", "m2.s1@1 diminuendo", "m2.s1@3 stop")
+
+
+@case(measures=4)
 def lines(s: Sheet) -> None:
     """Octave line, trill line, dashed and solid lines, a line with a hook."""
     for measure in range(1, 5):

@@ -682,6 +682,7 @@ of 400 files.
    It was set by hand and lies a little beside the beat; NotePad writes it, rounded to
    its divisions, as `<offset>`.
 9. What it plays: section 7.9.
+10. A `DO` is a drawing. Many are hairpins: section 7.4.2.
 
 The character `U` or `u` of a music font used as an expression is a fermata: NotePad
 puts one on the nearest note or rest in 772 of 781 such measures (next measure: 41 of
@@ -718,6 +719,34 @@ Then:
 
 (The byte 0x8D is a second sforzato whose abbreviation is not known.) Texts such as
 `cresc.`, `dolce` or `subito p` are words.
+
+#### 7.4.2 Drawn hairpins
+
+A `DO` names a drawing: `SD` gives the instruction list `sL` and the data list `sb`, and each
+instruction takes the next `dataCount` numbers. The two letters of an instruction are one word, so
+a little-endian file stores them the other way round. Those a hairpin needs:
+
+| instruction | data | meaning |
+|---|---|---|
+| `so` | x, y of the first point; left, top, right, bottom of the frame; scale x, scale y in thousandths; 3 more | start of an object |
+| `rm` | dx, dy | move without drawing |
+| `rl` | dx, dy | draw a line; times the scale |
+| `st` | | draw the lines so far |
+
+Others: `lw` line width, `sd` dash, `re` rectangle, `el` ellipse, `sf` font, `dc` character, `sg`
+gray, `fs` fill, `sr` / `er` a group. Objects with lines of length 0 only mark the origin.
+
+**Hairpin:** two strokes from one point (the tip) with nearly the same width and opposite heights,
+either one bent line (`rl 360,-36  rl -360,-36`) or two objects. Tip at the right: diminuendo;
+at the left: crescendo. The playback curve of the same `DO` (flag 0x2000, `XS`, whose shape
+rises or falls) agrees with this in 8,910 of 8,918 marks that have both; the other 8 are one mark in eight files.
+About 9,000 marks in some 600 files, nearly half without playback. NotePad 2012 exports none.
+
+**Place:** the origin of the drawing stands at the marking's position (7.4, 8; on a note: at the
+note, moved by `ED` x). The hairpin runs from x + left to x + right in EVPU, counted along the
+system with the drawn widths of its measures, and each end is that share of the measure it
+falls in. Test: of about 4,550 hairpins 68 have a dynamic of the same staff inside them; moved by
+200 EVPU to the right 669, to the left 379.
 
 **Tremolo between two notes.** There is no record for it. Two notes of a short value (16th, 32nd)
 stand in a tuplet that stretches them to the length of the tremolo (`TP` 1 x 256 in the time of
@@ -1251,7 +1280,7 @@ Kind music, status partly. 7247 files. Record 12 bytes. Key: cmper = value of a 
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | shape | SD number that steers the playback | exists in SD: 79,606 of 79,817 |
+| 0 | 2 | u16 | shape | SD number of the curve that steers the playback; it rises for a crescendo and falls for a diminuendo | exists in SD: 79,606 of 79,817 |
 
 Words 1 to 3 vary and are not known. Words 1 to 3 (bytes 1, 1, 4, 13, 1 mostly) are not known. 2012 tag 136: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 7220 files).
 
@@ -3452,8 +3481,8 @@ only where an assignment names them. Entry counts include entries no frame reach
 | class | rows |
 |---|---|
 | exported | 183 |
-| exported in part | 22 |
-| (a) no MusicXML form, or only a link between records | 24 |
+| exported in part | 23 |
+| (a) no MusicXML form, or only a link between records | 23 |
 | (b) meaning not known | 40 |
 | (c) playback detail MuseScore ignores | 27 |
 | (d) layout or look, goal 3 | 78 |
@@ -3585,7 +3614,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `IX` (others) | durationBottom (+42) | 806 | c | playback detail |
 | `IX` (others) | velocityTop (+44) | 867 | c | playback detail |
 | `IX` (others) | velocityBottom (+46) | 866 | c | playback detail |
-| `DO` (others) | shape (+0) | 1264 | a | the drawing of a shape marking; only its playback is written |
+| `DO` (others) | shape (+0) | 1264 | part | `wedge` where the drawing is a hairpin; other drawings are left out |
 | `DO` (others) | value (+4) | 1264 | part | `sound` for the playback types of 7.9 |
 | `DO` (others) | flags (+10), bits 0x1 (16), 0x2 (623), 0x20 (13), 0x40 (13), 0x80 (13), 0x2000 (434) | 623 | part | playback type and shape flag: `sound` |
 | `DO` (others) | flags (+10), bits 0x100 (5), 0x400 (1), 0x1000 (3) | 5 | b | meaning not known |
