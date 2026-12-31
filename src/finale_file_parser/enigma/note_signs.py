@@ -93,6 +93,9 @@ _SIDE_BELOW = 3
 _ABOVE_USES_ALT = 0x2000
 _MAIN_IS_SHAPE = 0x02
 _ALT_IS_SHAPE = 0x04
+_ACROSS_THE_NOTE = 48
+"""EVPU a sign has to be moved to stand on the other side of its note: the height of the notehead
+and the usual gap beyond it, a space each. Moved less, it lies over the note it belongs to."""
 _DOWN_FORMS = {117: "inverted", 118: "down", 232: "down"}
 
 
@@ -109,6 +112,7 @@ class _Definition:
 class _Stem:
     up: bool
     rest: bool
+    frozen: bool = False
 
 
 def note_signs_by_entry(document: EnigmaDocument) -> dict[int, tuple[Sign, ...]]:
@@ -142,9 +146,10 @@ def _placement(definition: _Definition, stem: _Stem, offset: int, fermata: bool)
     """`above` or `below`.
 
     Sides 2 and 3 are fixed (99 % of NotePad's placements). Sides 0 (notehead) and 1 (stem)
-    follow the stored stem direction, which Finale recomputes unless it is frozen. A negative
-    distance in the assignment (`IM` +6) puts the sign across the note, on the other side;
-    only a fermata that would be above stays there."""
+    follow the stored stem direction, which Finale recomputes unless it is frozen
+    (`enigma.stems` corrects that). A negative distance in the assignment (`IM` +6) that is long
+    enough puts the sign across the note, on the other side; a fermata crosses at once, but
+    one that would be above stays there."""
     side = definition.flags & _SIDE_BITS
     if side == _SIDE_ABOVE:
         return "above"
@@ -155,7 +160,8 @@ def _placement(definition: _Definition, stem: _Stem, offset: int, fermata: bool)
     if stem.rest:
         return "above"
     above = stem.up if side == _SIDE_STEM else not stem.up
-    if offset < 0 and not (fermata and above):
+    crosses = (offset < 0 and not above) if fermata else offset <= -_ACROSS_THE_NOTE
+    if crosses:
         above = not above
     return "above" if above else "below"
 
@@ -182,6 +188,11 @@ def _signs(definition: _Definition, stem: _Stem, offset: int) -> list[Sign]:
     entries = _TABLE.get(named & _LOW_BYTE, ())
     if definition.text_font and named & _LOW_BYTE not in _FINGERINGS:
         return []
+    by_stem = ""
+    if definition.flags & _SIDE_BITS in (_SIDE_NOTEHEAD, _SIDE_STEM) and not (
+        stem.rest or stem.frozen
+    ):
+        by_stem = "up" if stem.up else "down"
     out = []
     for kind, name, text in entries:
         form = ""
@@ -192,7 +203,16 @@ def _signs(definition: _Definition, stem: _Stem, offset: int) -> list[Sign]:
             down = placement == "below" or (not placement and drawn & _LOW_BYTE in _DOWN_FORMS)
             form = "down" if down else "up"
         side = "" if kind in ("fermata", "arpeggiate") else placement
-        out.append(Sign(kind=kind, name=name, placement=side, type=form, text=text))
+        out.append(
+            Sign(
+                kind=kind,
+                name=name,
+                placement=side,
+                type=form,
+                text=text,
+                by_stem=by_stem if side else "",
+            )
+        )
     return out
 
 
@@ -204,6 +224,7 @@ def _stem(record: Record) -> _Stem:
     return _Stem(
         up="upStem" in record.fields,
         rest=record.fields.get("numNotes") == "0" or "positionedRest" in record.fields,
+        frozen="freezeStem" in record.fields,
     )
 
 

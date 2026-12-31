@@ -62,6 +62,7 @@ from finale_file_parser.enigma.playback import with_instruments
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
 from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
+from finale_file_parser.enigma.stems import with_drawn_sides
 from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
 from finale_file_parser.enigma.text import file_info, staff_names
 from finale_file_parser.enigma.timesig import (
@@ -406,6 +407,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         )
         for staff in staves
     ]
+    parts = [with_drawn_sides(part) for part in parts]
     parts = with_instruments(parts, staves, document, drums)
     layout = read_layout(document)
     parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]

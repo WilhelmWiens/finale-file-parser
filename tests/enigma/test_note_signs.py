@@ -70,19 +70,20 @@ def signs(main: int, **kwargs: object) -> tuple[Sign, ...]:
 
 
 @pytest.mark.parametrize(
-    ("side", "entry", "placement"),
+    ("side", "entry", "placement", "by_stem"),
     [
-        (ABOVE, (), "above"),
-        (BELOW, ("upStem",), "below"),
-        (NOTEHEAD, ("upStem",), "below"),
-        (NOTEHEAD, (), "above"),
-        (STEM, ("upStem",), "above"),
-        (STEM, (), "below"),
+        (ABOVE, (), "above", ""),
+        (BELOW, ("upStem",), "below", ""),
+        (NOTEHEAD, ("upStem",), "below", "up"),
+        (NOTEHEAD, (), "above", "down"),
+        (STEM, ("upStem",), "above", "up"),
+        (STEM, (), "below", "down"),
+        (STEM, ("freezeStem",), "below", ""),
     ],
 )
-def test_the_side_rule(side: int, entry: tuple[str, ...], placement: str) -> None:
+def test_the_side_rule(side: int, entry: tuple[str, ...], placement: str, by_stem: str) -> None:
     assert signs(46, side=side, entry=entry) == (
-        Sign("articulation", "staccato", placement=placement),
+        Sign("articulation", "staccato", placement=placement, by_stem=by_stem),
     )
 
 
@@ -152,3 +153,8 @@ def test_only_fixed_stems_are_read(flags: tuple[str, ...], stem: str) -> None:
 def test_another_sign_does_not_stand_in_for_a_shape() -> None:
     assert signs(112, alt=46, side=BELOW, play=2) == ()
     assert signs(94, alt=118, side=BELOW, play=2)[0].type == "down"
+
+
+@pytest.mark.parametrize(("distance", "placement"), [(-20, "above"), (-90, "below")])
+def test_a_sign_crosses_the_note_only_when_moved_past_it(distance: int, placement: str) -> None:
+    assert signs(46, side=NOTEHEAD, offset=distance)[0].placement == placement

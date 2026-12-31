@@ -241,6 +241,10 @@ class Sign:
     text: str = ""
     """A fingering's digit, a tremolo's number of strokes."""
 
+    by_stem: str = ""
+    """`up` or `down`: the stem `placement` was worked out with, where the side goes by the stem
+    and the file does not fix it. "" where the side stands."""
+
 
 class SlurEnd(NamedTuple):
     """One end of a slur on an event."""

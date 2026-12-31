@@ -2902,3 +2902,14 @@ with no entries, the only such case in the collection; Finale's file does hold t
   end of the music is put at the end.
 - **Not copied:** NotePad writes the number of a velocity curve (`XS`) as if it were a velocity (1,534 of the 1,544 it has
   and we do not, in 2,032 files). Played, those notes would be almost silent.
+
+## 2026-12-31 — DECIDED: signs follow the stem that is drawn (goal 2, lyrics 3)
+
+- `IX` puts a sign on the notehead or stem side. The stem bit stored with an entry is only true where it is frozen, so the
+  direction is worked out as Finale draws it: layers with visible notes beside each other up and down, voice 2 down, grace
+  notes up, else by the note of the beam group farthest from the middle line. Of 20,250 notes in 40 files 37
+  differ from the stems NotePad writes.
+- **Across the note:** a stored distance of -48 EVPU or less puts a sign on the other side. Measured on staccato, accent and
+  tenuto with the notehead rule: from -1 to -47, 427 of 438 stay; at -72 or less, 929 of 995 cross; between, 104 of 157 cross. Before,
+  every negative distance crossed.
+- Fermatas keep their own rule.
