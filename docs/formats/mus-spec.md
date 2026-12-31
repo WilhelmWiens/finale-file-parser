@@ -758,6 +758,18 @@ is drawn with the length of both (here a half); the beams in the mask of `UE`/`D
 strokes, the others run from stem to stem. NotePad writes `<tremolo type="start">` and `stop` with
 that number of strokes on all 53 such pairs (5 files).
 
+#### 7.4.3 Drawn numbers and words
+
+A drawing with `dc` instructions writes characters (low byte of the number, in the font `sf` names).
+
+- **In a frame** (`re`, or at least four drawn lines, or `el`) one or two of them are a rehearsal mark,
+  as with a framed text (`De`): 1,228 marks, nearly all numbers, in 232 files. In 184 of 186 files with
+  three or more the numbers rise from the start of the piece to its end.
+- **Without a frame** a word of three or more characters is words: `cresc.`, 43 marks in 18 files.
+
+NotePad 2012 exports none of them. The other drawings (about 1,600 marks: single lines, two lines that
+are no hairpin, ellipses, filled curves, music signs) have no certain meaning and are left out.
+
 ### 7.5 Barlines, repeats, shapes
 
 1. `MS(m)` flags say which of `BR(m)` (backward repeat), `ES(m)`, `EE(m)`,

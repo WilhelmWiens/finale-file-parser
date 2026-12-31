@@ -65,6 +65,7 @@ from finale_file_parser.enigma.document import (
     field_int,
 )
 from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin
+from finale_file_parser.enigma.drawn_labels import drawn_label
 from finale_file_parser.enigma.drum_staves import drum_records, has_one_line
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.models import CorruptScoreError
@@ -3135,7 +3136,11 @@ def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRe
             shapes = _ENCLOSURES.get(flags & 0xF, ("", ""))
             fields["enclosure"] = shapes[bool(flags & _DE_EQUAL_SIDES)] if drawn else ""
     if tag == "shapeExprDef":
-        found = drawn_hairpin(_shape_drawing(rows, _u16(record.payload, 0, order)))
+        drawing = _shape_drawing(rows, _u16(record.payload, 0, order))
+        label = drawn_label(drawing)
+        if label is not None:
+            fields["drawnText"], fields["drawnFrame"] = label.text, label.frame
+        found = drawn_hairpin(drawing)
         if found is not None:
             fields["hairpin"] = found.kind
             fields["hairpinLeft"], fields["hairpinRight"] = str(found.left), str(found.right)

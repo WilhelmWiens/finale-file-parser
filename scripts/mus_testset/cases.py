@@ -412,6 +412,21 @@ def drawn_hairpins(s: Sheet) -> None:
     s.expect("wedge", "m1.s1@0 crescendo", "m1.s1@2 stop", "m2.s1@1 diminuendo", "m2.s1@3 stop")
 
 
+@case(measures=3)
+def drawn_texts(s: Sheet) -> None:
+    """Characters that are drawings: a number in a frame is a rehearsal mark, a word is words."""
+    s.drawn_text(41, "7", framed=True)
+    s.drawn_text(42, "cresc.", framed=False)
+    s.drawn_text(43, "x", framed=False)
+    s.drawn_mark((1, 1, 0), 41)
+    s.drawn_mark((1, 2, 2048), 42)
+    s.drawn_mark((1, 3, 0), 43)
+    for measure in (1, 2, 3):
+        s.play(1, measure, "C5:2 D5:2")
+    s.expect("rehearsal", "m1.s1@0 7")
+    s.expect("words", "m2.s1@2 cresc.")
+
+
 @case(measures=4)
 def lines(s: Sheet) -> None:
     """Octave line, trill line, dashed and solid lines, a line with a hook."""
