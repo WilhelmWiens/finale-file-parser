@@ -2889,3 +2889,6 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Marks on every staff** are hidden by `IS` byte 23 bit 0x08 alone; bit 0x02 is only for text repeats.
 - **The first bar of a multi-measure rest is as wide as the rest** (`XI` word 0), not as its own `MS` width.
 - **A command left open at the end of a text** (`...^lyrics`) is not text.
+- **Parentheses as articulations:** a note with both `(` and `)` gets a notehead in parentheses, where NotePad writes two texts
+  one on the other; that is what the signs show. A single one, or the pair on a rest, and the small `3` are words at the note.
+- **Chord roots:** the degree has five bits and counts on past the octave (modulo 7).

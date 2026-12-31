@@ -1767,6 +1767,7 @@ def _append_event(
     for harmony in event.harmonies:
         _append_harmony(element, harmony, staff)
     _append_expression_list(element, event.expressions, staff)
+    _append_sign_words(element, event, staff)
     if event.is_rest:
         _append_note(element, event, voice, divisions, pitch=None, chord=False, staff=staff)
         return
@@ -1806,6 +1807,24 @@ def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = N
         ET.SubElement(degree, "degree-alter").text = str(alter)
         ET.SubElement(degree, "degree-type").text = role
     _put_staff(node, staff)
+
+
+def _in_parentheses(event: Event) -> bool:
+    """Whether a note carries both `(` and `)`: they enclose its head."""
+    texts = {sign.text for sign in event.signs if sign.kind == "words"}
+    return not event.is_rest and {"(", ")"} <= texts
+
+
+def _append_sign_words(element: ET.Element, event: Event, staff: int | None) -> None:
+    """The signs of a note that MusicXML has no element for, as words over or under it."""
+    enclosed = _in_parentheses(event)
+    for sign in event.signs:
+        if sign.kind != "words" or (enclosed and sign.text in ("(", ")")):
+            continue
+        direction = ET.SubElement(element, "direction", placement=sign.placement or "above")
+        kind = ET.SubElement(direction, "direction-type")
+        ET.SubElement(kind, "words").text = sign.text
+        _put_staff(direction, staff)
 
 
 def _append_note(
@@ -1900,9 +1919,12 @@ def _append_note(
                 ET.SubElement(modification, "normal-dot")
     if event.stem and pitch is not None:
         ET.SubElement(note, "stem").text = event.stem
-    if pitch is not None and pitch.notehead:
+    enclosed = pitch is not None and _in_parentheses(event)
+    if pitch is not None and (pitch.notehead or enclosed):
         head = ET.SubElement(note, "notehead")
-        head.text = pitch.notehead
+        head.text = pitch.notehead or "normal"
+        if enclosed:
+            head.set("parentheses", "yes")
         if pitch.notehead_filled is not None:
             head.set("filled", "yes" if pitch.notehead_filled else "no")
     # <staff> follows the notehead elements and precedes <beam>.
@@ -1925,6 +1947,7 @@ def _append_note(
     wavy = () if chord else event.wavy_lines
     drawn_fermatas = () if chord else event.fermatas
     tuplets = () if chord else event.tuplets
+    signs = tuple(sign for sign in signs if sign.kind != "words")
     drawn = (signs, slurs, ornaments, wavy, drawn_fermatas, tuplets)
     if tie_start or tie_end or arpeggio or slides or any(drawn):
         notations = ET.SubElement(note, "notations")

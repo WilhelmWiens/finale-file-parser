@@ -226,7 +226,7 @@ class Sign:
 
     kind: str
     """`articulation`, `technical`, `ornament`, `fermata`, `arpeggiate` or `dynamic`: the
-    MusicXML `<notations>` group."""
+    MusicXML `<notations>` group; `words` for a sign that is only text (`(`, `)`, a small `3`)."""
 
     name: str
     """The MusicXML element (`staccato`, `up-bow`, `tremolo`, `mf`, ...)."""

@@ -102,3 +102,31 @@ def test_a_hard_space_is_an_elision() -> None:
         ("syllabic", "begin"),
         ("text", "und"),
     ]
+
+
+def _word(text: str) -> Sign:
+    return Sign("words", "words", placement="below", text=text)
+
+
+def test_two_parentheses_on_a_note_enclose_its_head() -> None:
+    chord = (Pitch("C", 4, 0), Pitch("E", 4, 0))
+    out = notes_of(note(pitches=chord, signs=(_word("("), _word(")"))))
+    heads = [n.find("notehead") for n in out]
+    assert [(h.text, h.get("parentheses")) for h in heads if h is not None] == [
+        ("normal", "yes")
+    ] * 2
+    assert all(n.find("notations") is None for n in out)
+
+
+def test_a_sign_without_an_element_is_words_before_its_note() -> None:
+    measure = Measure(number=1, voices=(Voice(number=1, events=(note(signs=(_word("3"),)),)),))
+    score = Score(parts=(Part(id="P1", name="A", measures=(measure,)),))
+    bar = ET.fromstring(to_musicxml(score)).find("part/measure")
+    assert bar is not None
+    tags = [child.tag for child in bar]
+    assert tags.index("direction") < tags.index("note")
+    direction = bar.find("direction")
+    assert direction is not None
+    assert direction.get("placement") == "below"
+    assert direction.findtext("direction-type/words") == "3"
+    assert bar.find("note/notehead") is None

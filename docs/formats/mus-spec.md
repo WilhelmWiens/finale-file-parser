@@ -619,6 +619,8 @@ text font NotePad writes the letters as words, not as an articulation. Character
 | 249 | accent and staccato | 34 |
 | 178 / 179 | up-bow / down-bow | 4,553 / 4,410 |
 | 85 `U`, 117 `u` | fermata, upright / inverted | 3,857, 110 |
+| 40 `(`, 41 `)` | parentheses at the note, no MusicXML element; NotePad writes them as words, 144 of 148 (25 files) |
+| 163 | small 3 at the note, words `3` in NotePad (5 files) |
 | 33 `!`, 64 `@`, 190 | tremolo, 1 / 2 / 3 strokes | 1,081, 665, 635 |
 | 103 `g` | arpeggio (on every note of the chord) | 874 |
 | 217 | trill | 236 |
@@ -769,6 +771,7 @@ that staff and measure:
 - **Page text over the music:** NotePad exports a block set from the top margin as the
   words of a measure if its top lies at or below the top line of the page's first staff
   and above the top line of its last staff (7.8, vertical places). All others are credits.
+  A block for every page (`pT(0)`, `HS(0)`) is always a credit.
   306 of 306 blocks between the two lines are words, about 4,413 of 4,417 outside are
   credits. The measure is the one whose start (left end, top line of the staff) is
   nearest to the block's left top corner; measures folded into a multi-measure rest are

@@ -71,11 +71,15 @@ _TABLE: dict[int, tuple[tuple[str, str, str], ...]] = {
     236: _one("dynamic", "fff"),
     234: _one("dynamic", "fp"),
     **{code: _one("technical", "fingering", chr(code)) for code in range(48, 54)},
+    40: _one("words", "words", "("),
+    41: _one("words", "words", ")"),
+    163: _one("words", "words", "3"),
 }
 """Music-font character (low byte of `charMain`) -> (kind, MusicXML element, text).
 
 Each row but 77 (the other mordent glyph, seen on no note) is what Finale NotePad 2012 writes for
-notes carrying that character; the counts are in the spec, 7.3."""
+notes carrying that character; the counts are in the spec, 7.3. MusicXML has no element for the
+last three: NotePad writes them as words at the note."""
 
 SIGN_CHARACTERS = frozenset(_TABLE)
 
