@@ -62,8 +62,9 @@ from finale_file_parser.enigma.playback import with_instruments
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
 from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
+from finale_file_parser.enigma.staff_measures import staff_keys, staff_times
 from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
-from finale_file_parser.enigma.text import file_info, staff_names
+from finale_file_parser.enigma.text import StaffNames, file_info, staff_names
 from finale_file_parser.enigma.timesig import (
     PrintedTime,
     printed_time_signatures,
@@ -315,6 +316,8 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     expressions = expressions_by_measure(document, set(staves))
     keys = effective_keys(document)
     unkeyed = unkeyed_staves(document)
+    own_keys = staff_keys(document)
+    own_times = staff_times(document, printed_times)
     numbers = _measure_numbers(keys, cells)
     labels = measure_labels(document, numbers)
     mid_clefs = mid_measure_clefs(document)
@@ -379,9 +382,15 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     number=number,
                     previous=numbers[index - 1] if index else None,
                     cells=cells,
-                    keys=dict.fromkeys(keys, 0) if staff in unkeyed else keys,
-                    signatures=signatures,
-                    printed_times=printed_times,
+                    keys=dict.fromkeys(keys, 0)
+                    if staff in unkeyed
+                    else _of_staff(keys, own_keys, staff),
+                    signatures=_of_staff(
+                        signatures,
+                        {place: time.signature for place, time in own_times.items()},
+                        staff,
+                    ),
+                    printed_times=_of_staff(printed_times, own_times, staff),
                     time_hidden=staff in no_time,
                     label=labels.get(number, (None, True)),
                     clef_table=clef_table,
@@ -426,6 +435,12 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         layout=layout,
         metadata={k: v for k, v in info.items() if k not in _SCORE_INFO},
     )
+
+
+def _of_staff[T](shared: dict[int, T], own: dict[tuple[int, int], T], staff: int) -> dict[int, T]:
+    """What holds in each measure on `staff`: its own value where it has one."""
+    mine = {measure: value for (at, measure), value in own.items() if at == staff}
+    return {**shared, **mine} if mine else shared
 
 
 def _clef_octaves(
@@ -680,7 +695,7 @@ def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, .
     position and belongs in its own slice.
     """
     at = {part_id: index for index, part_id in enumerate(part_ids)}
-    named = staff_names(document)
+    named, literal = staff_names(document), staff_names(document, literal=True)
     out: list[PartGroup] = []
     for group in staff_groups(document):
         ids = [f"P{staff}" for staff in group.staves]
@@ -695,18 +710,23 @@ def _groups(document: EnigmaDocument, part_ids: list[str]) -> tuple[PartGroup, .
                 name=group.name,
                 abbreviation=group.abbreviation,
                 name_shown=not group.name_hidden,
-                # NotePad 2012 writes a brace pair as one two-staff part when the second staff
-                # has no name of its own, and as two parts when both are named (55 of 63 corpus
-                # pairs against 8 of 63, the 8 all a choir SA / TB or Vokal / strings pair).
+                # NotePad 2012 writes a brace pair as two parts when both staves print a name (162
+                # of 163 pairs in 7,395 files) and as one two-staff part otherwise (662 of 672).
                 one_part=(
                     group.symbol == "brace"
                     and len(group.staves) == 2
-                    and group.staves[1] not in named
-                    and not group.last_staff_named
+                    and not (
+                        _prints_name(literal, group.staves[0])
+                        and (_prints_name(named, group.staves[1]) or group.last_staff_named)
+                    )
                 ),
             )
         )
     return tuple(out)
+
+
+def _prints_name(names: dict[int, StaffNames], staff: int) -> bool:
+    return staff in names and not names[staff].hidden
 
 
 _AT_START = Fraction(1, 16)

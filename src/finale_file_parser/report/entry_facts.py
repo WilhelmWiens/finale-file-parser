@@ -27,6 +27,7 @@ from finale_file_parser.enigma.key import decode_key
 from finale_file_parser.enigma.location import effective_keys
 from finale_file_parser.enigma.music import Note, NoteValue, read_entry
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
+from finale_file_parser.enigma.staff_measures import staff_keys
 from finale_file_parser.errors import FinaleFileError
 
 __all__ = [
@@ -633,8 +634,9 @@ def build_entry_index(doc: EnigmaDocument) -> dict[str, EntryFacts]:
     placements, unresolved = placements_by_entry(doc)
     try:
         keys = effective_keys(doc)
+        own_keys = staff_keys(doc)
     except FinaleFileError as error:
-        keys = {}
+        keys, own_keys = {}, {}
         unresolved.setdefault(DOCUMENT_KEY, []).append(
             f"no key could be resolved for this document, so no note can be spelled: "
             f"{type(error).__name__}: {error}"
@@ -650,6 +652,8 @@ def build_entry_index(doc: EnigmaDocument) -> dict[str, EntryFacts]:
         places = tuple(placements.get(entnum, ()))
         first = places[0] if places else None
         key_raw = keys.get(first.measure) if first and first.measure is not None else None
+        if first and first.staff is not None and first.measure is not None:
+            key_raw = own_keys.get((first.staff, first.measure), key_raw)
         transposition = (
             transpositions.get(first.staff) if first and first.staff is not None else None
         )

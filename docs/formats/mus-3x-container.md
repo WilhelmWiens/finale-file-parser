@@ -75,66 +75,17 @@ running number that rises with the order the holds were made** (not a measure or
 file with 68 frames). Words 2 and 4 were 0 in the sample; their meaning is unknown. Unlike 2001-2005 (up to
 four layer slots at `+4`/`+6`) a 3.x hold **names layer 1 only**; the reader sets `frame1` and nothing else.
 Evidence: the sample's holds `(m, 0, 0, 0, 0)` and `(0, 3, 0, 0, 0)`; piece 5373 with 446 frames of which 221
-are named. Every other frame is found by the rules below.
+are named. The others are named by `LL` rows.
 
-`_rows_document` applies them in this order, each only to holds still without a frame. A hold naming a
-frame with no `FR` row is dropped; holds on staff 32767 and past the last measure are dead data and dropped
-(*DECISIONS 2026-12-14, "frame holds and chains are repaired only where a file would be refused"*).
+**`LL(n, k)`** (details) belongs to the hold whose creation number (`GF` word 3) is `n`; `k` = 1 to 3 is layer
+`k + 1`, and `k` = 0 is all zeros. The row has the shape of a hold: word 0 the frame, word 1 the clef, word 3 `n` again, word 4
+0x0200. A hold with word 0 = 0 and such rows has music in its later layers only.
 
-1. **Unnamed file** (`_UNNAMED_FRAMES`): every hold has word 0 = 0, on one staff, with exactly one `FR` per
-   hold, and the file would otherwise be refused: frame *k* is the *k*-th hold's measure (the frame equals
-   the measure in 415 of 428 pairs, the rest pickup and complement). No oracle.
-   *(2026-12-14, "frame holds and chains are repaired ...")*
-2. **Frame = measure** (`_FRAME_IS_MEASURE`): a hold with word 0 = 0 on a staff whose named holds all read
-   frame *m* in measure *m* takes the unclaimed frame *m* if its entries sum to the measure. One file
-   (piece 3932). *(2026-12-14, "a frameless 3.x hold takes frame = measure ...")*
-3. **Creation order** (`_CREATION_ORDER`): frameless holds with a word 3, sorted by it, between two anchors
-   (holds that do name a frame) take the frames just below the next anchor, one each; an anchor's own
-   layer-2 frame is the one after it. A frame is accepted only if it exists, no hold has it and its entries
-   fill the measure (a pickup fits by start time + length; the piece's last measure by at least three
-   quarters). Extras: an anchor with no word 3 is tried at its staff's last number and kept only if that
-   places more holds; after a staff's last anchor the run continues one frame further (layer 2) only when
-   the last two anchors lie in neighbouring measures two frames apart; a run of one staff that does not fit
-   below an anchor is tried alone; a run between two anchors of one staff more than twice its length apart is
-   left unplaced; a word 0 naming a frame the file lacks is stale, not a wall. Three files read closely
-   (piece 116, piece 2992, piece 3202) use frames 1-91 and 1-68 up exactly.
-   *(2026-12-15, "frameless 3.x holds take frames in creation order"; 2026-12-17, "more 3.x frames placed by
-   creation order ...")*
-4. **Layout order** (`_LAYOUT_ORDER`): in a file whose frames were made measure by measure (or staff by
-   staff), the longest rising run of named word-0 values (at least 20 holds) is the line; frameless holds
-   between two neighbours on it take the free frames between them when frames and holds are as many and
-   each fits its measure; a hold off the line followed by frameless holds of its staff takes the free
-   frames right after it. One file (piece 2691, 16 staves, 710 frames; 15 of 15 sampled measures agree
-   with NotePad). *(2026-12-18, "3.x frames by layout order, hidden staves ...")*
-5. **Later layers** (`_LATER_LAYERS`): frames no hold names are second and third layers, stored as the
-   hold's `frame2`..`frame4`.
-   - *`LL` rows name them* (`_layers_by_links`, tried first). Details row `LL(n, k)`: `n` = the hold's creation
-     number (`GF` word 3), `k` = 0..3 (k = 0 is all zeros); word 0 is the frame of the hold's `k`-th later
-     layer, word 3 repeats `n`, word 4 is 0x0200 like the hold's. 164 of 606 files of the NotePad sets have
-     them (11,965 rows, word 3 = `n` in all). A frame a hold already has, a frame two holds claim and a number
-     two holds share are not taken from `LL`; the readings below stay as the fallback for holds with no row.
-     *(2026-12-21, "later layers are named by `LL` rows")*
-   - *Gate.* Read only when the free frames are about one per hold (0.85-1.15 of the holds, or of the holds
-     of staves with no layer-1 frame at all), or a single staff of four or more framed holds has between half
-     and all as many free frames (its layer starts late). Only staves the score's `IU(0)` list shows count
-     (every staff again if that does not add up); when the holds of one subset of staves equal the free
-     frames, only they take layers (`_staves_filling`).
-   - *Alignment* (`_align_layers`). In each of four orders of the holds (measure order; per staff in word-3
-     order, the staff whose frames come first first; word 3 over all staves; order of the holds' first
-     frames) the holds and free frames are aligned monotonically, skipping holds without a later layer
-     and stale frames on either side, maximising `_layer_fit`: 8 for a frame as long as the hold's first
-     frame, 4 for one at least half as long, +1 for the same rhythm (a hold with no first frame also takes a
-     pickup frame). A fifth reading takes blocks copied at a fixed distance from the layer-1 frames
-     (`_layers_by_shift`, distance 42 in piece 5500). The reading with the best summed fit wins;
-     a tie keeps the earlier one.
-   - *Remaining fitted threshold.* With fewer free frames than 0.9 of the usable holds the older cursor
-     (`_later_layers_plain`) is used instead; fitted to piece 6697 (79 frames, 90 holds)
-     and one piano file (142 / 163), where the alignment was worse.
-   - *Evidence.* Matching the melodic intervals of NotePad's second voice with the frames
-     (piece 5409, piece 6697, piece 5500); pitch mean of the r2 set 0.932 -> 0.968.
-   *(2026-12-15, "unnamed frames of a 3.x file are later layers ..."; 2026-12-17, "later layers follow word 3
-   within a staff ..."; 2026-12-18, "3.x frames by layout order, hidden staves, short layer frames, mirrored
-   copies ..."; 2026-12-19, "later layers of a 3.x file by alignment ...")*
+Nothing has to be inferred. Of 1,426 files of 3.5, 3.7 and 97, 1,405 have every frame named by a hold or a row; in the
+other 21 the frames left over (1 to 168) are remains of deleted music, which NotePad does not export either. No
+number is shared by two holds. A hold naming a frame with no `FR` row is dropped; holds on staff 32767 and past the last
+measure are dead data and dropped (*DECISIONS 2026-12-14*). Earlier versions of the reader placed unnamed frames by
+creation order, layout order, chains and rhythm; all of that was removed on 2026-12-31 (*DECISIONS, "goal 2, rest 3"*).
 
 ### 4.2 `FR` (frame) and the entry chain
 
@@ -204,8 +155,8 @@ one space (the broken text goes to `<part-name-display>`), a trailing `^lyrics` 
   no-symbol group only with the barline bit.
 
 The evidence for both is the 2001-2005 and 3.x files together (about 600 exports; groups 176 of 176 /
-243 of 249); no 3.x-only count was made. Group reading is little-endian only (the barline flag byte was
-not checked on a big-endian file). *(2026-12-18, "a 2001-2005 file without NG records keeps its staff
+243 of 249); no 3.x-only count was made. A big-endian file is read by the same words, on
+generated data only. *(2026-12-18, "a 2001-2005 file without NG records keeps its staff
 groups in the instrument list"; 2026-12-19, "part groups and part names ...")*
 
 ### 4.7 Instrument list `IU`, part order
@@ -314,7 +265,7 @@ No `AC` (tempo) record was found in the surveyed 3.x files.
   cases apart.
 - **Meaning unknown.** `GF` words 2 and 4; `IS+13`; `IS+22` other bits; `IS+23` bits 0x02/0x08; why
   NotePad shows 144 where about 22 files store other margins.
-- **Big-endian 3.x.** One empty template only; group, repeat and hairpin reading are little-endian only.
+- **Big-endian 3.x.** One empty template only; groups, repeats and hairpins are read in the file's byte order, tested on generated data.
 - **3.5 files with no `PS`/`SS`** (piece 1939, piece 4064): NotePad lays out its own page; we write no
   page and no breaks.
 - **Pages.** Not inferred for 3.x files of two or more staves. MuseScore's taller systems give other page

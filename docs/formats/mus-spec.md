@@ -384,8 +384,10 @@ set, reading it leaves 58 staff measures different, ignoring it 1,241. Over all
 files 828 of 943,000 staff measures still differ, mostly a 3.5, 97 or 98 file in
 which NotePad keeps 4/4; cause not known.)
 
-**Per staff.** `FL(staff, measure)` with flag 0x0400 replaces count and length for
-one staff.
+**Per staff.** `FL(staff, measure)` replaces the signature for one staff in this one
+measure: count and length with flag 0x0400 if the staff has `IS` offset 22 bit 0x4000,
+the key with flag 0x0800 if it has bit 0x8000. Without the staff's bit the row is a
+leftover and must be ignored.
 
 ### 5.6 Clefs
 
@@ -548,8 +550,8 @@ Each step below names the record to read next. Field offsets are in section 8.
    carries CNTLRBIT.
 6. Entries that no frame reaches are stale copies of deleted music. Ignore them.
 
-In 3.x files a `GF` record names only layer 1, and often not even that; how to
-find the other frames is in 7.2.1.
+In 3.x files a `GF` record names only layer 1; the records of the other layers are
+in 7.2.1.
 
 Fixed clef table (Finale 3.x, 98, 2000), `index: (adjust, character)`:
 0 (-10, 38), 1 (-4, 66), 2 (-2, 66), 3 (2, 63), 4 (-10, 214), 5 (-3, 86),
@@ -559,32 +561,19 @@ Fixed clef table (Finale 3.x, 98, 2000), `index: (adjust, character)`:
 #### 7.2.1 Finding the frames of 3.x files (3.5, 3.7, 97)
 
 A 3.x `GF` has one row of five words: frame of layer 1, clef, unknown, **made
-number** (rises with the order in which the holds were created), flags. Frames that
-no hold names belong to other holds. Which ones is partly known from the file and
-otherwise inferred; apply in this order, always only to holds still without that
-frame. Ignore holds on staff 32767 and past the last measure.
+number** (rises with the order in which the holds were created), flags. Ignore holds
+on staff 32767 and past the last measure.
 
-**Stored.** `LL(made, k)`, k = 1 to 3, has in word 0 the frame of the k-th further
-layer of the hold with that made number (word 3 repeats the number). Ignore a frame
-that a hold already has, a frame two holds claim, and made numbers two holds share.
+The further layers are in `LL(made, k)`, k = 1 to 3: word 0 is the frame of layer
+`k + 1` of the hold with that made number (word 3 repeats the number). A layer in
+between may be empty, and a hold whose first word is 0 may have music in its later
+layers only.
 
-**Inferred** where no `LL` row names the frame. Nothing in the file says these;
-agreement with NotePad was checked on single files only, so treat them as best
-guesses:
-
-1. All holds of a one-staff file have frame 0 and there are as many `FR` records as
-   holds: the k-th hold in measure order has the k-th frame.
-2. A hold with frame 0 on a staff whose other holds name frame m in measure m takes
-   frame m if nobody has it and its durations fill the measure.
-3. Sort the frameless holds by made number. Those lying between two holds that name
-   a frame take the unused frames just below the later one's frame, one each, if
-   the durations fill the measures.
-4. Frames were often created measure by measure or staff by staff: along such a
-   rising run of named frames, the unused frames between two neighbours go to the
-   frameless holds between them, if the counts agree.
-5. Frames still unused are second and third layers, when there is about one per
-   hold: pair holds and frames in the order of the made numbers (staff by staff),
-   preferring a frame as long as the hold's first one.
+That names every frame: 1,405 of the 1,426 files have none left over, and in the
+other 21 the frames nobody names are remains of deleted music, which NotePad does
+not export. Do not guess a place for them. Read this way the notes and pitches
+equal NotePad's in 1,416 of 1,425 files, and the other 9 are above 0.98 (one of them
+is split into other parts).
 
 ### 7.3 Details of one entry
 
@@ -634,7 +623,8 @@ text font NotePad writes the letters as words, not as an articulation. Character
   whether bracket and number are drawn.
 - **Chord:** the record names a suffix `n`: the characters are `IV(n)`, the
   sounding notes `IK(n)`. Root and bass are scale degrees of the key in `MS`; in a
-  minor key (mode bank 1) degree 0 is the minor tonic (16,384 of 16,387 chords).
+  minor key (mode bank 1) degree 0 is the minor tonic (16,384 of 16,387 chords). A chord
+  whose letter is not drawn (root bit 0x40 clear) is still a chord.
 
 ### 7.4 Expressions
 
@@ -966,6 +956,11 @@ backward repeat but the target of `ES` is the measure right behind a later one, 
 repeat is, where `ES` jumps at a distance, or where the right hook is drawn (`ES` offset 14 below 20) and
 its right end is at the barline (offset 18 below 30).
 
+**Pass numbers of endings.** `EE` holds 1 in every ending whose passes nobody set: of the about
+1,550 endings whose text is a number other than what `EE` says, about 1,520 have `EE` 1 (1,074 of them print "2.", in 883 files).
+NotePad writes the 1. Read the text (`ET`) where it is nothing but numbers and `EE` is 1 or
+missing: a player that follows `EE` never reaches such a second ending.
+
 ## 8. Tags
 
 "o" records are in the others pool, "d" in the details pool. Status:
@@ -1238,7 +1233,7 @@ Kind music, status decoded. 7220 files. Record 12 to 24 (usually 12) bytes. Key:
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | s16 | note | one word per note, ends at 0; ETF: MIDI numbers (C triad 60 64 67) [repeats every 2] | converter; ETF spec |
+| 0 | 2 | s16 | note | one word per note, ends at 0; a second list in the next 12 bytes replaces the first; ETF: MIDI numbers (C triad 60 64 67) [repeats every 2] | converter; ETF spec |
 
 ETF calls them MIDI note numbers, the converter names them intervals; both give the same chord modulo 12. Modulo 12 the set gives NotePad's chord kind, e.g. 0 3 7 minor, 0 4 7 10 dominant (423 files). 2012 tag 126: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 7193 files).
 
@@ -1475,7 +1470,7 @@ Kind music, status decoded. 2254 files. Record 12 bytes. Key: cmper = measure nu
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | pass | pass number; list ends at 0 [repeats every 2] | converter |
+| 0 | 2 | u16 | pass | pass number; list ends at 0; 1 is also the value nobody set (section 7.10) [repeats every 2] | converter |
 
 The passes are NotePad's ending number in 3,506 of 3,506 endings. 2012 tag 206: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 2245 files).
 
@@ -1570,7 +1565,7 @@ Kind music, status partly. 1271 files. Record 10 to 60 (usually 10) bytes. Key: 
 
 3.x: names the frames of the second and later layers of a frame hold.
 
-Kind music, status partly. 1203 files. Record 10 bytes. Key: cmper1 = GF madeNumber, cmper2 = layer index 0..3 (0 is all zero). Versions: 3.5, 3.7, 97.
+Kind music, status partly. 1203 files. Record 10 bytes. Key: cmper1 = GF madeNumber, cmper2 = 1..3 for layer 2..4 (0 is all zero). Versions: 3.5, 3.7, 97.
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
@@ -1578,7 +1573,7 @@ Kind music, status partly. 1203 files. Record 10 bytes. Key: cmper1 = GF madeNum
 | 6 | 2 | u16 | madeNumber | repeats cmper1 | converter, 164 |
 | 8 | 2 | u16 | flag | 0x0200, as in the hold [not fully known] | converter, 164 |
 
-164 of 606 files of the compare sets have LL rows (11,965 rows). No 2012 counterpart found.
+Names every frame a hold does not: in 1,405 of 1,426 files no frame is left over, in the other 21 the rest is deleted music. No 2012 counterpart found.
 
 #### `PD` (others): expression MIDI dump
 
@@ -1613,7 +1608,7 @@ Kind music, status partly. 758 files. Record 20 to 60 (usually 20) bytes. Key: c
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 shown; 0x20 played (ETF); 0x80 and bits 12-15 not known [repeats every 20; not fully known] | ETF spec; NotePad root 10,529 of 10,529, 328 |
+| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x8000 minor if there is no suffix; 0x80 and the other bits not known [repeats every 20; not fully known] | ETF spec; NotePad root 10,529 of 10,529, 328 |
 | 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set [repeats every 20; not fully known] | ETF spec; NotePad bass 244 of 244, none without 0x40 (10,285), 56 |
 | 4 | 2 | u16 | suffix | IV/IK number; 0 none [repeats every 20] | converter; ETF spec |
 | 6 | 2 | s16 | x | horizontal offset, EVPU [repeats every 20] | ETF spec; NotePad gives a relative-x only now and then, not equal to it |
@@ -1683,7 +1678,7 @@ Kind music, status partly. 401 files. Record 10 to 20 (usually 10) bytes. Key: c
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 shown; 0x20 played (ETF); 0x80 and bits 12-15 not known [repeats every 10; not fully known] | ETF spec; NotePad root 5,855 of 5,858, 164 |
+| 0 | 2 | u16 | root | bits 0-3 scale degree of the root, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x8000 minor if there is no suffix; 0x80 and the other bits not known [repeats every 10; not fully known] | ETF spec; NotePad root 5,855 of 5,858, and root-step text "" exactly as often as 0x40 is clear in 945 of 945 files, 164 |
 | 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set [repeats every 10; not fully known] | ETF spec; NotePad bass 135 of 135, none without 0x40 (5,723), 24 |
 | 4 | 2 | u16 | suffix | IV/IK number; 0 none [repeats every 10] | converter; ETF spec |
 | 6 | 2 | s16 | x | horizontal offset, EVPU [repeats every 10] | ETF spec; NotePad relative-x is it plus 12 |
@@ -1812,12 +1807,12 @@ Kind music, status partly. 81 files. Record 10 to 20 (usually 20) bytes. Key: cm
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | key | key of this staff in this measure, coded as in MS; used with flag 0x0800 | NotePad key: 687 of 752 measures; the rest are off by a constant, as on a transposing staff, 15 |
-| 2 | 2 | u16 | beats | number of beats; used with flag 0x0400 | NotePad time: 189 of 190, 7 |
+| 0 | 2 | u16 | key | key of this staff in this measure, coded as in MS; used with flag 0x0800 and IS offset 22 bit 0x8000 | NotePad 2012 writes this key on every staff that has the bit (6 files with another key than MS) and the key of MS on every staff without it (6 files with another key here), 15 |
+| 2 | 2 | u16 | beats | number of beats; used with flag 0x0400 and IS offset 22 bit 0x4000 | NotePad time: 189 of 190, 7 |
 | 4 | 2 | u16 | beatLength | length of a beat, EDU (1024 quarter, 1536 dotted quarter) | NotePad time: 190 of 190, 7 |
 | 8 | 2 | u16 | flags | 0x0400 own time, 0x0800 own key | the two tests above hold only with the flag, 19 |
 
-NotePad writes a key that differs from the other staves in 116 of 442 measures (5 files). The second row (2001 on; words 5-9) is not known. 2012 tag 1041: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 81 files).
+The row counts only if the staff allows it (IS offset 22: 0x8000 key, 0x4000 time); rows left from before the switch was turned off stay in the file. The second row (2001 on; words 5-9) is not known. 2012 tag 1041: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 81 files).
 
 #### `se` (details): section lyric
 
@@ -3375,5 +3370,6 @@ Notes on single tags are in `mus-tags.json`.
 - **Staff names:** which of `ns` / `NS`, and of options 04, 66, 79 and 80, is which.
 - **Staff flags:** `IS` visibility bits 0x0040, 0x1000 and 0x2000.
 - **Placements on one staff:** `MI`, `Cx`, `ls` are not decoded.
-- **Macintosh (big-endian) files:** repeat, group and smart shape fields have not
-  been checked.
+- **Macintosh (big-endian) files:** none of the 7,397 files is one. Repeat, group and smart
+  shape records are 16- and 32-bit words and are read in the file's byte order, but only
+  generated data has shown it.

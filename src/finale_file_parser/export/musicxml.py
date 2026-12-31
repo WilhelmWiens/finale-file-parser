@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from finale_file_parser.errors import FinaleFileError
+from finale_file_parser.export.note_values import with_storable_lengths
 from finale_file_parser.formats.general_midi import instrument_sound
 from finale_file_parser.ir import (
     Ending,
@@ -1193,13 +1194,18 @@ def _append_part(
         _with_instrument_ids(part, lower, part.id),
         _with_instrument_ids(lower, part, part.id) if lower is not None else None,
     )
+    pickup = _is_pickup(part)
+    # The divisions of the lengths as stored: markings keep their exact places beside the grid.
+    stored_divisions = _divisions_for(part, lower)
+    # Before the slurs are numbered: they are found again by the event that carries them.
+    part = with_storable_lengths(part)
+    lower = with_storable_lengths(lower) if lower is not None else None
     staves = (part,) if lower is None else (part, lower)
     slurs, slides = _number_slurs(*staves), _number_slides(*staves)
     part = _with_extension_roles(part, slurs, slides)
     if lower is not None:
         lower = _with_extension_roles(lower, slurs, slides)
-    divisions = _divisions_for(part, lower)
-    pickup = _is_pickup(part)
+    divisions = math.lcm(stored_divisions, _divisions_for(part, lower))
     first = True
     key = 0
     for index, measure in enumerate(part.measures):
@@ -1878,12 +1884,16 @@ def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = N
         accidental = {1: "#", -1: "b", 2: "##", -2: "bb"}.get(harmony.root_alter, "")
         direction = ET.SubElement(element, "direction", placement="above")
         words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
-        words.text = harmony.root_step + accidental + (harmony.text or "")
+        letter = harmony.root_step + accidental if harmony.root_shown else ""
+        words.text = letter + (harmony.text or "")
         _put_staff(direction, staff)
         return
     node = ET.SubElement(element, "harmony")
     root = ET.SubElement(node, "root")
-    ET.SubElement(root, "root-step").text = harmony.root_step
+    step = ET.SubElement(root, "root-step")
+    step.text = harmony.root_step
+    if not harmony.root_shown:
+        step.set("text", "")  # MusicXML's way to say that the letter is not drawn
     if harmony.root_alter:
         ET.SubElement(root, "root-alter").text = str(harmony.root_alter)
     kind = ET.SubElement(node, "kind")

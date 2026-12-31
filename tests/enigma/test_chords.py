@@ -92,8 +92,56 @@ def test_a_shown_bass_makes_a_slash_chord() -> None:
     assert (harmony.bass_step, harmony.bass_alter) == ("E", 0)
 
 
-def test_a_chord_that_is_not_shown_is_playback_only() -> None:
-    assert chord_symbols_by_entry(document(((5, 0x20, 0, 1),), {1: ("", "4,7")})) == {}
+def test_a_chord_whose_letter_is_not_drawn_is_kept() -> None:
+    chords = chord_symbols_by_entry(document(((5, 0x20, 0, 1), (6, 0x60, 0, 1)), {1: ("", "4,7")}))
+    assert [chords[n][0].root_shown for n in (5, 6)] == [False, True]
+    assert not harmony_in_key(chords[5][0], decode_key(0)).root_shown
+
+
+def test_the_letter_that_is_not_drawn_has_an_empty_text() -> None:
+    from xml.etree import ElementTree as ET
+
+    from finale_file_parser.export.musicxml import _append_harmony
+    from finale_file_parser.ir import Harmony
+
+    parent = ET.Element("measure")
+    for shown in (False, True):
+        _append_harmony(parent, Harmony("G", 0, "major", root_shown=shown))
+    assert [s.get("text") for s in parent.iter("root-step")] == ["", None]
+
+
+def test_bits_of_a_bass_that_is_not_shown_change_nothing() -> None:
+    (symbol,) = chord_symbols_by_entry(document(((5, 0x60, 0x8000, 1),), {1: ("", "4,7")}))[5]
+    assert symbol.bass_degree is None
+
+
+def test_a_bass_raised_by_three_semitones_is_the_next_letter() -> None:
+    (symbol,) = chord_symbols_by_entry(document(((5, 0x66, 0x340, 1),), {1: ("7", "4,7,10")}))[5]
+    harmony = harmony_in_key(symbol, decode_key(3))
+    assert (harmony.bass_step, harmony.bass_alter) == ("C", 0)
+
+
+def test_a_printed_minor_ninth_over_a_triad_is_a_minor_ninth() -> None:
+    chords = chord_symbols_by_entry(
+        document(((5, 0x60, 0, 1), (6, 0x60, 0, 2)), {1: ("m9", "3,7"), 2: ("m9", "3,9,7,14")})
+    )
+    assert [chords[n][0].kind for n in (5, 6)] == ["minor-ninth", "minor-ninth"]
+
+
+def test_a_second_playback_list_replaces_the_first() -> None:
+    from finale_file_parser.enigma.mus_document import _chord_suffix
+    from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows
+
+    def intervals(*words: int) -> object:
+        payload = b"".join((w & 0xFFFF).to_bytes(2, "little") for w in words)
+        play = MusRowRecord(tag="IK", cmper=1, payload=payload)
+        sign = MusRowRecord(tag="IV", cmper=1, payload=bytes(12))
+        rows = MusRows(others={("IK", 1): play, ("IV", 1): sign})
+        return _chord_suffix(rows, 1, sign, {"cmper": "1"}).fields["intervals"]
+
+    assert intervals(5, 0, 0, 0, 0, 0, -12, -8, -5, -2, 0, 0) == "-12,-8,-5,-2"
+    assert intervals(4, 7, 10, 14, 17, 21, 24, 0, 0, 0, 0, 0) == "4,7,10,14,17,21,24"
+    assert intervals(4, 7, 0, 0, 0, 0) == "4,7"
 
 
 def test_root_bits_without_a_known_meaning_change_nothing() -> None:

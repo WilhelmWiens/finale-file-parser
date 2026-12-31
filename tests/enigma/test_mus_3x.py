@@ -16,7 +16,7 @@ import pytest
 
 from finale_file_parser import build_score, detect_version, to_musicxml
 from finale_file_parser.enigma.document import EnigmaDocument, OthersPool, Record
-from finale_file_parser.enigma.mus_document import read_mus_document
+from finale_file_parser.enigma.mus_document import _layers_by_links, read_mus_document
 from finale_file_parser.enigma.mus_payload import read_mus_pools
 from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows
 
@@ -64,6 +64,7 @@ def _file(
     octave_shift: int | None = None,
     spare: tuple[int, ...] = (),
     instflag: int = 0,
+    second_layer_only: bool = False,
 ) -> bytes:
     """A 6/8 piece in C minor: two measures, three dotted-quarter-grouped notes."""
     others = (
@@ -132,6 +133,9 @@ def _file(
         + _details_row(0, 2, "ve", 1, 2)
         + _details_row(0, 3, "ve", 1, 3)
     )
+    if second_layer_only:
+        details = details.replace(_gf(2, 2), _details_row(1, 2, "GF", 0, 0, 0, 7, 0x0200))
+        details += _details_row(7, 0, "LL") + _details_row(7, 1, "LL", 2, 0, 0, 7, 0x0200)
     if slurred:
         details += _details_row(0, 1, "Ex", 507) + _details_row(0, 2, "Ex", 507)
     if articulated:
@@ -350,14 +354,6 @@ def _notes(path: Path) -> int:
     )
 
 
-def test_holds_that_name_no_frame_take_the_frames_in_measure_order(tmp_path: Path) -> None:
-    """Some 3.x files store frame 0 in every hold: frame k then belongs to the k-th measure."""
-    data = _file().replace(_gf(1, 1), _gf(1, 0)).replace(_gf(2, 2), _gf(2, 0))
-    path = tmp_path / "unnamed.mus"
-    path.write_bytes(data)
-    assert _notes(path) == 3
-
-
 def test_a_frame_chain_broken_by_one_zeroed_next_is_mended_from_prev(tmp_path: Path) -> None:
     """Entry 1's `next` is 0, but entry 2 still names entry 1 in `prev`."""
     data = _file().replace(_entry(1, 0, 2, 1536, 4), _entry(1, 0, 0, 1536, 4))
@@ -482,21 +478,6 @@ def test_a_slur_shape_with_no_attachment_is_not_a_wedge(tmp_path: Path) -> None:
     assert all(not m.wedges for m in measures)
 
 
-def test_a_frameless_hold_takes_the_frame_of_its_measure_number(tmp_path: Path) -> None:
-    """Measure 1 names frame 1; measure 2's hold carries 0 while frame 2 fills measure 2."""
-    path = _write(tmp_path / "half.mus", _file().replace(_gf(2, 2), _gf(2, 0)))
-    assert _notes(path) == 3
-
-
-def test_a_frameless_hold_keeps_no_frame_whose_length_differs(tmp_path: Path) -> None:
-    data = (
-        _file()
-        .replace(_gf(2, 2), _gf(2, 0))
-        .replace(_entry(3, 2, 0, 3072, 0), _entry(3, 2, 0, 1536, 0))
-    )
-    assert _notes(_write(tmp_path / "short.mus", data)) == 2
-
-
 def test_a_chosen_font_reading_overrides_the_heuristic(tmp_path: Path) -> None:
     """A verse in an unknown font is read as stored, unless the user says it is keyboard-mapped."""
     from finale_file_parser.enigma.mus_document import text_font_uses
@@ -523,79 +504,12 @@ def test_a_chosen_font_reading_overrides_the_heuristic(tmp_path: Path) -> None:
     assert use.previews["keyboard"] == "нет нет нет"
 
 
-def _gfw(measure: int, frame: int, number: int) -> bytes:
-    """A 3.x hold with a creation number in word 3 (byte 6)."""
-    return _details_row(1, measure, "GF", frame, 0, 0, number)
-
-
-def _out_of_order(*, number: int = 5) -> bytes:
-    """Measure 1 names frame 2; measure 2 names none, and its own number 2 is taken."""
-    return _file().replace(_gf(1, 1), _gfw(1, 2, 6)).replace(_gf(2, 2), _gfw(2, 0, number))
-
-
-def test_a_frameless_hold_created_just_before_an_anchor_takes_the_frame_below_it(
-    tmp_path: Path,
-) -> None:
-    """Created first, measure 2's hold owns the frame just below the anchor's: frame 1."""
-    assert _notes(_write(tmp_path / "order.mus", _out_of_order())) == 3
-
-
-def test_creation_order_needs_a_word_3(tmp_path: Path) -> None:
-    assert _notes(_write(tmp_path / "none.mus", _out_of_order(number=0))) == 1
-
-
-def test_creation_order_keeps_no_frame_whose_length_differs(tmp_path: Path) -> None:
-    data = _out_of_order().replace(_entry(2, 1, 3, 1536, 2), _entry(2, 1, 3, 256, 2))
-    assert _notes(_write(tmp_path / "short.mus", data)) == 1
-
-
-def test_creation_order_takes_a_last_measure_cut_short_by_a_quarter(tmp_path: Path) -> None:
-    """Measure 2 is the piece's last: a frame of three quarters of it still fills it."""
-    data = _out_of_order().replace(_entry(2, 1, 3, 1536, 2), _entry(2, 1, 3, 768, 2))
-    assert _notes(_write(tmp_path / "ending.mus", data)) == 3
-
-
 def test_a_3x_file_selects_alto_and_octave_bass_clefs_by_index(mus: Path) -> None:
     from finale_file_parser.enigma.clef import ClefSign, clef_definitions
 
     table = clef_definitions(read_mus_document(mus))
     assert table[1].sign is ClefSign.C
     assert (table[6].sign, table[6].octave_change) == (ClefSign.F, -1)
-
-
-def _layered(frames: int, *, length: int = 3072) -> bytes:
-    """`_file()` plus `frames` frames no hold names, each one entry of `length` EDU."""
-    return _file(spare=(length,) * frames)
-
-
-def test_frames_no_hold_names_become_the_later_layers_when_there_is_one_per_hold(
-    tmp_path: Path,
-) -> None:
-    """Two holds, two unnamed frames that fill their measures: layer 2 of each (3 + 2 notes)."""
-    assert _notes(_write(tmp_path / "layers.mus", _layered(2))) == 5
-
-
-def test_a_few_unnamed_frames_are_not_taken_as_later_layers(tmp_path: Path) -> None:
-    assert _notes(_write(tmp_path / "stale.mus", _layered(1))) == 3
-    assert _notes(_write(tmp_path / "many.mus", _layered(3))) == 3
-
-
-def test_an_unnamed_frame_of_the_wrong_length_is_not_a_later_layer(tmp_path: Path) -> None:
-    assert _notes(_write(tmp_path / "short.mus", _layered(2, length=768))) == 3
-
-
-def test_an_unnamed_frame_half_as_long_as_the_measure_is_a_layer_that_stops_early(
-    tmp_path: Path,
-) -> None:
-    """Frames of 1536 and 3072 EDU for two measures of 3072: the first is a short layer 2."""
-    path = _write(tmp_path / "early.mus", _file(spare=(1536, 3072)))
-    assert _notes(path) == 5
-
-
-def test_a_short_frame_does_not_stop_the_later_layers_after_it(tmp_path: Path) -> None:
-    """A frame of a quarter of the measure fits no hold; the one after it still takes measure 2."""
-    path = _write(tmp_path / "stale.mus", _file(spare=(768, 3072)))
-    assert _notes(path) == 4
 
 
 def _first_pitch_and_key(path: Path) -> tuple[list[str], str]:
@@ -620,107 +534,6 @@ def _hold(staff: int, measure: int, frame: int = 0) -> Record:
     )
 
 
-def _layout_rows(staves: int, measures: int, unnamed: int) -> tuple[MusRows, list[Record]]:
-    """A score entered measure by measure: frame = (measure - 1) * staves + staff.
-
-    The holds of staff `unnamed` carry word 0 = 0, the others name their frame.
-    """
-    others = {
-        ("MS", m): MusRowRecord("MS", m, payload=struct.pack("<6H", 300, 0, 2, 1536, 6, 16))
-        for m in range(1, measures + 1)
-    }
-    details = {}
-    holds = []
-    for m in range(1, measures + 1):
-        for staff in range(1, staves + 1):
-            frame = (m - 1) * staves + staff
-            word = 0 if staff == unnamed else frame
-            details[("GF", staff, m)] = MusRowRecord(
-                "GF", staff, m, payload=struct.pack("<5H", word, 0, 0, 0, 0)
-            )
-            holds.append(_hold(staff, m, word))
-    return MusRows(others=others, details=details), holds
-
-
-def _layout_frames(count: int) -> tuple[dict[int, tuple[int, int, int | None]], tuple[Record, ...]]:
-    frames: dict[int, tuple[int, int, int | None]] = {f: (f, f, None) for f in range(1, count + 1)}
-    entries = tuple(
-        Record(tag="entry", attrs={"entnum": str(f), "next": "0"}, text="", fields={"dura": "3072"})
-        for f in range(1, count + 1)
-    )
-    return frames, entries
-
-
-def test_a_hold_with_no_frame_takes_the_free_frame_between_its_neighbours() -> None:
-    from finale_file_parser.enigma.mus_document import _holds_by_layout_order
-
-    rows, holds = _layout_rows(staves=3, measures=10, unnamed=2)
-    frames, entries = _layout_frames(30)
-    out = _holds_by_layout_order(rows, holds, frames, entries)
-    got = {
-        (r.attrs["cmper1"], r.attrs["cmper2"]): r.fields.get("frame1")
-        for r in out
-        if r.attrs["cmper1"] == "2"
-    }
-    assert got == {("2", str(m)): str(3 * (m - 1) + 2) for m in range(1, 11)}
-
-
-def test_a_hold_with_no_frame_and_no_free_frame_between_stays_empty() -> None:
-    from finale_file_parser.enigma.mus_document import _holds_by_layout_order
-
-    rows, holds = _layout_rows(staves=3, measures=10, unnamed=2)
-    frames, entries = _layout_frames(30)
-    del frames[8]  # measure 3, staff 2: nothing to take
-    out = _holds_by_layout_order(rows, holds, frames, entries)
-    assert (
-        next(r for r in out if r.attrs["cmper1"] == "2" and r.attrs["cmper2"] == "3").fields.get(
-            "frame1"
-        )
-        is None
-    )
-
-
-def test_a_hold_after_an_off_line_frame_continues_into_the_free_frames_after_it() -> None:
-    from finale_file_parser.enigma.mus_document import _holds_by_layout_order
-
-    rows, holds = _layout_rows(staves=3, measures=10, unnamed=0)
-    frames, entries = _layout_frames(34)
-    # Staff 1, measure 5 names frame 31, off the line; measures 6-8 name none, and 32-34 are free.
-    rows.details[("GF", 1, 5)] = MusRowRecord(
-        "GF", 1, 5, payload=struct.pack("<5H", 31, 0, 0, 0, 0)
-    )
-    for m in (6, 7, 8):
-        rows.details[("GF", 1, m)] = MusRowRecord(
-            "GF", 1, m, payload=struct.pack("<5H", 0, 0, 0, 0, 0)
-        )
-    holds = [
-        _hold(1, 5, 31) if (r.attrs["cmper1"], r.attrs["cmper2"]) == ("1", "5") else r
-        for r in holds
-        if not (r.attrs["cmper1"] == "1" and r.attrs["cmper2"] in ("6", "7", "8"))
-    ] + [_hold(1, m) for m in (6, 7, 8)]
-    out = _holds_by_layout_order(rows, holds, frames, entries)
-    got = {int(r.attrs["cmper2"]): r.fields.get("frame1") for r in out if r.attrs["cmper1"] == "1"}
-    assert [got[m] for m in (5, 6, 7, 8)] == ["31", "32", "33", "34"]
-
-
-def test_the_longest_rising_run_leaves_out_copies_made_later() -> None:
-    from finale_file_parser.enigma.mus_document import _increasing_run
-
-    values = [1, 2, 3, 40, 4, 5, 41, 6]
-    assert [values[i] for i in _increasing_run(values)] == [1, 2, 3, 4, 5, 6]
-    assert _increasing_run([]) == []
-
-
-def test_staves_are_left_out_of_the_later_layers_when_the_others_fill_every_free_frame() -> None:
-    from finale_file_parser.enigma.mus_document import _staves_filling
-
-    holds = [_hold(staff, m, 1) for staff, count in ((1, 4), (2, 5), (3, 2)) for m in range(count)]
-    assert {r.attrs["cmper1"] for r in _staves_filling(holds, 9)} == {"1", "2"}
-    assert len(_staves_filling(holds, 11)) == 11  # every staff already
-    even = [_hold(staff, m, 1) for staff in (1, 2, 3) for m in range(3)]
-    assert len(_staves_filling(even, 6)) == 9  # any two would do: a tie leaves every staff in
-
-
 def test_a_positioned_rest_is_a_rest_in_the_document() -> None:
     from finale_file_parser.enigma.mus_document import _positioned_rests_as_rests
 
@@ -742,120 +555,52 @@ def test_a_positioned_rest_is_a_rest_in_the_document() -> None:
     assert second is plain
 
 
-def _chained(
-    lengths: dict[int, int], links: dict[int, int]
-) -> tuple[dict[int, tuple[int, int, int | None]], dict[int, Record]]:
-    """One entry per frame (entry number = frame number), `links` frame -> next frame."""
-    frames: dict[int, tuple[int, int, int | None]] = {f: (f, f, None) for f in lengths}
-    entries = {
-        f: Record(
-            tag="entry",
-            attrs={"entnum": str(f), "next": str(links.get(f, 0))},
-            text="",
-            fields={"dura": str(length)},
-        )
-        for f, length in lengths.items()
-    }
-    return frames, entries
-
-
-def test_frames_form_chains_by_the_next_link_of_their_last_entry() -> None:
-    from finale_file_parser.enigma.mus_document import _frame_chains
-
-    frames, entries = _chained({f: 3072 for f in range(1, 8)}, {1: 2, 2: 3, 5: 7, 7: 6})
-    assert _frame_chains(frames, entries) == [[1, 2, 3], [4], [5, 7, 6]]
-
-
-def _marked_rows(numbers: dict[tuple[int, int], int]) -> MusRows:
-    rows, _ = _layout_rows(staves=1, measures=4, unnamed=0)
-    for (staff, measure), number in numbers.items():
-        rows.details[("GF", staff, measure)] = MusRowRecord(
-            "GF", staff, measure, payload=struct.pack("<5H", measure, 0, 0, number, 0x0200)
-        )
-    return rows
-
-
-def test_later_layers_follow_the_chain_of_free_frames_through_the_marked_holds() -> None:
-    """Layer 1 is frames 1-4; layer 2 is 5-8 but linked 5, 7, 6, 8: measure 2 has 7."""
-    from finale_file_parser.enigma.mus_document import _layers_by_marks
-
-    rows = _marked_rows({(1, m): m for m in range(1, 5)})
-    holds = [_hold(1, m, m) for m in range(1, 5)]
-    frames, entries = _chained({f: 3072 for f in range(1, 9)}, {1: 2, 2: 3, 3: 4, 5: 7, 7: 6, 6: 8})
-    given, sound = _layers_by_marks(holds, [5, 6, 7, 8], frames, entries, rows)
-    assert sound
-    assert {key: extra["frame2"] for key, extra in given.items()} == {
-        (1, 1): "5",
-        (1, 2): "7",
-        (1, 3): "6",
-        (1, 4): "8",
-    }
-
-
-def test_a_hold_with_no_number_has_no_later_layer() -> None:
-    """Two staves of two measures, only staff 1's holds numbered: the two free frames are its."""
-    from finale_file_parser.enigma.mus_document import _layers_by_marks
-
-    rows, _ = _layout_rows(staves=2, measures=2, unnamed=0)
-    for m in (1, 2):
-        rows.details[("GF", 1, m)] = MusRowRecord(
-            "GF", 1, m, payload=struct.pack("<5H", 2 * m - 1, 0, 0, m, 0x0200)
-        )
-    holds = [_hold(1, 1, 1), _hold(1, 2, 3)]
-    frames, entries = _chained({f: 3072 for f in range(1, 7)}, {5: 6})
-    given, sound = _layers_by_marks(holds, [5, 6], frames, entries, rows)
-    assert sound
-    assert given == {(1, 1): {"frame2": "5"}, (1, 2): {"frame2": "6"}}
-
-
-def test_a_chain_shorter_than_the_marked_holds_is_not_a_sound_reading() -> None:
-    from finale_file_parser.enigma.mus_document import _layers_by_marks
-
-    rows = _marked_rows({(1, m): m for m in range(1, 5)})
-    holds = [_hold(1, m, m) for m in range(1, 5)]
-    frames, entries = _chained({f: 3072 for f in range(1, 7)}, {5: 6})
-    _, sound = _layers_by_marks(holds, [5, 6], frames, entries, rows)
-    assert not sound
-
-
-def _linked_rows(numbers: dict[tuple[int, int], int], links: dict[tuple[int, int], int]) -> MusRows:
-    """Holds numbered by (staff, measure); `LL` rows by (number, layer index) naming a frame."""
-    rows = _marked_rows(numbers)
+def _linked(
+    holds: dict[tuple[int, int], tuple[int, int]], links: dict[tuple[int, int], int]
+) -> dict[tuple[int, int], dict[str, str]]:
+    """The later layers of `holds`, (staff, measure) -> (first frame, number), with the `LL` rows
+    `links`, (number, layer) -> frame, in a file whose frames are 1 to 6."""
+    details = {}
+    for (staff, measure), (frame, number) in holds.items():
+        words = struct.pack("<5H", frame, 0, 0, number, 0x0200)
+        details[("GF", staff, measure)] = MusRowRecord("GF", staff, measure, payload=words)
     for (number, layer), frame in links.items():
-        rows.details[("LL", number, layer)] = MusRowRecord(
-            "LL", number, layer, payload=struct.pack("<5H", frame, 0, 0, number, 0x0200)
-        )
-    return rows
+        words = struct.pack("<5H", frame, 0, 0, number, 0x0200)
+        details[("LL", number, layer)] = MusRowRecord("LL", number, layer, payload=words)
+    return _layers_by_links(
+        MusRows(others={}, details=details),
+        [_hold(staff, measure, frame) for (staff, measure), (frame, _) in holds.items()],
+        {number: (number, number, None) for number in range(1, 7)},
+    )
 
 
 def test_a_later_layer_is_the_frame_the_ll_row_of_the_holds_number_names() -> None:
     """Measure 1 was made after measure 2 (numbers 4 and 2); no order of frames would say so."""
-    from finale_file_parser.enigma.mus_document import _layers_by_links
+    found = _linked({(1, 1): (1, 4), (1, 2): (2, 2)}, {(4, 1): 6, (2, 1): 5, (4, 0): 0})
+    assert found == {(1, 1): {"frame2": "6"}, (1, 2): {"frame2": "5"}}
 
-    rows = _linked_rows({(1, 1): 4, (1, 2): 2}, {(4, 1): 6, (2, 1): 5, (4, 0): 0})
-    holds = [_hold(1, 1, 1), _hold(1, 2, 2)]
-    frames, _ = _chained({f: 3072 for f in range(1, 7)}, {})
-    assert _layers_by_links(rows, holds, frames) == {
-        (1, 1): {"frame2": "6"},
-        (1, 2): {"frame2": "5"},
-    }
+
+def test_the_ll_index_is_the_layer_even_where_a_layer_between_is_empty() -> None:
+    found = _linked({(1, 1): (1, 4), (1, 2): (0, 2)}, {(4, 2): 6, (2, 1): 5, (2, 3): 4})
+    assert found == {(1, 1): {"frame3": "6"}, (1, 2): {"frame2": "5", "frame4": "4"}}
 
 
 def test_an_ll_row_naming_a_frame_a_hold_has_or_none_at_all_gives_no_layer() -> None:
-    from finale_file_parser.enigma.mus_document import _layers_by_links
-
-    rows = _linked_rows({(1, 1): 1, (1, 2): 2}, {(1, 1): 1, (2, 1): 9})
-    holds = [_hold(1, 1, 1), _hold(1, 2, 2)]
-    frames, _ = _chained({f: 3072 for f in range(1, 7)}, {})
-    assert _layers_by_links(rows, holds, frames) == {}
+    assert _linked({(1, 1): (1, 1), (1, 2): (2, 2)}, {(1, 1): 1, (2, 1): 9}) == {}
 
 
-def test_two_holds_with_one_number_or_one_frame_are_left_to_the_other_readings() -> None:
-    from finale_file_parser.enigma.mus_document import _layers_by_links
+def test_a_number_or_a_frame_that_two_holds_claim_gives_no_layer() -> None:
+    assert _linked({(1, 1): (1, 3), (1, 2): (2, 3)}, {(3, 1): 5}) == {}
+    assert _linked({(1, 1): (1, 3), (1, 2): (2, 4)}, {(3, 1): 5, (4, 1): 5}) == {}
 
-    frames, _ = _chained({f: 3072 for f in range(1, 7)}, {})
-    holds = [_hold(1, 1, 1), _hold(1, 2, 2)]
-    same_number = _linked_rows({(1, 1): 3, (1, 2): 3}, {(3, 1): 5})
-    assert _layers_by_links(same_number, holds, frames) == {}
-    same_frame = _linked_rows({(1, 1): 3, (1, 2): 4}, {(3, 1): 5, (4, 1): 5})
-    assert _layers_by_links(same_frame, holds, frames) == {}
+
+def test_a_hold_whose_music_is_in_the_second_layer_only_is_read(tmp_path: Path) -> None:
+    """Measure 2 names no first frame; its `LL` row names frame 2. A frame nobody names (the
+    spare one) is left over from deleted music and stays out."""
+    data = _file(spare=(3072,), second_layer_only=True)
+    path = _write(tmp_path / "piece.mus", data)
+    (part,) = build_score(read_mus_document(path)).parts
+    assert [[(v.number, len(v.events)) for v in m.voices] for m in part.measures] == [
+        [(1, 2)],
+        [(2, 1)],
+    ]
