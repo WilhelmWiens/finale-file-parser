@@ -977,16 +977,14 @@ second incidence of placement detail (`^pT(1) 3 592 -904 1 1 0` in etfspec.pdf).
 
 
 _STAFF_MARKS_AT = 23
-_STAFF_NO_MARKS = 0x0A
-"""Bits 0x02 and 0x08 of `IS` byte 23, both set: the staff does not show the marks that are
-placed on every staff (section words, `rit.`). In the 14 staves of two files where NotePad's
-parts lack marks that ours has on all (file 7014 staves 3, 6, 11: 0x0e; file 4698:
-8 of 9 staves, 0x0e/0x0a) and in none of the 343 staves of 41 files
-where the marks are on every part (byte 23 there: 0x00, 0x01, 0x04, 0x05, 0x06, 0x08). What the
-two bits mean in Finale is not known."""
+_STAFF_NO_MARKS = 0x08
+"""Bit 0x08 of `IS` byte 23: the staff does not show the marks that are placed on every staff
+(section words, `rit.`). In 268 files with such marks NotePad 2012 shows them on 807 of 808
+staves without the bit and on none of 18 with it (byte 0x08, 0x0c, 0x0e, 0x2e; 0x02 without it
+changes nothing: 34 staves)."""
 
 _STAFF_NO_REPEAT_TEXT = 0x02
-"""Bit 0x02 of `IS` byte 23 (the first of `_STAFF_NO_MARKS`): the staff does not show text
+"""Bit 0x02 of `IS` byte 23: the staff does not show text
 repeats. file 2860 has it on four of five staves and NotePad writes `D.S.` in the
 fifth's part only; piece 2301 has it on none and all 11 parts show them."""
 
@@ -2293,7 +2291,7 @@ def _rows_others(
                 # staves are both written as stored, 17 of 18).
                 staff_fields["clefAlt"] = str(record.payload[_STAFF_CLEF_ALT])
             if len(record.payload) > _STAFF_MARKS_AT and (
-                record.payload[_STAFF_MARKS_AT] & _STAFF_NO_MARKS == _STAFF_NO_MARKS
+                record.payload[_STAFF_MARKS_AT] & _STAFF_NO_MARKS
             ):
                 staff_fields["noScoreMarks"] = "1"
             if (
