@@ -735,8 +735,9 @@ that number of strokes on all 53 such pairs (5 files).
    In compressed files (2001 to 2006) the **last measure** of the piece is drawn with
    a final barline (NotePad: light-heavy) although it usually stores the normal one
    (bar style 1) and has no backward repeat. In uncompressed files (3.x, 97, 98,
-   2000) it keeps the stored barline. (1,704 files end this way; the few exceptions,
-   about 50, are compressed files.)
+   2000) it keeps the stored barline. Option `09`, word 5 (offset 10) switches it: with 1
+   the bar is added (1,430 of 1,430 files that store a plain last bar), with 0 it stays
+   plain (47 of 47). Before 2001 the word has no effect (files of 98 have it too).
 3. Smart shapes: `Mx(m)` lists the `Sx` records of a measure. Measure-attached lines
    carry their own staff and measures. A slur names its two entries; those entries
    carry SMARTSHAPEDETAIL and an `Ex` record giving the `Sx` numbers, one per 10 bytes. A
@@ -1016,6 +1017,18 @@ Where a record's layout differs by version, fields list their versions.
 <!-- tags:begin -->
 
 ### 8.1 Tags with known fields
+
+#### `09` (others): document option
+
+Bar line options; only the last word is known.
+
+Kind music, status partly. 7397 files. Record 12 bytes. Key: cmper = 65534 (document options). Versions: 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 23.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 10 | 2 | u16 | finalBar | 2001 on: 1 = the last measure gets a final barline where it stores a plain one, 0 = it stays plain; no effect before 2001 [not fully known] | NotePad light-heavy in 1,430 of 1,430 files with 1, in 0 of 47 with 0, 47 |
+
+2012 tag 23: layout changed, 2 word(s) followed by value (7368 files).
 
 #### `19` (others): time signature options
 
@@ -3219,7 +3232,6 @@ Notes on single tags are in `mus-tags.json`.
 | `06` | others | document option | setting | setting | 7397 | 12 | 20 |
 | `07` | others | document option | setting | setting | 7397 | 12 | 21 |
 | `08` | others | document option | setting | setting | 7397 | 12 | 22 |
-| `09` | others | document option | setting | setting | 7397 | 12 | 23 |
 | `10` | others | document option | setting | setting | 7397 | 12 | 24 |
 | `11` | others | document option | setting | setting | 7397 | 12 | 25 |
 | `12` | others | document option | setting | setting | 7397 | 12 | 26 |
@@ -3366,15 +3378,15 @@ Notes on single tags are in `mus-tags.json`.
 
 | kind | decoded | partly | unknown | setting | total |
 |---|---|---|---|---|---|
-| music | 18 | 40 | 0 | 1 | 59 |
+| music | 18 | 41 | 0 | 1 | 60 |
 | layout | 7 | 79 | 5 | 0 | 91 |
-| setting | 0 | 3 | 0 | 79 | 82 |
+| setting | 0 | 3 | 0 | 78 | 81 |
 | unclear | 0 | 0 | 58 | 0 | 58 |
-| all | 25 | 122 | 63 | 80 | 290 |
+| all | 25 | 123 | 63 | 79 | 290 |
 
 **music, unknown** (pool o/d, files): none.
 
-**music, partly** (pool o/d, files): `IS` o (7397), `MS` o (7397), `OC` o (7397), `PL` o (7397), `GF` d (7390), `FR` o (7384), `DT` o (7361), `IX` o (7323), `DO` o (7256), `XS` o (7247), `IV` o (7222), `MP` o (6650), `DY` o (5298), `Mx` o (5218), `Sx` o (5218), `DC` o (4362), `De` o (3922), `dc` o (3773), `95` o (3593), `IM` d (3373), `BR` o (2438), `ES` o (1579), `TP` d (1512), `ED` d (1271), `LL` d (1203), `PD` o (1178), `Ch` d (758), `RU` o (654), `CP` o (505), `CH` d (401), `TU` o (389), `IO` o (283), `ME` d (277), `io` o (223), `AC` o (185), `CE` o (149), `FL` d (81), `ms` o (59), `TL` o (41), `Lx` d (40).
+**music, partly** (pool o/d, files): `09` o (7397), `IS` o (7397), `MS` o (7397), `OC` o (7397), `PL` o (7397), `GF` d (7390), `FR` o (7384), `DT` o (7361), `IX` o (7323), `DO` o (7256), `XS` o (7247), `IV` o (7222), `MP` o (6650), `DY` o (5298), `Mx` o (5218), `Sx` o (5218), `DC` o (4362), `De` o (3922), `dc` o (3773), `95` o (3593), `IM` d (3373), `BR` o (2438), `ES` o (1579), `TP` d (1512), `ED` d (1271), `LL` d (1203), `PD` o (1178), `Ch` d (758), `RU` o (654), `CP` o (505), `CH` d (401), `TU` o (389), `IO` o (283), `ME` d (277), `io` o (223), `AC` o (185), `CE` o (149), `FL` d (81), `ms` o (59), `TL` o (41), `Lx` d (40).
 
 **layout, unknown** (pool o/d, files): `ls` o (5881), `MI` d (1004), `Cx` d (903), `SM` o (302), `MI` o (169).
 
@@ -3439,7 +3451,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 
 | class | rows |
 |---|---|
-| exported | 182 |
+| exported | 183 |
 | exported in part | 22 |
 | (a) no MusicXML form, or only a link between records | 24 |
 | (b) meaning not known | 40 |
@@ -3456,6 +3468,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 
 | record | field | files | carried | MusicXML element, or why not |
 |---|---|---|---|---|
+| `09` (others) | finalBar (+10) | 1477 | yes | `bar-style` of the last measure |
 | `19` (others) | abbreviateCommon (+4) | 1355 | yes | `time symbol="common"` |
 | `19` (others) | abbreviateCut (+6) | 857 | yes | `time symbol="cut"` |
 | `IS` (others) | botBarlineOffset (+0) | 889 | d | placement or look |

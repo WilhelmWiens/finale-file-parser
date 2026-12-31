@@ -3060,3 +3060,9 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Secondary beam breaks** (`sB`, 10 bytes): where the first word is not zero, every beam from the second on restarts
   at that note. Three payloads exist (13 files); which byte stands for which beam level cannot be told from them, so
   no level is picked. A record with a zero first word is left alone (one case, without effect).
+
+## 2026-12-31 — DECIDED: option 09 decides whether the last measure gets a final barline
+
+- Word 5 of option `09`: from 2001 on, 1 adds a final barline to a last measure that stores a plain one (1,430 of 1,430 files in
+  NotePad 2012), 0 leaves it plain (47 of 47). These 47 were the unexplained exceptions; ours drew a final barline there.
+- Found with a generated file (`scripts/mus_testset`, case `no-final-barline`), not by the comparison, which leaves the final barline out.
