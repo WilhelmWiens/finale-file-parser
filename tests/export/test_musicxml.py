@@ -921,6 +921,20 @@ def test_wedge_ends_stay_where_they_are_stored_and_a_final_stop_follows_the_note
     assert [d.findtext("offset") for d in root.iter("direction")] == ["3", None]
 
 
+def test_a_hairpin_may_end_after_a_first_voice_that_is_short() -> None:
+    from finale_file_parser.ir import Wedge
+
+    whole = _note(duration=Fraction(1), written_duration=Fraction(1))
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(whole,)), Voice(number=2, events=(_note(),))),
+        wedges=(Wedge("crescendo", 1, Fraction(0)), Wedge("stop", 1, Fraction(1))),
+    )
+    root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+    # Written after the second voice, which ends at one quarter: three more to the measure's end.
+    assert [d.findtext("offset") for d in root.iter("direction")] == [None, "3"]
+
+
 def test_overlapping_wedges_on_one_staff_get_different_numbers() -> None:
     from finale_file_parser.enigma.document import EnigmaDocument, OthersPool, Pool, Record
     from finale_file_parser.enigma.hairpins import wedges_by_measure
@@ -1179,6 +1193,17 @@ def test_a_staff_expression_is_written_before_its_note() -> None:
     children = [child.tag for child in measure]
     assert children.index("direction") < children.index("note")
     assert measure.findtext("direction/direction-type/words") == "a2"
+
+
+def test_a_trill_line_is_written_in_order_with_its_number() -> None:
+    marks = (("start", 1), ("stop", 1))
+    root = _tree(_score(_note(ornaments=("trill-mark",), wavy_lines=marks)))
+    ornaments = root.find("part/measure/note/notations/ornaments")
+    assert [(e.tag, e.get("type"), e.get("number")) for e in ornaments] == [
+        ("trill-mark", None, None),
+        ("wavy-line", "start", "1"),
+        ("wavy-line", "stop", "1"),
+    ]
 
 
 def test_a_trill_mark_is_an_ornament() -> None:

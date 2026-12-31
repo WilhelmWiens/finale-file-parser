@@ -58,7 +58,7 @@ from finale_file_parser.enigma.timesig import (
     time_signatures,
 )
 from finale_file_parser.enigma.timesig import TimeSignature as EnigmaTimeSignature
-from finale_file_parser.enigma.trills import trills_by_measure
+from finale_file_parser.enigma.trills import TrillLine, trill_lines
 from finale_file_parser.enigma.tuplet import (
     PlacedTuplets,
     entry_chain,
@@ -255,10 +255,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         if (bars := repeats.get(measure)) is not None and bars.backward
     }
     _join_ties(cells, after_repeat)
-    for (staff, measure), offsets in trills_by_measure(document).items():
-        found = cells.get((staff, measure))
-        if found is not None:
-            _apply_trills(found, offsets)
+    _apply_trills(cells, trill_lines(document))
 
     for (staff, measure), spans in octave_shift_spans(document).items():
         found = cells.get((staff, measure))
@@ -719,27 +716,93 @@ def _put_fermata(cell: _Cell, kind: str, target: Fraction) -> None:
             cell.events_by_layer[layer][index] = replace(event, fermatas=(*event.fermatas, kind))
 
 
-def _apply_trills(cell: _Cell, offsets: tuple[Fraction, ...]) -> None:
-    """Put a trill mark on the note whose onset is nearest each position.
-
-    A rest never takes one. The lowest layer wins a tie, and the earlier note within a layer.
-    """
-    candidates: list[tuple[Fraction, int, int]] = []
-    for layer in sorted(cell.events_by_layer):
-        onset = cell.pieces[layer][1] if layer in cell.pieces else Fraction(0)
-        for index, event in enumerate(cell.events_by_layer[layer]):
-            if event.pitches:
-                candidates.append((onset, layer, index))
+def _onsets(
+    cells: dict[tuple[int, int], _Cell], staff: int, measure: int
+) -> list[tuple[Fraction, int, int, Event]]:
+    """`(onset, key of events_by_layer, index, event)` of what sounds or rests in a measure,
+    without grace notes and hidden entries, lowest layer first."""
+    cell = cells.get((staff, measure))
+    out: list[tuple[Fraction, int, int, Event]] = []
+    for key in sorted(cell.events_by_layer) if cell is not None else ():
+        assert cell is not None
+        onset = cell.pieces[key][1] if key in cell.pieces else Fraction(0)
+        for index, event in enumerate(cell.events_by_layer[key]):
+            if not event.is_grace and not event.hidden:
+                out.append((onset, key, index, event))
             onset += event.duration
-    for target in offsets:
-        if not candidates:
-            return
-        _, layer, index = min(candidates, key=lambda c: (abs(c[0] - target), c[1], c[2]))
-        event = cell.events_by_layer[layer][index]
-        if "trill-mark" not in event.ornaments:
-            cell.events_by_layer[layer][index] = replace(
-                event, ornaments=(*event.ornaments, "trill-mark")
-            )
+    return out
+
+
+def _layer_of(cell: _Cell, key: int) -> int:
+    return cell.pieces[key][0] if key in cell.pieces else key
+
+
+_MAX_TRILL_LINES = 6
+"""Wavy lines on one staff that can be open together: MusicXML numbers them 1 to 6."""
+
+
+def _apply_trills(cells: dict[tuple[int, int], _Cell], lines: tuple[TrillLine, ...]) -> None:
+    """Put each trill sign and wavy line on the notes nearest the two stored positions.
+
+    The start is a note, never a rest, in the lowest layer where two are equally near. The stop is
+    in the same layer, on a note or a rest; it is on the start's own note where nothing later is
+    nearer. Hidden entries (a trill written out for playback) take neither.
+    """
+    open_until: dict[tuple[int, int], tuple[int, Fraction]] = {}
+    for line in lines:
+        starts = [o for o in _onsets(cells, line.staff, line.start_measure) if o[3].pitches]
+        if not starts:
+            continue
+        first = min(starts, key=lambda o: abs(o[0] - line.start))
+        cell = cells[line.staff, line.start_measure]
+        layer = _layer_of(cell, first[1])
+        if line.sign and "trill-mark" not in first[3].ornaments:
+            _mark(cell, first, ornaments=(*first[3].ornaments, "trill-mark"))
+        where = line.end_measure
+        ends: list[tuple[Fraction, int, int, Event]] = []
+        while where >= line.start_measure and not ends:
+            ends = [
+                o
+                for o in _onsets(cells, line.staff, where)
+                if _layer_of(cells[line.staff, where], o[1]) == layer
+                and (where, o[0]) >= (line.start_measure, first[0])
+            ]
+            where -= 1
+        where += 1
+        # A measure without entries has no note to stop on: the last one before it does.
+        last = (
+            min(ends, key=lambda o: abs(o[0] - line.end))
+            if where == line.end_measure
+            else max(ends, key=lambda o: o[0])
+        )
+        number = next(
+            (
+                n
+                for n in range(1, _MAX_TRILL_LINES + 1)
+                if open_until.get((line.staff, n), (0, Fraction(0)))
+                <= (line.start_measure, first[0])
+            ),
+            None,
+        )
+        if number is None:
+            continue
+        open_until[line.staff, number] = (where, last[0])
+        _mark_wavy(cell, first, "start", number)
+        _mark_wavy(cells[line.staff, where], last, "stop", number)
+
+
+def _mark(cell: _Cell, place: tuple[Fraction, int, int, Event], **changes: object) -> None:
+    _, key, index, _ = place
+    events = cell.events_by_layer[key]
+    events[index] = replace(events[index], **changes)  # type: ignore[arg-type]
+
+
+def _mark_wavy(
+    cell: _Cell, place: tuple[Fraction, int, int, Event], role: str, number: int
+) -> None:
+    event = cell.events_by_layer[place[1]][place[2]]
+    marks = (*event.wavy_lines, (role, number))
+    _mark(cell, place, wavy_lines=marks)
 
 
 def _apply_octave_shifts(cell: _Cell, spans: tuple[ShiftSpan, ...]) -> None:

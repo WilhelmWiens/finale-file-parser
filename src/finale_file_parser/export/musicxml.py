@@ -1187,7 +1187,7 @@ def _wedge_positions(measure: Measure, divisions: int) -> list[tuple[Wedge, int,
     the measure is the measure's end. Two ends that fall on one division keep the order the file
     gives them, a stop before a start where even that is equal.
     """
-    total = _voice_length(measure.voices[0], divisions) if measure.voices else 0
+    total = _music_end(measure, divisions)
     out: list[tuple[Wedge, int, bool]] = []
     for wedge in sorted(measure.wedges, key=lambda end: (end.offset, end.kind != "stop")):
         at = min(round(wedge.offset * 4 * divisions), total)
@@ -1215,8 +1215,9 @@ def _append_wedges(
         mark = ET.SubElement(ET.SubElement(direction, "direction-type"), "wedge")
         mark.set("type", wedge.kind)
         mark.set("number", str(wedge.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))
-        if at and not at_end:
-            ET.SubElement(direction, "offset").text = str(at)
+        moved = at - _cursor_after(measure, divisions) if at_end else at
+        if moved:
+            ET.SubElement(direction, "offset").text = str(moved)
         _put_staff(direction, staff)
 
 
@@ -1233,7 +1234,7 @@ def _append_octave_shifts(
     A stop at or after the end of the measure is written `late`, after the notes; the others come
     before them with an `<offset>` to their position.
     """
-    total = _voice_length(measure.voices[0], divisions) if measure.voices else 0
+    total = _music_end(measure, divisions)
     for mark in measure.octave_shifts:
         at = round(mark.offset * 4 * divisions)
         at_end = mark.kind == "stop" and at >= total
@@ -1244,8 +1245,9 @@ def _append_octave_shifts(
         shift.set("type", mark.kind)
         shift.set("size", "8")
         shift.set("number", str(mark.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))
-        if at and not at_end:
-            ET.SubElement(direction, "offset").text = str(at)
+        moved = total - _cursor_after(measure, divisions) if at_end else at
+        if moved:
+            ET.SubElement(direction, "offset").text = str(moved)
         _put_staff(direction, staff)
 
 
@@ -1359,6 +1361,16 @@ def _voice_length(voice: Voice, divisions: int) -> int:
 def _voice_end(voice: Voice, divisions: int) -> int:
     """Where the cursor stands after the voice: its offset in the measure plus its length."""
     return _duration_in_divisions(voice.offset, divisions) + _voice_length(voice, divisions)
+
+
+def _music_end(measure: Measure, divisions: int) -> int:
+    """Where the longest voice of the measure ends."""
+    return max((_voice_end(voice, divisions) for voice in measure.voices), default=0)
+
+
+def _cursor_after(measure: Measure, divisions: int) -> int:
+    """Where the cursor stands once every voice of the measure is written."""
+    return _voice_end(measure.voices[-1], divisions) if measure.voices else 0
 
 
 def _append_backup(element: ET.Element, spent: int) -> None:
@@ -1689,9 +1701,11 @@ def _append_note(
     arpeggio = pitch is not None and any(s.kind == "arpeggiate" for s in event.signs)
     slurs = () if chord else event.slurs
     ornaments = () if chord else event.ornaments
+    wavy = () if chord else event.wavy_lines
     drawn_fermatas = () if chord else event.fermatas
     tuplets = () if chord else event.tuplets
-    if tie_start or tie_end or signs or slurs or ornaments or arpeggio or drawn_fermatas or tuplets:
+    drawn = (signs, slurs, ornaments, wavy, drawn_fermatas, tuplets)
+    if tie_start or tie_end or arpeggio or any(drawn):
         notations = ET.SubElement(note, "notations")
         if tie_end:
             ET.SubElement(notations, "tied", type="stop")
@@ -1701,7 +1715,7 @@ def _append_note(
             ET.SubElement(notations, "slur", type=role, number=str(number))
         for mark in tuplets:
             _append_tuplet(notations, mark)
-        _append_signs(notations, signs, ornaments)
+        _append_signs(notations, signs, ornaments, wavy)
         for kind in drawn_fermatas:
             ET.SubElement(notations, "fermata", type=kind)
         if arpeggio:
@@ -1776,7 +1790,10 @@ def _plain_signs(event: Event) -> tuple[Sign, ...]:
 
 
 def _append_signs(
-    notations: ET.Element, signs: tuple[Sign, ...], ornaments: tuple[str, ...]
+    notations: ET.Element,
+    signs: tuple[Sign, ...],
+    ornaments: tuple[str, ...],
+    wavy_lines: tuple[tuple[str, int], ...] = (),
 ) -> None:
     """Ornaments, technical marks, articulations, dynamics and fermatas of one note."""
     extra = tuple(
@@ -1791,7 +1808,8 @@ def _append_signs(
         ("dynamic", "dynamics"),
     ):
         members = [s for s in (*signs, *extra) if s.kind == kind]
-        if not members:
+        lines = wavy_lines if kind == "ornament" else ()
+        if not members and not lines:
             continue
         parent = ET.SubElement(notations, group)
         for sign in members:
@@ -1813,6 +1831,8 @@ def _append_signs(
             # <dynamics> takes the placement, not its members.
             if sign.placement and kind != "dynamic":
                 node.set("placement", sign.placement)
+        for role, number in lines:
+            ET.SubElement(parent, "wavy-line", type=role, number=str(number))
         if kind == "dynamic" and members[0].placement:
             parent.set("placement", members[0].placement)
     for sign in signs:

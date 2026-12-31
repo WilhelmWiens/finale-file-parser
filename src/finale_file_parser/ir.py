@@ -286,6 +286,10 @@ class Event:
     ornaments: tuple[str, ...] = ()
     """MusicXML ornament names on this event -- ``trill-mark``."""
 
+    wavy_lines: tuple[tuple[str, int], ...] = ()
+    """Ends of trill lines on this event, as ("start" | "stop", number), in writing order: a stop
+    after a start of its own number ends a line drawn over this one note."""
+
     stem: str = ""
     """`up`, `down` or `double` where the file fixes it; "" where the program chooses."""
 

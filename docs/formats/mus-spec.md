@@ -717,6 +717,9 @@ Then:
    carry their own staff and measures. A slur names its two entries; those entries
    carry SMARTSHAPEDETAIL and an `Ex` record giving the `Sx` number.
 
+The two positions of a measure-attached line are places in the measure, not notes. NotePad
+writes a hairpin's ends exactly there (22,574 of 22,589 ends), between two notes if need be.
+
 Shape types (`Sx` word 0) against NotePad's element, where one shape only starts at
 that staff and measure:
 
@@ -726,7 +729,7 @@ that staff and measure:
 | 8, 9, 16 | dashed slur: down, up, automatic | 7 of 7, not measured, 250 of 255 |
 | 2, 3 | diminuendo, crescendo | 3,925 of 3,940, 3,826 of 3,845 |
 | 4, 5 | octave line, below (8vb), above (8va) | 4: not counted, 5: 159 of 161 |
-| 14, 17 | trill sign with wavy line, wavy line alone | 894 of 917, 2 shapes |
+| 14, 17 | trill sign with wavy line, wavy line alone; NotePad starts and stops the line on the notes nearest the two positions | start 1,122 of 1,127, 6 of 6 |
 | 10; 11, 12 | dashed line; solid line | 116 of 116; 89 of 89, 2 shapes |
 | 18, 19 | solid line, hook down or up at the end | 73 of 73, 2 shapes |
 | 22 | dashed line, hook down | 1 shape |

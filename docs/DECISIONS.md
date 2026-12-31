@@ -2720,3 +2720,11 @@ with no entries, the only such case in the collection; Finale's file does hold t
   that can be paired one to one; the 15 others lie past the end of their measure or are stale. A position past the
   measure is the measure's end.
 - `<offset>` keeps a position between two notes; a reader that knows only notes takes the nearest one.
+
+## 2026-12-31 — DECIDED: trill lines go from note to note (goal 2, lines 2)
+
+- `Sx` type 14 is `<trill-mark>` and `<wavy-line>`, type 17 the `<wavy-line>` alone. Start: the visible note nearest the
+  stored position (1,122 of 1,127 where NotePad's line can be paired). Stop: the note or rest nearest the stored end in the
+  start's layer (987 of 1,127). NotePad looks in all layers, so 126 of its stops stand on a
+  note of the hidden layer that plays the trill; ours stay with the notes that are printed.
+- A short line stops on its own first note. Copies of a line over the same span are written once; NotePad repeats them.

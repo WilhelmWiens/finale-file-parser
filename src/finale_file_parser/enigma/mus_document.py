@@ -114,9 +114,6 @@ from finale_file_parser.version import mus as mus_header
 __all__ = ["UNTRANSLATED", "read_mus_document"]
 
 UNTRANSLATED = (
-    "Smart shapes in a .mus: type 14 (trill) IS read as a trill mark on the nearest note -- see "
-    "enigma.trills; its extension line (`<wavy-line>`) is not, the file's words do not say when "
-    "the reference draws one.",
     "Slur direction (above/below) and notehead changes (`CN`, a size percentage) in a .mus are "
     "not read: see the 'LEFT OUT' entry in docs/DECISIONS.md for the evidence.",
     "Tempo in a .mus: `AC` (playback tempo changes) IS read as absolute quarter-note bpm and "
@@ -2414,11 +2411,11 @@ def _rows_others(
         elif (
             tag == "Sx"
             and rows.byte_order == "little"
-            and len(record.payload) >= _SX_START_POS + 4
-            and _u16(record.payload, 0, rows.byte_order) == _SX_TRILL
+            and len(record.payload) >= _SX_END_POS + 4
+            and _u16(record.payload, 0, rows.byte_order) in _SX_TRILLS
         ):
-            # Type 14 is a trill; see `_SX_TRILL`. Placed like a hairpin's start: staff, measure
-            # and EDU position, no entry named.
+            # Type 14 is a trill with its line, 17 the line alone; see `_SX_TRILLS`. Placed like a
+            # hairpin: staff, measure and EDU position at each end, no entry named.
             payload, order = record.payload, rows.byte_order
             out.append(
                 Record(
@@ -2426,9 +2423,12 @@ def _rows_others(
                     attrs=attrs,
                     text="",
                     fields={
+                        "kind": _SX_TRILLS[_u16(payload, 0, order)],
                         "staff": str(_u16(payload, _SX_START_STAFF, order)),
-                        "measure": str(_u16(payload, _SX_START_MEASURE, order)),
-                        "edu": str(_u32(payload, _SX_START_POS, order)),
+                        "startMeasure": str(_u16(payload, _SX_START_MEASURE, order)),
+                        "startEdu": str(_u32(payload, _SX_START_POS, order)),
+                        "endMeasure": str(_u16(payload, _SX_END_MEASURE, order)),
+                        "endEdu": str(_u32(payload, _SX_END_POS, order)),
                     },
                 )
             )
@@ -4243,15 +4243,15 @@ above (8va) or below (8vb) the written ones the file stores, and the start and e
 shapes are the measures of the pitch differences (file 3632: staves 6-8, measures 31-39,
 265-273, 304-312, 343-351)."""
 
-_SX_TRILL = 14
-"""An `Sx` of type 14 is a trill, laid out like a hairpin (staff, measure, EDU position).
+_SX_TRILLS = {14: "trill", 17: "line"}
+"""An `Sx` of type 14 is a trill sign with its wavy line, type 17 the wavy line alone, both laid out
+like a hairpin (staff, measure and EDU position at each end).
 
-Against Finale-made MusicXML of the same pieces: piece 858 has 8 type-14 shapes at
-measures 7, 10-15 and 21 of staff 1 and the reference 8 trill marks at 6, 9-14 and 20 (one lower: a
-pickup is its measure 0), the notes the trills sit on; piece 1029 3 of 3 at measures 3, 9
-and 11 of staff 11; piece 5333 1 of 1 at measure 4 of staff 13. Type 5 there is the
-octave shift the reference holds at measure 94. Where the reference also draws an extension line
-(`<wavy-line>`) the file's own words do not say, so only the trill mark is read."""
+Against NotePad 2012's exports, where one shape starts at that staff and measure: a `<wavy-line>`
+starts on the visible note nearest the start position for 1,122 of 1,127 shapes, with a
+`<trill-mark>` for every type 14 and none for the 6 of type 17. The stop is on the note or rest of
+the same voice nearest the end position for 987; 126 of the others have it in another voice, mostly
+on a note of the hidden layer that writes the trill out for playback."""
 
 _ROWS_REPEAT_TAGS = {"BR", "ES", "EE"}
 
