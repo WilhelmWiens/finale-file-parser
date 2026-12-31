@@ -97,6 +97,9 @@ _IGNOREBIT = 0x00008000
 _FREEZSTEM = 0x00000100
 """The stem direction is frozen to UPSTEMBIT (spec 5.1)."""
 _DBLSTEMBIT = 0x00000004
+_SPLITBIT = 0x00000002
+_UPSPBIT = 0x02000000
+"""Note flag: the note is on the upper stem of a split stem."""
 _FLIPTIE = 0x00002000
 """The side of the entry's ties is fixed to the stem bit: up is over, down is under."""
 _X_GRACE_SLASH = 0x0100
@@ -420,6 +423,8 @@ def _entry_record(stream: bytes, offset: int, stored_count: int, order: ByteOrde
         fields["freezeStem"] = ""
     if flag & _DBLSTEMBIT:
         fields["dblStem"] = ""
+    if flag & _SPLITBIT:
+        fields["splitStem"] = ""
     if flag & _FLIPTIE:
         fields["flipTie"] = ""
     if flag & _IGNOREBIT:
@@ -469,6 +474,8 @@ def _note_record(stream: bytes, offset: int, order: ByteOrder) -> Record:
             fields["parenAcci"] = ""
     if flag & _NOTE_SILENT:
         fields["silent"] = ""
+    if flag & _UPSPBIT:
+        fields["upSplit"] = ""
     number = flag >> _NOTE_ID_SHIFT & _NOTE_ID_MASK
     # EnigmaXML's `<note id>`, by which note details name a note.
     return Record(tag="note", attrs={"id": str(number)} if number else {}, text="", fields=fields)
