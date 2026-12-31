@@ -61,7 +61,7 @@ from finale_file_parser.enigma.pitch import (
 )
 from finale_file_parser.enigma.playback import with_instruments
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
-from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
+from finale_file_parser.enigma.sizes import NoteSizes, carried_sizes, rest_size, sized
 from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
 from finale_file_parser.enigma.staff_measures import staff_keys, staff_times
 from finale_file_parser.enigma.stem_sides import (
@@ -168,6 +168,8 @@ class _Cell:
     """Enigma's beam bit per event, parallel to `events_by_layer`. Kept beside
     the events rather than on them: it is an Enigma detail the IR has no need
     of once the beams themselves are worked out."""
+    entry_sizes: dict[int, list[str | None]] = field(default_factory=lambda: defaultdict(list))
+    """The size stored for each event's entry, parallel to `events_by_layer`; see `sizes`."""
     entnums: dict[int, list[int]] = field(default_factory=lambda: defaultdict(list))
     """The entry of each event, parallel to `events_by_layer`."""
 
@@ -200,8 +202,8 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     records = {int(r.attrs["entnum"]): r for r in document.entries.of_tag("entry")}
     transpositions = _transpositions(document)
     order = {entnum: index for index, entnum in enumerate(chain.order)}
-    lyrics = _distinct_lyric_numbers(
-        with_extension_ends(lyrics_by_entry(document), document, order)
+    lyrics = _second_lines(
+        _distinct_lyric_numbers(with_extension_ends(lyrics_by_entry(document), document, order))
     )
     slash_flagged = any("slashFlagged" in r.fields for r in document.options.of_tag("graceOptions"))
     chords = chord_symbols_by_entry(document)
@@ -212,6 +214,12 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     loose_beams = {
         (int(r.attrs["cmper1"]) << 16) | int(r.attrs["cmper2"]): int(str(r.fields["mask"]))
         for r in document.details.of_tag("looseBeams")
+    }
+
+    undrawn = {
+        (int(r.attrs["cmper1"]), int(r.attrs["cmper2"]))
+        for r in document.details.of_tag("gfhold")
+        if "hidesLayer1" in r.fields
     }
 
     # One pass, in chain order, so a measure's notes come out in playing order
@@ -267,6 +275,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     launched[slot] = ("launch", onset)
             transposition = transpositions.get(here.staff, _NO_TRANSPOSITION)
             cell.starts_beam[target].append("beam" in record.fields)
+            cell.entry_sizes[target].append(sizes.of_entry(entnum))
             cell.entnums[target].append(entnum)
             cell.events_by_layer[target].append(
                 _event(
@@ -298,6 +307,9 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     ),
                 )
             )
+            if here.layer == 1 and (here.staff, here.measure) in undrawn:
+                events = cell.events_by_layer[target]
+                events[-1] = replace(events[-1], hidden=True)
 
     for cell in cells.values():
         _apply_beams(cell, beam_breaks)
@@ -953,7 +965,11 @@ class _StemSides:
     ) -> dict[int, list[bool]]:
         """Per key of `events_by_layer`: whether each event's stem points up."""
         layer_of = {key: cell.pieces[key][0] if key in cell.pieces else key for key in cell.entnums}
-        sounding = {layer_of[key] for key, events in cell.events_by_layer.items() if events}
+        shown = {
+            layer_of[key]
+            for key, events in cell.events_by_layer.items()
+            if any(not event.hidden for event in events)
+        }
         out: dict[int, list[bool]] = {}
         for key, events in cell.events_by_layer.items():
             layer, onset, second = cell.pieces.get(key, (key, Fraction(0), False))
@@ -966,11 +982,12 @@ class _StemSides:
                         middle=self._middle(staff, measure, onset),
                         frozen="upStem" in fields if "freezeStem" in fields else None,
                         beam=event.beams[0].type if event.beams else "",
+                        grace=event.is_grace,
                     )
                 )
                 onset += event.duration
             fixed = False if second else None
-            if sounding - {layer}:
+            if shown - {layer}:
                 flags = self._layers.get(layer, 0)
                 fixed = bool(flags & LAYER_UP) if flags & LAYER_FIXES_STEMS else fixed
             out[key] = stems_up(notes, fixed)
@@ -988,7 +1005,8 @@ class _StemSides:
 
 
 def _apply_beams(cell: _Cell, breaks: set[int]) -> None:
-    """Replace each layer's events with the same events carrying their beams.
+    """Replace each layer's events with the same events carrying their beams, and the sizes that
+    go with them.
 
     Beaming is a property of a run of notes, not of one note, so it can only be
     worked out once a layer's events are all in playing order -- which is why
@@ -1007,10 +1025,11 @@ def _apply_beams(cell: _Cell, breaks: set[int]) -> None:
             )
             for event, starts, entnum in zip(events, flags, cell.entnums[layer], strict=True)
         ]
-        cell.events_by_layer[layer] = [
+        beamed = [
             replace(event, beams=tuple(beams)) if beams else event
             for event, beams in zip(events, beams_for(notes), strict=True)
         ]
+        cell.events_by_layer[layer] = carried_sizes(beamed, cell.entry_sizes[layer])
 
 
 def _apply_tuplet_brackets(cell: _Cell) -> None:
@@ -1216,6 +1235,21 @@ def _transpositions(document: EnigmaDocument) -> dict[int, StaffTransposition]:
     return out
 
 
+def _second_lines(
+    lyrics: dict[int, tuple[EnigmaLyric, ...]],
+) -> dict[int, tuple[EnigmaLyric, ...]]:
+    """The further lines of a verse under one note, numbered below all other lyrics.
+
+    NotePad 2012 writes both halves of such a strophe with the verse's number, and a reader merges
+    them.
+    """
+    top = max((item.number for items in lyrics.values() for item in items), default=0)
+    return {
+        entnum: tuple(replace(item, number=item.number + item.line * top) for item in items)
+        for entnum, items in lyrics.items()
+    }
+
+
 def _distinct_lyric_numbers(
     lyrics: dict[int, tuple[EnigmaLyric, ...]],
 ) -> dict[int, tuple[EnigmaLyric, ...]]:
@@ -1226,7 +1260,10 @@ def _distinct_lyric_numbers(
     space, and a reader merges two lyrics of one number on a note (piece 6746:
     verse 1 and chorus 1 on 27 notes). Only a document with such a note changes.
     """
-    if not any(len({item.number for item in items}) < len(items) for items in lyrics.values()):
+    if not any(
+        len({item.number for item in items}) < len({(item.kind, item.number) for item in items})
+        for items in lyrics.values()
+    ):
         return lyrics
     top = max((item.number for items in lyrics.values() for item in items), default=0)
     base = {LyricKind.CHORUS: top, LyricKind.SECTION: top * 2}

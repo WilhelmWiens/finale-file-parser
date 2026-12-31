@@ -504,6 +504,24 @@ def test_a_chosen_font_reading_overrides_the_heuristic(tmp_path: Path) -> None:
     assert use.previews["keyboard"] == "нет нет нет"
 
 
+def test_flags_6_of_a_hold_hide_its_first_layer(tmp_path: Path) -> None:
+    """The notes stay in the score and play; those of the other measure are drawn."""
+
+    def drawn(flags: int) -> list[list[bool]]:
+        data = _file().replace(_gf(1, 1), _details_row(1, 1, "GF", 1, 0, 0, 0, flags))
+        score = build_score(read_mus_document(_write(tmp_path / f"{flags}.mus", data)))
+        return [
+            [not e.hidden for v in m.voices for e in v.events if e.pitches]
+            for m in score.parts[0].measures
+        ]
+
+    shown = drawn(0x0200)
+    assert all(shown[0]) and shown[0]
+    hidden = drawn(0x0206)
+    assert len(hidden[0]) == len(shown[0]) and not any(hidden[0])
+    assert hidden[1:] == shown[1:]
+
+
 def test_a_3x_file_selects_alto_and_octave_bass_clefs_by_index(mus: Path) -> None:
     from finale_file_parser.enigma.clef import ClefSign, clef_definitions
 

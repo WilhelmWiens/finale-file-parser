@@ -590,6 +590,11 @@ With the entry number `e`, read the details with `cmper1 = e >> 16` and
   section 6. A hard space (0xA0) inside a syllable is an elision: NotePad writes one
   `elision` for each. In 45 of 60 files the number is equal; the others were not
   explained (records of deleted notes were counted too).
+  A note can have several syllables of one verse. Those less than a line apart in height (`y`)
+  stand side by side, in the order of `x`: a verse number moved left of its word, or two
+  syllables on one note. NotePad then writes only the last one (800 of 848 such notes have one
+  lyric). Those a line further down (`y` -48 to -58 in file 6181) are the second half of the
+  strophe printed under the first; NotePad writes both.
 - **Articulation:** `IM` names `IX(n)`. `IX` gives a font character, or a shape
   `SD(s)` which may draw a word. The character says which sign it is; nothing else in
   the record does. A shape draws a word if its instruction list `sL` (number: `SD`
@@ -634,13 +639,15 @@ The stored stem bit (0x1) is what Finale last worked out and is often out of dat
 on the stem's or the notehead's side (`IX` +10) follow the drawn stem:
 
 1. A frozen stem (0x100) keeps its bit.
-2. Where another layer has notes in the measure, the `LA` flags of the layer decide (0x0B80 set):
-   up with 0x0400, else down. Of two voices in one layer the first is up, the second down.
-3. Else the note of the beam group or chord that is farthest from the middle line: below it up,
+2. Where another layer shows notes or rests in the measure, the `LA` flags of the layer decide (0x0B80 set):
+   up with 0x0400, else down. The second voice of a layer is down, the first follows its notes.
+3. A grace note is up; it does not end the beam group it stands in.
+4. Else the note of the beam group or chord that is farthest from the middle line: below it up,
    above it down. At equal distance the sum of each note's highest and lowest place decides; on the line down.
 
 NotePad 2012 draws these directions on 21,823 of 21,823 single flagged notes, 11,361 of 11,365
-beamed and 14,925 of 14,960 beside another layer (58 files).
+beamed and 14,925 of 14,960 beside another layer (58 files); with rule 3, on 194,651 of 195,021 notes
+of 400 files.
 
 ### 7.4 Expressions
 
@@ -926,6 +933,11 @@ change acts on the instrument of the marking's layer or note, else on the staff'
 A `DY` mark with flag 0x80 is not shown but still plays (82 of 87 are program changes,
 which NotePad writes as a bare `sound`).
 
+NotePad does not know flag 0x2000: for the drawn hairpins (`DO` with type 2 whose value is `XS` 1 or
+2) it writes the number of the curve as a velocity, `dynamics="1"` or `"2"`. Of the 1,544
+velocities only NotePad has in 2,032 checked files, 1,534 are such numbers. They must not be
+copied.
+
 **Starting tempo.** Option 39 offset 6 in beats per minute, the beat being option 13
 offset 2. NotePad writes it in measure 1 unless a tempo expression stands at the start.
 
@@ -1130,7 +1142,7 @@ Kind music, status partly. 7390 files. Record 10 to 20 (usually 20) bytes. Key: 
 | 6 | 2 | u16 | madeNumber | running number in the order holds were created (LL key) [versions 3.5, 3.7, 97] | converter |
 | 6 | 2 | u16 | frame2 | frame of layer 2 [versions 98, 2000, 2001, 2002, 2003] | converter |
 | 8 | 2 | u16 | frame2 | frame of layer 2 [versions 2004, 2004b, 2005, 2006] | converter |
-| 8 | 2 | u16 | flags | 0x0400: clef word is a CE list number [versions 3.5, 3.7, 97; not fully known] | converter |
+| 8 | 2 | u16 | flags | 0x0400: clef word is a CE list number; 0x0006 (always both bits): layer 1 is not drawn in this measure, but plays; 0x0200 (27,331 holds) and 0x0040 not known [versions 3.5, 3.7, 97; not fully known] | converter; NotePad print-object no on all 161 notes of layer 1 in such holds and on none of 4 in layer 2, 5 |
 | 8 | 2 | u16 | frame3 | frame of layer 3 [versions 98, 2000, 2001, 2002, 2003] | converter |
 | 10 | 2 | u16 | frame3 | frame of layer 3 [versions 2004, 2004b, 2005, 2006] | converter |
 | 10 | 2 | u16 | frame4 | frame of layer 4 [versions 98, 2000, 2001, 2002, 2003] | converter |
@@ -1471,7 +1483,7 @@ Kind music, status partly. 3373 files. Record 10 to 60 (usually 10) bytes. Key: 
 | 0 | 2 | u16 | definition | IX number [repeats every 10] | converter; ETF spec |
 | 2 | 2 | s16 | x | horizontal offset from the left edge of the notehead, EVPU. Drawn at x plus the xMain or xAlt of IX [repeats every 10] | NotePad default-x agrees within 2.5 EVPU for 35,268 of 39,086 (control x = 0: 10,843), 1369 |
 | 4 | 2 | s16 | xLength | length added to a sideways repeated sign (wavy line, char 126); 0 on nearly all others [repeats every 10; not fully known] | values: non-zero in 43 of 48,305, 27 of them char 126, 16 the arpeggio char 103, 28 |
-| 6 | 2 | s16 | y | vertical distance, EVPU. Negative: the sign is across the note from the side its rule names, counted from the drawn stem (7.3.1), not from the stored stem bit [repeats every 10; not fully known] | equals yDefault of IX in 88 % of the signs whose definition has flag 0x08 (2 % without); NotePad compare for the side, 1369 |
+| 6 | 2 | s16 | y | vertical distance, EVPU. Negative (fermata) or -48 and less (other signs): the sign is across the note from the side its rule names, counted from the drawn stem (7.3.1), not from the stored stem bit [repeats every 10; not fully known] | equals yDefault of IX in 88 % of the signs whose definition has flag 0x08 (2 % without); NotePad compare for the side, 1369 |
 | 8 | 2 | s16 | yLength | second vertical value of the arpeggio sign (repeated upwards); 0 on nearly all others [repeats every 10; not fully known] | values: 892 of the 915 non-zero ones are char 103, 22 char 126, 128 |
 
 The spec once had x at offset 4; the ETF example `1 0 0 10 0` and the comparison both put it at 2. Which end of a stem or note y counts from is fitted, not proven: signs above an upstem start at the stem end (84 EVPU over the note). 2012 tag 1009: payload copied unchanged (94 % of the records that differ from their neighbour, shifted control 0 %; 3370 files).
@@ -1519,7 +1531,7 @@ Kind music, status decoded. 1790 files. Record 10 to 140 (usually 10) bytes. Key
 | 2 | 2 | u16 | syllable | syllable index in that section, from 1 [repeats every 10] | converter; ETF spec |
 | 4 | 2 | s16 | x | extra horizontal offset, EVPU [repeats every 10] | NotePad relative-x equals it on 2,673 of 2,673 notes with one lyric (all three tags together); 154 more have a value and no relative-x, 174 |
 | 6 | 2 | s16 | y | extra vertical offset, EVPU, positive upwards [repeats every 10] | NotePad default-y: 175 of 289 within 3 EVPU (control unmoved: 49), three tags together; the staff median used as reference is rough, 58 |
-| 8 | 2 | u16 | wext | word-extension line length, EVPU; 0 none [repeats every 10] | converter; ETF spec; NotePad extend exactly with it: 194 of 195, and never without (54,661), 48 |
+| 8 | 2 | s16 | wext | word-extension line length, EVPU, signed; 0 or negative: none; 1: the line is an `Sx` of type 39 [repeats every 10] | converter; ETF spec; NotePad extend exactly with it: 194 of 195, and never without (54,661), 48 |
 
 NotePad names the lyric nothing or "verse". An elision is not in the record: it is a hard space (0xA0) inside the syllable, see 7.3. 2012 tag 1108: layout changed, 26 word(s) followed by value (1790 files).
 
@@ -1743,7 +1755,7 @@ Kind music, status decoded. 321 files. Record 10 to 40 (usually 10) bytes. Key: 
 | 2 | 2 | u16 | syllable | syllable index in that section, from 1 [repeats every 10] | converter; ETF spec |
 | 4 | 2 | s16 | x | extra horizontal offset, EVPU [repeats every 10] | NotePad relative-x equals it on 2,673 of 2,673 notes with one lyric (all three tags together); 154 more have a value and no relative-x, 174 |
 | 6 | 2 | s16 | y | extra vertical offset, EVPU, positive upwards [repeats every 10] | NotePad default-y: 175 of 289 within 3 EVPU (control unmoved: 49), three tags together; the staff median used as reference is rough, 58 |
-| 8 | 2 | u16 | wext | word-extension line length, EVPU; 0 none [repeats every 10] | converter; ETF spec; NotePad extend exactly with it: 194 of 195, and never without (54,661), 48 |
+| 8 | 2 | s16 | wext | word-extension line length, EVPU, signed; 0 or negative: none; 1: the line is an `Sx` of type 39 [repeats every 10] | converter; ETF spec; NotePad extend exactly with it: 194 of 195, and never without (54,661), 48 |
 
 NotePad names the lyric "chorus". An elision is not in the record: it is a hard space (0xA0) inside the syllable, see 7.3. 2012 tag 1106: payload copied unchanged (93 % of the records that differ from their neighbour, shifted control 0 %; 321 files).
 
@@ -1788,7 +1800,7 @@ Kind music, status partly. 277 files. Record 10 to 4710 (usually 20) bytes. Key:
 | 6 | 2 | u16 | controller | controller number (7 volume, 64 pedal, 5, 6, 100, 101) [repeats every 10] | values only |
 | 8 | 2 | u16 | value | 0 to 127 [repeats every 10] | range |
 
-NotePad writes none of it to MusicXML, so the meaning rests on the values (MIDI numbers) and on the ETF name. 2012 tag 1054: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 277 files).
+NotePad writes none of it to MusicXML, so the meaning rests on the values (MIDI numbers) and on the ETF name. Contents: volume (controller 7) in 273 files, as curves in 172 and one value per staff in 101; pitch wheel off centre in 20; pedal (64) in 3; program changes in 14: at the start of measure 1 (11), in every measure (7185, 7186), inside the piece (5188). 2012 tag 1054: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 277 files).
 
 #### `io` (others): second staff list, parts
 
@@ -1859,7 +1871,7 @@ Kind music, status decoded. 79 files. Record 10 to 40 (usually 10) bytes. Key: c
 | 2 | 2 | u16 | syllable | syllable index in that section, from 1 [repeats every 10] | converter; ETF spec |
 | 4 | 2 | s16 | x | extra horizontal offset, EVPU [repeats every 10] | NotePad relative-x equals it on 2,673 of 2,673 notes with one lyric (all three tags together); 154 more have a value and no relative-x, 174 |
 | 6 | 2 | s16 | y | extra vertical offset, EVPU, positive upwards [repeats every 10] | NotePad default-y: 175 of 289 within 3 EVPU (control unmoved: 49), three tags together; the staff median used as reference is rough, 58 |
-| 8 | 2 | u16 | wext | word-extension line length, EVPU; 0 none [repeats every 10] | converter; ETF spec; NotePad extend exactly with it: 194 of 195, and never without (54,661), 48 |
+| 8 | 2 | s16 | wext | word-extension line length, EVPU, signed; 0 or negative: none; 1: the line is an `Sx` of type 39 [repeats every 10] | converter; ETF spec; NotePad extend exactly with it: 194 of 195, and never without (54,661), 48 |
 
 NotePad names the lyric "section". An elision is not in the record: it is a hard space (0xA0) inside the syllable, see 7.3. 2012 tag 1107: layout changed, 13 word(s) followed by value (79 files).
 
@@ -2929,7 +2941,7 @@ Kind layout, status decoded. 307 files. Record 10 bytes. Key: cmper1:cmper2 = en
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 2 | 2 | u16 | percent | size in percent; 100 = unchanged | NotePad: type size "cue" below 100 and "large" above in 7,028 of 7,031; 38 of 16,497 records of 100 are "cue", 59 |
+| 2 | 2 | u16 | percent | size in percent; 100 = unchanged; also holds for the notes after it under the same beam that have none | NotePad: type size "cue" below 100 and "large" above in 7,028 of 7,031; 38 of 16,497 records of 100 are "cue", 59 |
 
 Entry flag NOTEDTAIL is set on all 23,528 records seen. 2012 tag 1008: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 307 files).
 

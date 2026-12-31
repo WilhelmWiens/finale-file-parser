@@ -2974,9 +2974,8 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Parentheses as articulations:** a note with both `(` and `)` gets a notehead in parentheses, where NotePad writes two texts
   one on the other; that is what the signs show. A single one, or the pair on a rest, and the small `3` are words at the note.
 - **Chord roots:** the degree has five bits and counts on past the octave (modulo 7).
-- **Side of articulations:** counted from the stem as it is drawn, worked out anew (spec 7.3.1), because the stored bit is
-  often out of date. A negative distance always puts the sign across the note; the exception for fermatas was only the effect
-  of the old bit. `<stem>` itself is still written only where the file fixes it.
+- **Side of articulations:** see "signs follow the stem that is drawn". The old exception for fermatas that stay above was only the
+  effect of the stored bit. `<stem>` itself is still written only where the file fixes it.
 - **3.x layers named by `LL`:** see "the frames of 3.x files are read, never inferred". Reading them first failed here only
   because the guesses were still in place after them; without the guesses the rows are right.
 - **A text that is only `#`** prints the playback value of its definition, as NotePad writes it (2 files).
@@ -2996,3 +2995,58 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **The export table** (spec 10) is generated from `export` rows in `mus-tags.json` and from
   `mus-export-entries.json`. A field counts as exported when changing its bytes changes the
   MusicXML; classes (a) to (d) are judgements for the rest.
+
+## 2026-12-31 — DECIDED: several syllables of one verse on a note, and which lyric lines are drawn (goal 2, lyrics 1)
+
+- Only the first slot of a verse was read, so a second syllable was lost. The slots' offsets say how they are printed (240
+  files): on one height side by side, written as one text with an elision (`4.` and `O` are `4. O`); a line further
+  down (56 notes of file 6181, one or two in 5483 and 5508) as a further line, with a number below all others.
+- NotePad writes the last syllable only where they stand side by side, so these files now differ from it by the verse numbers
+  it loses. Of two at the very same place the later one counts, a blank one never beside another.
+- 40 EVPU, a line of 10 point text, separates "one height" from "a line further down". The stored values are 0 to 24 and
+  48 or more.
+- **Lines:** the length is signed, and a negative one draws nothing. A length of 1 stands for a shape of type 39; in a file that
+  has such shapes a syllable without one has no line. A slot stored twice counts with its later length.
+- 406 of the 422 lyric lines NotePad did not have are in the 32 files whose Russian verses it writes as one text on
+  one note. Ours are right there.
+- A verse run in a Russian-charset font that has accented letters and no plain ones is Windows-1251, however short.
+
+## 2026-12-31 — DECIDED: every tempo at its own place, one per place (goal 2, lyrics 2)
+
+- Checked by importing generated files into MuseScore 4.7.5: it ignores the `<offset>` of a bare `<sound tempo>`, and of two
+  directions with a tempo written from one cursor place it keeps the first and drops the second with its words, whatever
+  their offsets are. With the cursor moved (`<forward>`, direction, `<backup>`) each stays at its place.
+- So a direction with a tempo is written with the cursor at its place. 631 files had a tempo that was lost or misplaced.
+- **Two tempos at one place:** the one the file puts last counts; the other keeps its words only. A tempo after the
+  end of the music is put at the end.
+- **Not copied:** NotePad writes the number of a velocity curve (`XS`) as if it were a velocity (1,534 of the 1,544 it has
+  and we do not, in 2,032 files). Played, those notes would be almost silent.
+
+## 2026-12-31 — DECIDED: signs follow the stem that is drawn (goal 2, lyrics 3)
+
+- `IX` puts a sign on the notehead or stem side, and the stored stem bit is only true where it is frozen. Two branches worked out the
+  drawn stem; `enigma/stem_sides.py` with the `LA` flags is kept, and every rule of the other was measured against NotePad's
+  `<stem>` on 195,021 notes (400 files). The rule is in the spec, 7.3.1.
+- **Added:** a layer in which everything is hidden does not count as another layer (76 fewer wrong, 8 files better, none worse), and a grace
+  note is up and does not end the beam group it stands in (210 fewer, 21 files better, none worse). 370 of 195,021 differ now, 666 before.
+- **Not taken:** on equal distance always down (274 more wrong), first voice up where a second one sounds (16 more wrong).
+- **Across the note:** a negative distance puts a fermata on the other side at once, other signs only from -48 EVPU on. On staccato, accent
+  and tenuto with the notehead rule 427 of 438 stay from -1 to -47, 929 of 995 cross at -72 or less, 104 of 157 between. In the 400
+  files 44 of 4,120 sides differ, 72 before. For fermatas the limit helps 5 files and hurts 5, so they have none.
+
+## 2026-12-31 — DECIDED: small notes under a beam, a layer hidden by its hold (goal 2, lyrics 4)
+
+- The size of an entry (`AS`) also holds for the notes after it under the same beam that have none of their own. NotePad draws
+  them so in the 12 beam groups of the checked files (9 files) and nowhere otherwise but in one group of file 2660. The size of a
+  single note (`CN`) does not carry on (files 5346 and 6503).
+- Small hidden rests stay in our file; NotePad leaves them out.
+- **Hidden layer:** in 3.x files flags 0x0006 of a frame hold (`GF`) hide layer 1 in that measure (all 161 notes; files 3627, 3629,
+  3631, 3632, 4614). These notes play, whatever the layer says of its hidden notes.
+
+## 2026-12-31 — DECIDED: data of the MIDI tool is not exported (goal 2, lyrics 5)
+
+- `ME` holds volume curves (172 files), one volume per staff (101), pitch wheel (20), pedal (3) and program changes (14). MusicXML has
+  no unprinted form for the first four that MuseScore plays; as hairpins or pedal lines they would be printed.
+- **Program changes:** 11 files have them only at the start of measure 1, two (7185, 7186) repeat one in every measure. Of the files
+  compared, 1458 and 7185 name the sound the part has anyway; 5347 and 6824 name sounds for parts stored as piano, where MuseScore
+  chooses by name. Only file 5188 changes the sound inside the piece; it is left out for now.

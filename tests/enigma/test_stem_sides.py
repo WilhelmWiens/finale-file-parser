@@ -57,3 +57,9 @@ def test_equal_distances_in_a_group_are_decided_by_the_sum() -> None:
 def test_a_layer_and_a_frozen_stem_overrule_the_notes() -> None:
     notes = [_note("D4"), _note("D4", frozen=True)]
     assert stems_up(notes, fixed=False) == [False, True]
+
+
+def test_a_grace_note_is_up_and_does_not_end_a_beam_group() -> None:
+    notes = [_note("C5", beam="begin"), _note("F5", grace=True), _note("E4", beam="end")]
+    assert stems_up(notes) == [True, True, True]
+    assert stems_up(notes, fixed=False) == [False, False, False]

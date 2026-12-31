@@ -2535,6 +2535,8 @@ def _rows_details(
         flags_at = _GF_3X_FLAGS if legacy_3x else _GF_FLAGS
         if _u16(record.payload, flags_at, rows.byte_order) & _GF_CLEF_LIST:
             fields.update(_clef_list(rows, _u16(record.payload, clef_at, rows.byte_order)))
+        if legacy_3x and _hides_layer_1(_u16(record.payload, _GF_3X_FLAGS, rows.byte_order)):
+            fields["hidesLayer1"] = ""
         for layer in range(layers):
             frame = _u16(record.payload, base + 2 * layer, rows.byte_order)
             # A dropped frame's reference goes too: a gfhold naming a frameSpec
@@ -3470,8 +3472,8 @@ def _chord_suffix(rows: MusRows, cmper: int, record: MusRowRecord, attrs: dict[s
 _LAYER_FLAGS = 10
 _LAYER_PLAYS_HIDDEN = 0x3000
 """`LA` flag bits: the layer's hidden notes are played. NotePad writes `<cue/>` on all 965 hidden
-notes of layers without them and on none of about 22,250 in layers with them; 160 notes of one more
-layer (flags 0x0D80, without the bits) have no `<cue/>`."""
+notes of layers without them and on none of about 22,250 in layers with them. A layer hidden by its
+frame hold (`_hides_layer_1`) plays all the same."""
 
 _SIZE_TAGS = {"AS": "entrySize", "CN": "noteSize", "cn": "noteSize"}
 _SIZE_SLOT = 10
@@ -3559,7 +3561,7 @@ word extension, matching `_LYRIC_WEXT` (byte 8) in the packed 2011 layout."""
 
 def _rows_lyrics(rows: MusRows) -> list[Record]:
     """The lyric assignments of a row-based file (3.x and 2000-2005), one record per
-    (entry, verse).
+    (entry, verse, syllable).
 
     Entry details are keyed by entry number split into two words, high first. Each
     incidence names a verse and a 1-based syllable of that verse's text. First
@@ -3569,39 +3571,49 @@ def _rows_lyrics(rows: MusRows) -> list[Record]:
     NotePad's lyrics on the 606 files of the three reference sets.
     """
     out: list[Record] = []
-    seen: set[tuple[str, int, int]] = set()
-    counts: dict[tuple[str, int], int] = {}
     for (tag, cmper1, cmper2), record in rows.details.items():
         name = _ROWS_LYRIC_TAGS.get(tag)
         if name is None:
             continue
-        entnum = (cmper1 << 16) | cmper2
-        for index in range(len(record.payload) // _ROWS_LYRIC_INCIDENCE):
-            at = index * _ROWS_LYRIC_INCIDENCE
-            number = _u16(record.payload, at, rows.byte_order)
-            if not number or (name, entnum, number) in seen:
-                continue
-            seen.add((name, entnum, number))
+        slots = _lyric_slots(record.payload, rows.byte_order)
+        for inci, ((number, syllable), (across, up, length)) in enumerate(slots.items()):
             fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {
                 "lyricNumber": str(number),
-                "syll": str(_u16(record.payload, at + 2, rows.byte_order)),
+                "syll": str(syllable),
             }
-            length = _u16(record.payload, at + 8, rows.byte_order)
-            if length:
+            if length > 0:
                 # The value is the line's length in EVPUs (54, 83, 129, 136 ... in the sample),
                 # not a flag: kept so the exporter can end the line near the right note.
                 fields["wext"] = str(length)
-            inci = counts.get((name, entnum), 0)
-            counts[(name, entnum)] = inci + 1
+            if across:
+                fields["horzOff"] = str(across)
+            if up:
+                fields["vertOff"] = str(up)
             out.append(
                 Record(
                     tag=name,
-                    attrs={"entnum": str(entnum), "inci": str(inci)},
+                    attrs={"entnum": str((cmper1 << 16) | cmper2), "inci": str(inci)},
                     text="",
                     fields=fields,
                 )
             )
     return out
+
+
+def _lyric_slots(payload: bytes, order: ByteOrder) -> dict[tuple[int, int], tuple[int, int, int]]:
+    """(verse, syllable) -> (x, y, length of the word extension), for one entry's lyric record.
+
+    A syllable stored twice counts once, with the values of the later copy. Several syllables of
+    one verse are all kept: `enigma.lyrics` puts them on their lines.
+    """
+    slots: dict[tuple[int, int], tuple[int, int, int]] = {}
+    for at in range(0, len(payload) - _ROWS_LYRIC_INCIDENCE + 1, _ROWS_LYRIC_INCIDENCE):
+        number = _u16(payload, at, order)
+        if number:
+            # The length is signed: a line dragged to end left of its syllable is not drawn.
+            across, up, length = (_i16(payload, at + place, order) for place in (4, 6, 8))
+            slots[number, _u16(payload, at + 2, order)] = (across, up, length)
+    return slots
 
 
 def _little_words(payload: bytes, order: ByteOrder) -> bytes:
@@ -3623,6 +3635,16 @@ _GF_3X_FLAGS = 8
 _GF_CLEF_LIST = 0x0400
 """`GF+2` (3.x: `GF+8`) bit 10: the clef word is not a clef but the number of a clef list,
 `CE` (clef changes inside the measure)."""
+_GF_3X_HIDES_LAYER_1 = 0x0006
+
+
+def _hides_layer_1(flags: int) -> bool:
+    """3.x: layer 1 is not drawn in this measure of the staff, though it plays (no `<cue/>`).
+
+    NotePad hides all 161 notes of such holds in layer 1 (files 3627, 3629, 3631, 3632 and
+    4614) and none of the 4 in layer 2. The two bits always come together."""
+    return flags & _GF_3X_HIDES_LAYER_1 == _GF_3X_HIDES_LAYER_1
+
 
 _CE_SLOT = 12
 
@@ -3725,6 +3747,8 @@ def _texts_records(
         seen.add(identity)
         if tag == "blockText":
             body = _decode_block(match.group(3), fallback, fonts)
+        elif tag in _LYRIC_TEXT_TAGS:
+            body = _decode_lyric(match.group(3), fallback, fonts)
         else:
             body = _decode_section(match.group(3), fallback, fonts)
         out.append(Record(tag=tag, attrs=attrs, text=body, fields={}))
@@ -3756,6 +3780,25 @@ def _decode_block(raw: bytes, fallback: str, fonts: dict[int, str] | None) -> st
         else:
             parts.append(_decode_section(piece, fallback, fonts))
     return "".join(parts)
+
+
+def _decode_lyric(raw: bytes, fallback: str, fonts: dict[int, str] | None) -> str:
+    """A verse's markup: as `_decode_section` reads it, but a run in a Russian-charset font that has
+    accented letters and no plain ones is Windows-1251 however short it is (`Ïîä` is `Под`).
+
+    German sung in such a font (`für`) stays: its runs have plain letters."""
+    text = _decode_section(raw, fallback, fonts)
+    cuts = sorted({0, len(raw), *(m.start() for m in _FONT_COMMAND.finditer(raw))})
+    pieces = [raw[begin:end] for begin, end in zip(cuts, cuts[1:], strict=False)]
+    for piece in pieces:
+        mark = _FONT_CHARSET.match(piece)
+        if mark is None or int(mark.group(1)) & 0xFF != _CHARSET_CYRILLIC:
+            continue
+        latin = _decode_section(piece, fallback, fonts)
+        letters = [c for c in _MARKUP_COMMAND.sub("", latin) if c.isalpha()]
+        if letters and not any(c.isascii() or "\u0400" <= c <= "\u04ff" for c in letters):
+            text = text.replace(latin, piece.decode("cp1251", errors="replace"))
+    return text
 
 
 def _decode_section(raw: bytes, fallback: str, fonts: dict[int, str] | None) -> str:

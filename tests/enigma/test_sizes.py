@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 from finale_file_parser.enigma.document import (
     DetailsPool,
     EnigmaDocument,
@@ -12,8 +14,8 @@ from finale_file_parser.enigma.document import (
     Record,
     TextsPool,
 )
-from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
-from finale_file_parser.ir import Pitch
+from finale_file_parser.enigma.sizes import NoteSizes, carried_sizes, rest_size, sized
+from finale_file_parser.ir import Beam, Event, Pitch
 
 CHORD = (Pitch(step="C", octave=4, alteration=0), Pitch(step="E", octave=4, alteration=0))
 
@@ -75,3 +77,19 @@ def test_what_is_not_played() -> None:
     assert silent(_entry("isHidden")) == [False, False]
     assert silent(_entry("isHidden"), plays="0") == [True, True]
     assert silent(_entry(), plays="0") == [False, False]
+
+
+def test_the_size_of_an_entry_holds_to_the_end_of_its_beam() -> None:
+    def note(role: str) -> Event:
+        beams = (Beam(1, role),) if role else ()
+        return Event(Fraction(1, 8), Fraction(1, 8), pitches=CHORD[:1], beams=beams)
+
+    def carried(stored: list[str | None], *roles: str) -> list[str]:
+        return [e.pitches[0].size for e in carried_sizes([note(r) for r in roles], stored)]
+
+    # `carried_sizes` leaves the entries with a size of their own to `sized`.
+    group = ("begin", "continue", "end", "")
+    assert carried(["cue", None, None, None], *group) == ["", "cue", "cue", ""]
+    assert carried([None, "cue", None, None], *group) == ["", "", "cue", ""]
+    assert carried(["cue", "", None, None], *group) == ["", "", "", ""]
+    assert carried(["cue", None], "", "") == ["", ""]
