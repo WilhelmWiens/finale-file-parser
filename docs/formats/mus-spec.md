@@ -445,7 +445,7 @@ command is one the converter reads):
 |---|---|
 | `^font(name,N)` | font. The low byte of N is the Windows character set (204 = Cyrillic) |
 | `^size(n)` | point size |
-| `^efx(style)` | style effects (`^nfx(n)` also occurs; probably the numeric equivalent, inferred) |
+| `^efx(style)` | style: `plain`, `bold`, `italic`, `underline`, `absolute` (fixed size, inferred); several add up, `plain` ends them. `^nfx(n)` is the same by number (bits as `DT` style) |
 | `^baseline(n)`, `^superscript(n)` | shift the baseline, EVPU |
 | `^tracking(n)` | letter spacing |
 | `^title()`, `^composer()`, `^copyright()`, `^description()` | insert the File Info text |
@@ -462,7 +462,7 @@ argument bytes. In a four-byte argument each byte is one hex digit plus 1 (bytes
 |---|---|---|
 | 0x85 | 4 | font number (see `FN`) |
 | 0x86 | 4 | point size |
-| 0x84 | 4 | not read; probably the style, as it occurs with font and size (inferred) |
+| 0x84 | 4 | style, bits as `DT` style (7.4) |
 | 0x81 | 8 | also a font command (247 files); arguments not decoded |
 | 0x95 | 4 | page number |
 | 0x99 | 0 | title insert |
@@ -760,7 +760,8 @@ that number of strokes on all 53 such pairs (5 files).
 
 #### 7.4.3 Drawn numbers and words
 
-A drawing with `dc` instructions writes characters (low byte of the number, in the font `sf` names).
+A drawing with `dc` instructions writes characters (low byte of the number, in the font `sf` names:
+font number, point size, style bits as `DT` style).
 
 - **In a frame** (`re`, or at least four drawn lines, or `el`) one or two of them are a rehearsal mark,
   as with a framed text (`De`): 1,228 marks, nearly all numbers, in 232 files. In 184 of 186 files with
@@ -1252,7 +1253,7 @@ Kind music, status partly. 7361 files. Record 12 to 108 (usually 24) bytes. Key:
 | 0 | 1 | u8 | fontNumber | FN number (low byte of the word) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003] | exists in FN: 209,561 of 209,561 |
 | 1 | 1 | u8 | fontSize | point size (high byte of the word) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003] | NotePad font-size = this times the page reduction (12 to 10.2, 14 to 11.9, 16 to 13.6 on 85 % pages) |
 | 0 | 2 | u16 | text | number of the text block TX with the words [versions 2004, 2004b, 2005, 2006] | converter; 2012 copy |
-| 2 | 2 | u16 | style | bit 0 bold, bit 1 italic; 0x40 not known [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003; not fully known] | NotePad font-weight 21,128 of 21,155, font-style 21,155 of 21,155 |
+| 2 | 2 | u16 | style | bit 0 bold, bit 1 italic, inferred: bit 2 underline, 0x40 fixed size (`absolute` of the named form) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003; not fully known] | NotePad font-weight 21,128 of 21,155, font-style 21,155 of 21,155 |
 | 4 | 2 | u16 | value | playback value; meaning by the playback type. A text that is only `#` prints this number (2 files) | NotePad tempo 944 of 945, dynamics (value / 0.9) 7,330 of 7,449 |
 | 6 | 2 | u16 | aux | tempo: beat length in EDU (1024 = quarter) | NotePad tempo = value * aux / 1024: 944 of 945 |
 | 10 | 1 | u8 | playType | 0 none, 1 tempo, 2 key velocity, 3 transposition in semitones, 0xB0 controller, 0xC0 program change, 0xD0 channel pressure, 0xE0 pitch wheel; 4, 7 and 14 not known [not fully known] | NotePad tempo and dynamics as above; value 12 or -12 on octave signs, 45 / 48 on pizz. and arco |
@@ -2852,7 +2853,8 @@ Kind layout, status partly. 750 files. Record 12 to 144 (usually 12) bytes. Key:
 | 0 | 2 | s16 | x | x from the left, centre or right margin, EVPU [repeats every 12] | converter, 105 |
 | 2 | 2 | s16 | y | baseline: down from top margin or up from bottom [repeats every 12] | converter, 105 |
 | 4 | 1 | u8 | font | font number [repeats every 12; not fully known] | converter |
-| 6 | 2 | u16 | size | point size [repeats every 12] | converter |
+| 5 | 1 | u8 | size | point size [repeats every 12] | converter |
+| 6 | 2 | u16 | style | font style bits as in DT [repeats every 12] | NotePad font-weight and font-style: 69 of 69 with a bit set, 405 of 411 without; found on a third of the files |
 | 10 | 1 | u8 | align | 0x80 from the top margin else bottom; low bits 0 left, 1 right, 2 centre [repeats every 12; not fully known] | converter, 105 |
 | 11 | 1 | u8 | pages | 0x40 pages after the first only [repeats every 12; not fully known] | converter, 105 |
 
@@ -3513,12 +3515,12 @@ only where an assignment names them. Entry counts include entries no frame reach
 
 | class | rows |
 |---|---|
-| exported | 183 |
+| exported | 184 |
 | exported in part | 23 |
 | (a) no MusicXML form, or only a link between records | 23 |
 | (b) meaning not known | 40 |
 | (c) playback detail MuseScore ignores | 27 |
-| (d) layout or look, goal 3 | 78 |
+| (d) layout or look, goal 3 | 77 |
 | (e) MISSING | 0 |
 
 ### Missing, by number of files
@@ -3616,7 +3618,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `DT` (others) | fontNumber (+0) | 4464 | part | decides words / dynamic / sign; the font itself is layout |
 | `DT` (others) | fontSize (+1) | 4492 | d | text size |
 | `DT` (others) | text (+0) | 896 | yes | `words`, `dynamics`, `rehearsal` |
-| `DT` (others) | style (+2) | 3612 | d | bold, italic |
+| `DT` (others) | style (+2) | 3612 | yes | `font-weight`, `font-style`; underline not |
 | `DT` (others) | value (+4) | 3882 | part | `sound` for the playback types of 7.9 |
 | `DT` (others) | aux (+6) | 2873 | yes | `sound tempo` |
 | `DT` (others) | playType (+10) | 3524 | part | `sound`; controller, pressure, wheel not written (c) |

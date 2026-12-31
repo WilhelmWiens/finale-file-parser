@@ -572,19 +572,28 @@ class Piece:
     def text(self, section: str, number: int, raw: bytes) -> None:
         self.sections[section, number] = raw
 
-    def markup(self, font: int, size: int) -> bytes:
-        """The font and size commands that open a text, in the form the release writes."""
+    def markup(self, font: int, size: int, style: int = 0) -> bytes:
+        """The commands for font, size and style that open a text, as the release writes them."""
         if self.release.number == 12:
             digits = bytes([(size >> 4) + 1, (size & 15) + 1])
-            return b"^\x85\x01\x01\x01" + bytes([font + 1]) + b"^\x86\x01\x01" + digits
+            opening = b"^\x85\x01\x01\x01" + bytes([font + 1]) + b"^\x86\x01\x01" + digits
+            return opening + b"^\x84\x01\x01\x01" + bytes([style + 1])
         name = self.others["FN", font][12:].split(b"\0")[0]
         charset = self.others["FN", font][0]
-        return b"^font(%s,%d)^size(%d)" % (name, 4096 + charset if font == 0 else charset, size)
+        opening = b"^font(%s,%d)^size(%d)" % (
+            name,
+            4096 + charset if font == 0 else charset,
+            size,
+        )
+        names = [n for bit, n in ((1, b"bold"), (2, b"italic")) if style & bit] or [b"plain"]
+        return opening + b"".join(b"^efx(%s)" % n for n in names)
 
-    def block(self, number: int, words: str | bytes, kind: str = "block", font: int = 1) -> int:
+    def block(
+        self, number: int, words: str | bytes, kind: str = "block", font: int = 1, style: int = 0
+    ) -> int:
         """Text block `number` with these words; also the number to name it by."""
         raw = words if isinstance(words, bytes) else words.encode(self.codepage)
-        self.text(kind, number, self.markup(font, 12) + raw)
+        self.text(kind, number, self.markup(font, 12, style) + raw)
         spec = [number, 0, 0, 0, 100, 0, 0, 6664, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         if self.release.number in (9, 10, 11):
             spec[12] = 0x626C if kind == "block" else 0x7870
@@ -616,7 +625,7 @@ class Piece:
             self.other("DT", number, font | size << 8, style, *tail, text=raw)
             return
         self.block(500 + number, words, "expression", font)
-        self.text("expression", 500 + number, self.markup(font, size) + words)
+        self.text("expression", 500 + number, self.markup(font, size, style) + words)
         self.other("DT", number, 500 + number, 0, *tail, *_PLACED)
 
     # ---- writing

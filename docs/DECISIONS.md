@@ -3093,3 +3093,12 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Not written twice:** one that overlaps a hairpin of the same kind on the same staff, drawn or smart shape, is left out.
 - **Playback:** the reader of the MusicXML plays the wedge; the curve itself is not written.
 - **Cost:** the `wedges` column falls against NotePad in these files, because it lacks them.
+
+## 2027-01-01 — DECIDED: bold and italic of texts are exported
+
+- Bits 1 (bold) and 2 (italic) stand in the definition (`DT` +2, up to 2003), in the markup (`^efx`, `^nfx`, opcode 0x84), in `RS` +8 for a
+  text repeat, in `HS` +6 for 3.5 page text and in the third number of a drawing's font instruction `sf`.
+- A text takes the style of its first printed character; a change inside a text is not written.
+- Only `bold` and `italic` are written, never `normal`: MuseScore 4.7.5 sets a text without them plain, tempo words too.
+- Checked on 619 files with NotePad, text by text: every style NotePad writes is there and none is added.
+- Not written: underline (23 files), the font and its size (layout, goal 3), the style of dynamics letters.

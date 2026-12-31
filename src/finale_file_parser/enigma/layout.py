@@ -497,6 +497,8 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
             parity=_int(r, "parity"),
             bottom=bool(_int(r, "bottom")),
             baseline=bool(_int(r, "baseline")),
+            bold=bool(_int(r, "bold")),
+            italic=bool(_int(r, "italic")),
         )
         for r in document.others.of_tag("pageCredit")
     )

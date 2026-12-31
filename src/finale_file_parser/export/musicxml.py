@@ -37,6 +37,7 @@ from finale_file_parser.ir import (
     Measure,
     MetronomeMark,
     MidClef,
+    PageText,
     Part,
     PartGroup,
     Pitch,
@@ -289,7 +290,10 @@ _JUSTIFY = {"left": "left", "center": "center", "right": "right"}
 
 
 def _append_page_words(
-    root: ET.Element, score: Score, units: list[_Unit], blocks: list[tuple[BarStart, bool, str]]
+    root: ET.Element,
+    score: Score,
+    units: list[_Unit],
+    blocks: list[tuple[BarStart, bool, PageText]],
 ) -> None:
     """The page text that lies over the music, as words of the bar it is nearest to; each block
     is `(bar, whether it lies below the staff's top line, text)`."""
@@ -299,11 +303,12 @@ def _append_page_words(
         if unit.lower is not None:
             where[unit.lower.id] = (number, 2)
     parts = root.findall("part")
-    for bar, below, text in blocks:
+    for bar, below, block in blocks:
         number, staff = where[score.parts[bar.part].id]
         measure = parts[number].findall("measure")[bar.measure]
         direction = ET.Element("direction", placement="below" if below else "above")
-        ET.SubElement(ET.SubElement(direction, "direction-type"), "words").text = text
+        kind = ET.SubElement(direction, "direction-type")
+        ET.SubElement(kind, "words", _style(block)).text = block.text
         _put_staff(direction, staff)
         at = next(
             (
@@ -318,7 +323,7 @@ def _append_page_words(
 
 def _append_credits(
     root: ET.Element, layout: Layout, score: Score
-) -> list[tuple[BarStart, bool, str]]:
+) -> list[tuple[BarStart, bool, PageText]]:
     """Page text blocks as `<credit>`s, placed from the paper's bottom-left corner.
 
     A block set on the pages after the first (running head, page number) is written once per
@@ -326,7 +331,7 @@ def _append_credits(
     returned for `_append_page_words` (see `export.page_words`).
     """
     page = layout.page
-    dropped: list[tuple[BarStart, bool, str]] = []
+    dropped: list[tuple[BarStart, bool, PageText]] = []
     if page is None or not page.height:
         return dropped
     keys = _widest_keys(score)
@@ -376,7 +381,8 @@ def _append_credits(
             # A block for every page (`pT(0)`, `HS(0)`) is a running head wherever it stands.
             if text.first_page and not text.bottom and over_the_music(bars, depth):
                 bar = nearest(bars, x / per_paper, depth)
-                dropped.append((bar, depth > bar.y, text.text.replace("{page}", str(number))))
+                shown = replace(text, text=text.text.replace("{page}", str(number)))
+                dropped.append((bar, depth > bar.y, shown))
                 continue
             if not (0 <= y <= page.height * per_paper and 0 <= x <= page.width * per_paper):
                 # A block whose position is off the paper is not exported (a title stored 7680
@@ -393,6 +399,8 @@ def _append_credits(
             words.set("default-x", _number(x))
             words.set("default-y", _number(y))
             words.set("font-size", _number(size))
+            for name, value in _style(text).items():
+                words.set(name, value)
             words.set("justify", _JUSTIFY[align])
             words.set("valign", "bottom" if text.bottom else "top")
             words.text = text.text.replace("{page}", str(number))
@@ -1331,10 +1339,17 @@ def _put_tempo_direction(
         _append_backup(element, at)
 
 
+def _style(text: Expression | Jump | PageText) -> dict[str, str]:
+    """`font-style` and `font-weight` of a text that is italic or bold."""
+    italic = {"font-style": "italic"} if text.italic else {}
+    return italic | ({"font-weight": "bold"} if text.bold else {})
+
+
 def _direction_type(expression: Expression) -> ET.Element | None:
     """The `<direction-type>` a marking prints, or None where it prints nothing."""
     kind = ET.Element("direction-type")
     frame = {"enclosure": expression.enclosure} if expression.enclosure else {}
+    frame |= _style(expression)
     if expression.is_rehearsal:
         # `<rehearsal>`, not `<words>`: the two are different elements and a
         # consumer treats them differently -- a rehearsal mark is a
@@ -1620,7 +1635,7 @@ def _append_jumps(element: ET.Element, jumps: list[Jump]) -> None:
         if jump.sign:
             ET.SubElement(kind, jump.sign)
         else:
-            ET.SubElement(kind, "words").text = jump.words
+            ET.SubElement(kind, "words", _style(jump)).text = jump.words
         if sound:
             ET.SubElement(direction, "sound", sound)
 

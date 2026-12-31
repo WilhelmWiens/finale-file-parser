@@ -112,6 +112,7 @@ from finale_file_parser.enigma.text_fonts import (
     read_run,
     remap_cyrillic_fonts,
 )
+from finale_file_parser.enigma.text_style import TextStyle, style_of_bits, text_style
 from finale_file_parser.enigma.timesig import TimeSignature
 from finale_file_parser.formats.dynamics import dynamic_for
 from finale_file_parser.ir import MetronomeMark
@@ -588,6 +589,10 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     return build(full, tuple(credits))
 
 
+_RS_STYLE = 8
+"""Offset of the style word (bold, italic) in a text repeat's `RS` row."""
+
+
 def _text_repeats(rows: MusRows, fallback: str, year: int | None = None) -> tuple[Record, ...]:
     """Text repeats ("Fine", "D.S. al Fine", the segno and coda signs) as `enigma.jumps` reads them.
 
@@ -613,6 +618,8 @@ def _text_repeats(rows: MusRows, fallback: str, year: int | None = None) -> tupl
                 if font is not None:
                     symbols = is_symbol_font_name(fonts.get(font, ""))
                     fields["symbols"] = str(int(symbols))
+                if style is not None and len(style.payload) >= _RS_STYLE + 2:
+                    fields["style"] = str(_u16(style.payload, _RS_STYLE, rows.byte_order))
                     if symbols and raw in _REPEAT_SIGNS:
                         fields["sign"] = _REPEAT_SIGNS[raw]
                 out.append(
@@ -865,7 +872,8 @@ def _font_charsets(rows: MusRows) -> dict[int, int]:
 
 
 def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
-    """Articulation definitions (`IX`) that draw a word, by number: the word.
+    """Articulation definitions (`IX`) that draw a word, by number: the word
+    with its style as markup.
 
     A band-template file defines `a2` (and `Solo`, `Tutti`, `.`) as an **articulation whose
     shape is text**: `IX` +32 names a shape (`SD`), its instruction list (`SL`) is font + one
@@ -891,7 +899,7 @@ def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
             int.from_bytes(data.payload[at : at + 4], rows.byte_order, signed=True)
             for at in range(0, len(data.payload) - 3, 4)
         ]
-        word, font, position, plain = [], None, 0, True
+        word, font, style, position, plain = [], None, 0, 0, True
         for at in range(0, len(instructions.payload) - 3, 4):
             code = bytes(instructions.payload[at : at + 2])
             if code == b"\0\0":
@@ -902,6 +910,7 @@ def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
                 break
             if code == b"fs":
                 font = values[position]
+                style = values[position + 2] if count > 2 else 0  # noqa: PLR2004
             elif code == b"cd":
                 word.append(values[position] & 0xFF)
             position += count
@@ -915,7 +924,8 @@ def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
         else:
             text = _decode(raw, fallback)
         if text.strip() and all(c.isprintable() for c in text):
-            out[number] = text
+            # The font instruction's third number is the style, with the bits of `^nfx`.
+            out[number] = f"^nfx({style}){text}" if style > 0 else text
     return out
 
 
@@ -1056,7 +1066,11 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
         else:
             text = _decode(raw, fallback).strip()
         if text:
-            out.append(Record(tag="expression", attrs={"number": str(cmper)}, text=text, fields={}))
+            # The style word (bold, italic) of words that are in the row itself.
+            style = {"style": str(_u16(record.payload, 2, rows.byte_order))}
+            out.append(
+                Record(tag="expression", attrs={"number": str(cmper)}, text=text, fields=style)
+            )
     fonts = _font_names(rows)
     inline_raw = {
         str(cmper): raw
@@ -1236,6 +1250,7 @@ class _PageBlock:
     """The last page the block is set on; 0 is the last page of the score."""
     parity: int = 0
     """1: odd pages only, 2: even pages only, 0: every page."""
+    style: TextStyle = TextStyle()
 
 
 _PAGE_ALIGN = 0x3C
@@ -1365,6 +1380,7 @@ def _page_blocks(
                     bottom=bool(_u16(record.payload, at + 10, rows.byte_order) & _PAGE_AT_BOTTOM),
                     last=0 if last in (0, 0xFFFF) else last,
                     parity=_parity(_u16(record.payload, at + 10, rows.byte_order)),
+                    style=text_style(raw),
                 )
             )
     return out
@@ -1372,6 +1388,7 @@ def _page_blocks(
 
 _HS_SLOT = 12
 _HT_SLOT = 48
+_HS_STYLE = 6
 _HS_FROM_TOP = 0x80
 _HS_ALIGN = {0: _ALIGN_LEFT, 1: _ALIGN_RIGHT, 2: 0x28}
 _HS_LATER_ONLY = 0x40
@@ -1382,8 +1399,8 @@ def _page_blocks_3x(rows: MusRows, fallback: str, *, later: bool) -> list[_PageB
     """A 3.x file's page text: `HS` rows place it, the `HT` rows of the same number hold the words.
 
     `HS` 1 is page 1's blocks and `HS` 0 the blocks of other pages. A slot is 12 bytes: x and y
-    (words), the font number and its point size (bytes), four zero bytes, then a flag byte (bit
-    0x80 set from the top margin down, else from the bottom margin; the low bits 0 left, 1 right,
+    (words), the font number and its point size (bytes), the style word, a zero word, a flag
+    byte (0x80 set from the top margin down, else from the bottom; the low bits 0 left, 1 right,
     2 centre) and a second one (0x40: pages after the first only, else every page). Its words sit
     in `HT` of the same number, 48 bytes each, NUL-padded, `#` standing for the page number.
     Checked against 217 blocks of 105 NotePad exports: a block's x, y and size give
@@ -1426,6 +1443,7 @@ def _page_blocks_3x(rows: MusRows, fallback: str, *, later: bool) -> list[_PageB
                     first=(2 if only_later else 0) if cmper == 0 else 1,
                     bottom=not from_top,
                     baseline=True,
+                    style=style_of_bits(_u16(slot, _HS_STYLE, rows.byte_order)),
                 )
             )
     return out
@@ -1514,7 +1532,8 @@ def _credit_records(
                     if later or block.baseline or block.first != 1
                     else {}
                 )
-                | ({"baseline": "1"} if block.baseline else {}),
+                | ({"baseline": "1"} if block.baseline else {})
+                | {name: "1" for name, on in block.style._asdict().items() if on},
             )
         )
     return out
@@ -3140,6 +3159,7 @@ def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRe
         label = drawn_label(drawing)
         if label is not None:
             fields["drawnText"], fields["drawnFrame"] = label.text, label.frame
+            fields["drawnStyle"] = str(label.style)
         found = drawn_hairpin(drawing)
         if found is not None:
             fields["hairpin"] = found.kind

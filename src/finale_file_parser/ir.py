@@ -465,6 +465,9 @@ class Jump:
     at_end: bool = False
     """It stands at the end of the measure rather than at its start."""
 
+    bold: bool = False
+    italic: bool = False
+
 
 _BEAT_QUARTERS = {"whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5, "16th": 0.25}
 
@@ -552,6 +555,10 @@ class Expression:
     metronome: MetronomeMark | None = None
     """A tempo mark set in a music font (`q = 112`), which Finale NotePad 2012 exports as a
     `<metronome>` and not as words (`enigma.metronome`)."""
+
+    bold: bool = False
+    italic: bool = False
+    """How `text` is set, by its first character (`enigma.text_style`)."""
 
     is_rehearsal: bool = False
     """A rehearsal mark, whose `text` this project computed rather than read.
@@ -999,6 +1006,10 @@ class PageText:
 
     baseline: bool = False
     """`y` places the text's baseline, not its top (a 3.x block)."""
+
+    bold: bool = False
+    italic: bool = False
+    """How the text is set, by its first character."""
 
 
 @dataclass(frozen=True)

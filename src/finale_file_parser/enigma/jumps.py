@@ -42,6 +42,7 @@ from __future__ import annotations
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.text import plain_text
+from finale_file_parser.enigma.text_style import style_of_bits
 from finale_file_parser.ir import Jump
 
 __all__ = ["jumps_by_measure"]
@@ -79,6 +80,8 @@ def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[Jump, ...]]:
         sound = _sound(record, measure, sign)
         if not words and not sign and not sound:
             continue
+        bits = field_int(definition.fields.get("style")) if definition is not None else None
+        style = style_of_bits(bits or 0)
         moves = record.fields.get("jump") in ("to", "stop")
         marks = bool(sign) and record.fields.get("jump") == "mark"
         out.setdefault(measure, []).append(
@@ -87,6 +90,8 @@ def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[Jump, ...]]:
                 sign=sign,
                 sound=sound,
                 at_end=moves or (record.fields.get("atEnd") == "1" and not marks),
+                bold=style.bold,
+                italic=style.italic,
             )
         )
     return {measure: tuple(items) for measure, items in out.items()}

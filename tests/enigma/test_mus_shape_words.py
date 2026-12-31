@@ -53,6 +53,14 @@ def test_a_text_shape_is_the_word_it_draws() -> None:
     assert _text_shape_articulations(_shape_rows(2, (0x61, 0x32)), "cp1252") == {1: "a2"}
 
 
+def test_a_text_shape_keeps_the_style_of_its_font() -> None:
+    rows = _shape_rows(2, (0x61, 0x32))
+    code = [(b"os", 1), (b"fs", 3), (b"cd", 1), (b"cd", 1), (b"ts", 0)]
+    rows.others[("sL", 9)] = _row("sL", 9, _instructions(*code))
+    rows.others[("sb", 9)] = _row("sb", 9, _ints(0, 2, 12, 2, 0x61, 0x32))
+    assert _text_shape_articulations(rows, "cp1252") == {1: "^nfx(2)a2"}
+
+
 def test_a_symbol_font_shape_stays_an_articulation() -> None:
     assert _text_shape_articulations(_shape_rows(0, (0xD9, 0x69), name="Maestro"), "cp1252") == {}
 

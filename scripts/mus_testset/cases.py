@@ -491,6 +491,29 @@ def words(s: Sheet) -> None:
     s.expect("words", "m1.s2@0 sch\u00f6n fließend", "m2.s1@0 p", "m2.s3@0 p")
 
 
+@case(measures=4)
+def text_styles(s: Sheet) -> None:
+    """Bold and italic of expressions, a text repeat and words on the page."""
+    words = ("einfach", "fett", "schr\u00e4g", "beides")
+    for number, text in enumerate(words):
+        s.piece.expression(number + 1, text.encode("cp1252"), style=number)
+        s.text_mark((1, number + 1, 0), number + 1)
+        s.play(1, number + 1, "C5:2 D5:2")
+    s.piece.other("RT", 1, text=b"Fine".ljust(12, b"\0"))
+    s.piece.other("RS", 1, 0, 0, 1, 12, 2, 0)
+    s.piece.other("RU", 2, 0, 0, 0, 1, 0, 0)
+    if s.release.number == 1:
+        s.piece.other("HS", 1, 0, 0, 0x0C01, 3, 0, s.piece.pair(0x82, 0))
+        s.piece.other("HT", 1, text=b"Seitentext".ljust(48, b"\0"))
+    else:
+        s.piece.block(1, "Seitentext", style=3)
+        s.piece.other("pT", 1, 1, 0, 0, 1, 1, 0x28, 0, 0, 0, 0, 0, 0)
+    s.expect("words", *(f"m{n}.s1@0 {t}" for n, t in enumerate(words, 1)), "m2.s1@0 Fine")
+    s.expect("credit", "page 1 Seitentext")
+    s.expect("style", "Fine: italic", "Seitentext: bold italic", "beides: bold italic",
+             "fett: bold", "schr\u00e4g: italic")  # fmt: skip
+
+
 @case(measures=3)
 def rehearsal_marks(s: Sheet) -> None:
     """Letters and numbers in a frame (`De`), and framed words."""

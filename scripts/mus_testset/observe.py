@@ -44,6 +44,14 @@ def _attributes(element: ET.Element, *names: str) -> str:
     return "".join(f" {element.get(name)}" for name in names if element.get(name))
 
 
+def _style(element: ET.Element | None) -> str:
+    """`bold`, `italic`, both or nothing."""
+    if element is None:
+        return ""
+    values = (element.get("font-weight"), element.get("font-style"))
+    return " ".join(v for v in values if v in ("bold", "italic"))
+
+
 class _Part:
     """Walks one `<part>`; staves are counted on from `first`."""
 
@@ -110,6 +118,8 @@ class _Part:
             if tag in ("words", "rehearsal"):
                 if _words(kind.text):
                     self.facts[tag].append(f"{where} {_words(kind.text)}")
+                    if style := _style(kind):
+                        self.once(f"{_words(kind.text)}: {style}", "style")
             elif tag == "dynamics":
                 self.facts[tag] += [f"{where} {mark.tag}" for mark in kind]
             elif tag in ("wedge", "octave-shift", "dashes", "bracket"):
@@ -349,5 +359,7 @@ def observe(xml: bytes) -> Facts:
         words = _words(" ".join(w.text or "" for w in credit.findall("credit-words")))
         if words:
             facts["credit"].append(f"page {credit.get('page', '1')} {words}")
+            if style := _style(credit.find("credit-words")):
+                facts["style"].append(f"{words}: {style}")
     _breaks(root, facts)
     return {kind: sorted(lines) for kind, lines in facts.items() if lines}
