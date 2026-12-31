@@ -2897,3 +2897,19 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Not explained:** NotePad splits files 1712, 1713, 2341, 2683, 3366, 5741, 5762, 5763 (no name, or only the upper one) and
   joins file 4583 (two names). Two bracket pairs without brace (6563, 7297) are one part there. Name, bracket, instrument, channel, group flags and staff
   flags do not separate them. All notes are there in either form.
+
+## 2026-12-31 — DECIDED: the frames of 3.x files are read, never inferred (goal 2, rest 3)
+
+- **Found.** The reader placed unnamed frames by creation order, layout order, chains and rhythm *before* it looked at the `LL`
+  rows, and so gave some holds a frame that a row names for another (file 78: a row's frame went to the hold made just before
+  its owner). Of the 1,426 files of 3.5, 3.7 and 97, 1,203 have `LL` rows; no numbered hold without a first frame lacks them, and only 21
+  files have a frame that neither a hold nor a row names.
+- **Decision.** `GF` word 0 and `LL` are the whole reading. The inferring rules (`_UNNAMED_FRAMES`, `_FRAME_IS_MEASURE`,
+  `_CREATION_ORDER`, `_LAYOUT_ORDER`, the alignments of `_LATER_LAYERS` with their fitted threshold) are removed, about 1,250 lines.
+  Entries of earlier dates that describe them are history.
+- **Layer number.** `LL(n, k)` is layer `k + 1`, also where a layer in between is empty. Voice numbers then equal NotePad's in
+  the 14 files looked at (files 2503, 2976, 3366, 4321, 5536, 6573, 7328 and others had different ones).
+- **Left-over frames** are not exported. NotePad exports none of them (files 7220, 7095, 7099, 2690: ours had 17, 41, 41 and 21 notes too
+  many, now none).
+- **Measured** on all 1,426 files of 3.5, 3.7 and 97: pitch up in 43, exact in 48, accidentals in 16, slurs in 17, beams in 19 files,
+  down in none.

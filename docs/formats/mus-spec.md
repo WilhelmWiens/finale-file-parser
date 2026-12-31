@@ -550,8 +550,8 @@ Each step below names the record to read next. Field offsets are in section 8.
    carries CNTLRBIT.
 6. Entries that no frame reaches are stale copies of deleted music. Ignore them.
 
-In 3.x files a `GF` record names only layer 1, and often not even that; how to
-find the other frames is in 7.2.1.
+In 3.x files a `GF` record names only layer 1; the records of the other layers are
+in 7.2.1.
 
 Fixed clef table (Finale 3.x, 98, 2000), `index: (adjust, character)`:
 0 (-10, 38), 1 (-4, 66), 2 (-2, 66), 3 (2, 63), 4 (-10, 214), 5 (-3, 86),
@@ -561,32 +561,19 @@ Fixed clef table (Finale 3.x, 98, 2000), `index: (adjust, character)`:
 #### 7.2.1 Finding the frames of 3.x files (3.5, 3.7, 97)
 
 A 3.x `GF` has one row of five words: frame of layer 1, clef, unknown, **made
-number** (rises with the order in which the holds were created), flags. Frames that
-no hold names belong to other holds. Which ones is partly known from the file and
-otherwise inferred; apply in this order, always only to holds still without that
-frame. Ignore holds on staff 32767 and past the last measure.
+number** (rises with the order in which the holds were created), flags. Ignore holds
+on staff 32767 and past the last measure.
 
-**Stored.** `LL(made, k)`, k = 1 to 3, has in word 0 the frame of the k-th further
-layer of the hold with that made number (word 3 repeats the number). Ignore a frame
-that a hold already has, a frame two holds claim, and made numbers two holds share.
+The further layers are in `LL(made, k)`, k = 1 to 3: word 0 is the frame of layer
+`k + 1` of the hold with that made number (word 3 repeats the number). A layer in
+between may be empty, and a hold whose first word is 0 may have music in its later
+layers only.
 
-**Inferred** where no `LL` row names the frame. Nothing in the file says these;
-agreement with NotePad was checked on single files only, so treat them as best
-guesses:
-
-1. All holds of a one-staff file have frame 0 and there are as many `FR` records as
-   holds: the k-th hold in measure order has the k-th frame.
-2. A hold with frame 0 on a staff whose other holds name frame m in measure m takes
-   frame m if nobody has it and its durations fill the measure.
-3. Sort the frameless holds by made number. Those lying between two holds that name
-   a frame take the unused frames just below the later one's frame, one each, if
-   the durations fill the measures.
-4. Frames were often created measure by measure or staff by staff: along such a
-   rising run of named frames, the unused frames between two neighbours go to the
-   frameless holds between them, if the counts agree.
-5. Frames still unused are second and third layers, when there is about one per
-   hold: pair holds and frames in the order of the made numbers (staff by staff),
-   preferring a frame as long as the hold's first one.
+That names every frame: 1,405 of the 1,426 files have none left over, and in the
+other 21 the frames nobody names are remains of deleted music, which NotePad does
+not export. Do not guess a place for them. Read this way the notes and pitches
+equal NotePad's in 1,416 of 1,425 files, and the other 9 are above 0.98 (one of them
+is split into other parts).
 
 ### 7.3 Details of one entry
 
@@ -1572,7 +1559,7 @@ Kind music, status partly. 1271 files. Record 10 to 60 (usually 10) bytes. Key: 
 
 3.x: names the frames of the second and later layers of a frame hold.
 
-Kind music, status partly. 1203 files. Record 10 bytes. Key: cmper1 = GF madeNumber, cmper2 = layer index 0..3 (0 is all zero). Versions: 3.5, 3.7, 97.
+Kind music, status partly. 1203 files. Record 10 bytes. Key: cmper1 = GF madeNumber, cmper2 = 1..3 for layer 2..4 (0 is all zero). Versions: 3.5, 3.7, 97.
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
@@ -1580,7 +1567,7 @@ Kind music, status partly. 1203 files. Record 10 bytes. Key: cmper1 = GF madeNum
 | 6 | 2 | u16 | madeNumber | repeats cmper1 | converter, 164 |
 | 8 | 2 | u16 | flag | 0x0200, as in the hold [not fully known] | converter, 164 |
 
-164 of 606 files of the compare sets have LL rows (11,965 rows). No 2012 counterpart found.
+Names every frame a hold does not: in 1,405 of 1,426 files no frame is left over, in the other 21 the rest is deleted music. No 2012 counterpart found.
 
 #### `PD` (others): expression MIDI dump
 
