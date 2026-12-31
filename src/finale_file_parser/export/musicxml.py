@@ -16,11 +16,13 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from finale_file_parser.errors import FinaleFileError
+from finale_file_parser.formats.general_midi import instrument_sound
 from finale_file_parser.ir import (
     Ending,
     Event,
     Expression,
     Harmony,
+    Instrument,
     Jump,
     Layout,
     Lyric,
@@ -519,6 +521,7 @@ def _append_part_list(root: ET.Element, score: Score, units: list[_Unit]) -> Non
             placeholder,
             merged.abbreviation if merged is not None and merged.name else "",
         )
+        _append_instruments(score_part, part, item.lower)
         # Innermost first, so groups close in the reverse of the order they
         # opened even where several end on the same part.
         for group_index in reversed(stopping.get(index, ())):
@@ -556,6 +559,120 @@ def _append_part_names(
             )
             display.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
             display.text = part.abbreviation_display
+
+
+def _instruments(part: Part, lower: Part | None) -> list[Instrument]:
+    """What plays the output part; two staves of one part share an instrument they both name."""
+    both = part.instruments + (lower.instruments if lower is not None else ())
+    return list({instrument.id: instrument for instrument in both}.values())
+
+
+def _leaves_sound_open(part: Part, instruments: list[Instrument]) -> bool:
+    """Whether the part's name, not the stored program, should choose the sound.
+
+    Program 0, the grand piano, is what Finale gives a staff nobody chose a sound for: it stands on
+    thousands of flute, violin and voice parts. A reader that knows the name does better with it.
+    """
+    if len(instruments) != 1 or not part.name.strip():
+        return False
+    only = instruments[0]
+    return only.program == 0 and only.bank is None and only.key is None
+
+
+def _append_instruments(score_part: ET.Element, part: Part, lower: Part | None) -> None:
+    """`<score-instrument>` and `<midi-instrument>` of each instrument of the part.
+
+    The sound names the stored General MIDI program, for MuseScore: from the bare program it takes
+    the first instrument that uses it. Volume and pan only where stored (Finale 2006): NotePad
+    writes 80 and 0 without them, which are its own defaults.
+
+    A part left on program 0, with a name of its own, gets that name and no sound or program: see
+    `_leaves_sound_open`.
+    """
+    instruments = _instruments(part, lower)
+    by_name = _leaves_sound_open(part, instruments)
+    for instrument in instruments:
+        element = ET.SubElement(
+            score_part, "score-instrument", id=_instrument_id(part.id, instrument.id)
+        )
+        ET.SubElement(element, "instrument-name").text = part.name if by_name else instrument.name
+        # A percussion part's program is that of its channel, not of the single sounds.
+        sound = instrument_sound(instrument.program) if instrument.key is None else None
+        if sound is not None and not by_name:
+            ET.SubElement(element, "instrument-sound").text = sound
+    for instrument in instruments:
+        element = ET.SubElement(
+            score_part, "midi-instrument", id=_instrument_id(part.id, instrument.id)
+        )
+        channel = instrument.channel % _MIDI_CHANNELS + 1
+        ET.SubElement(element, "midi-channel").text = str(channel)
+        if instrument.bank is not None:
+            ET.SubElement(element, "midi-bank").text = str(instrument.bank + 1)
+        if not by_name:
+            ET.SubElement(element, "midi-program").text = str(instrument.program + 1)
+        if instrument.key is not None:
+            ET.SubElement(element, "midi-unpitched").text = str(instrument.key + 1)
+        if instrument.volume is not None:
+            ET.SubElement(element, "volume").text = str(round(instrument.volume / 1.27))
+        if instrument.pan is not None:
+            ET.SubElement(element, "pan").text = str(_pan_degrees(instrument.pan))
+
+
+_MIDI_CHANNELS = 16
+
+
+def _pan_degrees(pan: int) -> int:
+    """-90 (left) to 90 (right) for 0 to 127; the centre is 64, so the right side has 63 steps."""
+    return round((pan - 64) / (64 if pan < 64 else 63) * 90)
+
+
+def _instrument_id(part_id: str, instrument: str) -> str:
+    return f"{part_id}-{instrument}"
+
+
+def _with_instrument_ids(part: Part, lower: Part | None, owner: str) -> Part:
+    """`part` with the document-wide ids of `owner`, the output part, on what names an instrument.
+
+    A voice keeps its instrument only where the output part has several: `<instrument>` on every
+    note of a part with one says nothing.
+    """
+    several = len(_instruments(part, lower)) > 1
+
+    def named(instrument: str) -> str:
+        return _instrument_id(owner, instrument) if instrument else ""
+
+    def marks(expressions: tuple[Expression, ...]) -> tuple[Expression, ...]:
+        return tuple(
+            replace(e, instrument=named(e.instrument)) if e.instrument else e for e in expressions
+        )
+
+    def event(event: Event) -> Event:
+        if not event.expressions and not any(p.instrument for p in event.pitches):
+            return event
+        return replace(
+            event,
+            expressions=marks(event.expressions),
+            pitches=tuple(replace(p, instrument=named(p.instrument)) for p in event.pitches),
+        )
+
+    return replace(
+        part,
+        measures=tuple(
+            replace(
+                measure,
+                expressions=marks(measure.expressions),
+                voices=tuple(
+                    replace(
+                        voice,
+                        instrument=named(voice.instrument) if several else "",
+                        events=tuple(event(e) for e in voice.events),
+                    )
+                    for voice in measure.voices
+                ),
+            )
+            for measure in part.measures
+        ),
+    )
 
 
 def _group_edges(
@@ -956,6 +1073,10 @@ def _append_part(
 ) -> None:
     """One `<part>`; with `lower`, a grand staff: `part` is staff 1 and `lower` staff 2."""
     element = ET.SubElement(root, "part", id=part.id)
+    part, lower = (
+        _with_instrument_ids(part, lower, part.id),
+        _with_instrument_ids(lower, part, part.id) if lower is not None else None,
+    )
     part = _with_extension_roles(part)
     if lower is not None:
         lower = _with_extension_roles(lower, _LOWER_NUMBER_BASE + 1)
@@ -982,6 +1103,24 @@ def _append_part(
         )
         first = False
     _renumber_voices(element)
+    for number, each in ((None if lower is None else "1", part), ("2", lower)):
+        if each is not None and each.staff_lines is not None:
+            _append_staff_lines(element, each.staff_lines, number)
+
+
+def _append_staff_lines(part: ET.Element, lines: int, number: str | None) -> None:
+    """`<staff-details>` with the staff's lines, in the attributes of the first measure.
+
+    A display octave counts from the bottom line, so a reader has to know which line that is.
+    """
+    attributes = part.find("measure/attributes")
+    if attributes is None:
+        return
+    details = ET.Element("staff-details", {"number": number} if number else {})
+    ET.SubElement(details, "staff-lines").text = str(lines)
+    after = ("transpose", "measure-style")
+    at = next((i for i, child in enumerate(attributes) if child.tag in after), len(attributes))
+    attributes.insert(at, details)
 
 
 def _renumber_voices(part: ET.Element) -> None:
@@ -1122,14 +1261,19 @@ def _direction_offset(
 
 
 def _put_playback(parent: ET.Element, expression: Expression, at: int = 0) -> None:
-    """`<sound>` for what a marking plays: a tempo, or a key velocity in percent of 90."""
+    """`<sound>` for what a marking plays: a tempo, a key velocity in percent of 90, or another
+    program for an instrument of the part."""
     sound = {}
     if expression.tempo:
         sound["tempo"] = str(expression.tempo)
     if expression.plays_velocity and expression.velocity:
         sound["dynamics"] = str(round(expression.velocity * 100 / _FORTE_VELOCITY))
-    if sound:
+    changes = expression.program is not None and expression.instrument
+    if sound or changes:
         played = ET.SubElement(parent, "sound", sound)
+        if changes:
+            midi = ET.SubElement(played, "midi-instrument", id=expression.instrument)
+            ET.SubElement(midi, "midi-program").text = str((expression.program or 0) + 1)
         if at:
             ET.SubElement(played, "offset").text = str(at)
 
@@ -1671,11 +1815,12 @@ def _append_note(
         if event.is_measure_rest:
             rest.set("measure", "yes")
     else:
-        element_pitch = ET.SubElement(note, "pitch")
-        ET.SubElement(element_pitch, "step").text = pitch.step
+        prefix = "display-" if pitch.unpitched else ""
+        element_pitch = ET.SubElement(note, "unpitched" if pitch.unpitched else "pitch")
+        ET.SubElement(element_pitch, f"{prefix}step").text = pitch.step
         if pitch.alteration:
             ET.SubElement(element_pitch, "alter").text = str(pitch.alteration)
-        ET.SubElement(element_pitch, "octave").text = str(pitch.octave)
+        ET.SubElement(element_pitch, f"{prefix}octave").text = str(pitch.octave)
     if not event.is_grace:
         ET.SubElement(note, "duration").text = str(
             _duration_in_divisions(event.duration, divisions)
@@ -1688,6 +1833,8 @@ def _append_note(
         ET.SubElement(note, "tie", type="stop")
     if tie_start:
         ET.SubElement(note, "tie", type="start")
+    if pitch is not None and (pitch.instrument or voice.instrument):
+        ET.SubElement(note, "instrument", id=pitch.instrument or voice.instrument)
     ET.SubElement(note, "voice").text = str(voice.number + (_LOWER_VOICE_BASE if staff == 2 else 0))
     if typed:
         ET.SubElement(note, "type").text = _note_type(event)
@@ -1714,6 +1861,11 @@ def _append_note(
                 ET.SubElement(modification, "normal-dot")
     if event.stem and pitch is not None:
         ET.SubElement(note, "stem").text = event.stem
+    if pitch is not None and pitch.notehead:
+        head = ET.SubElement(note, "notehead")
+        head.text = pitch.notehead
+        if pitch.notehead_filled is not None:
+            head.set("filled", "yes" if pitch.notehead_filled else "no")
     # <staff> follows the notehead elements and precedes <beam>.
     _put_staff(note, staff)
     # Schema order puts <beam> after <time-modification> and before

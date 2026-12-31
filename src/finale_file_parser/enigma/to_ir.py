@@ -9,8 +9,10 @@ working.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from types import MappingProxyType
 
 from finale_file_parser.enigma.barlines import barline_styles
 from finale_file_parser.enigma.beams import BeamedNote, beams_for
@@ -24,6 +26,7 @@ from finale_file_parser.enigma.clef import (
     mid_measure_clefs,
 )
 from finale_file_parser.enigma.document import EnigmaDocument, Record
+from finale_file_parser.enigma.drum_staves import DrumStaff, drum_staves
 from finale_file_parser.enigma.expressions import (
     EVERY_STAFF,
     SCORE_WIDE_STAFF,
@@ -41,6 +44,7 @@ from finale_file_parser.enigma.lyrics import LyricKind, lyrics_by_entry
 from finale_file_parser.enigma.measure_text import measure_texts_by_staff
 from finale_file_parser.enigma.music import read_entry
 from finale_file_parser.enigma.note_signs import note_signs_by_entry, sign_names
+from finale_file_parser.enigma.noteheads import MUSIC_FONT, notehead, noteheads_by_entry
 from finale_file_parser.enigma.numbering import measure_labels
 from finale_file_parser.enigma.octave_shifts import (
     ShiftSpan,
@@ -48,6 +52,7 @@ from finale_file_parser.enigma.octave_shifts import (
     octave_shift_spans,
 )
 from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
+from finale_file_parser.enigma.playback import with_instruments
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.slurs import slurs_by_entry
 from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
@@ -181,6 +186,8 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
 
     # One pass, in chain order, so a measure's notes come out in playing order
     # rather than document order.
+    drums = drum_staves(document)
+    heads = noteheads_by_entry(document)
     cells: dict[tuple[int, int], _Cell] = {}
     # Per (staff, measure, layer): the second-voice state in this frame, the onset a V2 launch
     # set (waiting for its run) or the key of the run being filled.
@@ -238,6 +245,8 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     expressions=staff_expressions.get(entnum, ()),
                     tuplet_counts=_tuplet_counts(placed_tuplets, entnum),
                     tuplets=_tuplet_marks(placed_tuplets, entnum),
+                    drums=drums.get(here.staff),
+                    heads=heads.get(entnum, {}),
                     harmonies=tuple(
                         harmony_in_key(chord, decode_key(here.key_signature))
                         for chord in chords.get(entnum, ())
@@ -372,6 +381,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         )
         for staff in staves
     ]
+    parts = with_instruments(parts, staves, document, drums)
     layout = read_layout(document)
     parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]
     if layout is not None:
@@ -698,7 +708,7 @@ def _move_fermatas(
         out[key] = tuple(
             replace(item, fermata=None)
             for item in items
-            if not item.fermata or item.tempo or item.plays_velocity
+            if not item.fermata or item.tempo or item.plays_velocity or item.program is not None
         )
     return out
 
@@ -999,6 +1009,8 @@ def _event(
     expressions: tuple[Expression, ...] = (),
     tuplet_counts: tuple[int, int, Fraction | None] | None = None,
     tuplets: tuple[TupletMark, ...] = (),
+    drums: DrumStaff | None = None,
+    heads: Mapping[int, int] = MappingProxyType({}),
 ) -> Event:
     entry = read_entry(record)
     key = decode_key(key_raw)
@@ -1015,6 +1027,14 @@ def _event(
         for note, spelled in ((n, spell_note(n, key, transposition)) for n in entry.notes)
     )
     written = Fraction(written_edu, _WHOLE_EDU)
+    if drums is not None:
+        pitches = tuple(drums.pitch(note, hollow=written >= _OPEN_HEAD) for note in entry.notes)
+    if heads:
+        font = drums.font if drums is not None else MUSIC_FONT
+        pitches = tuple(
+            _with_head(pitch, heads.get(note.note_id), font, hollow=written >= _OPEN_HEAD)
+            for note, pitch in zip(entry.notes, pitches, strict=True)
+        )
     duration = Fraction(sounded_edu) / _WHOLE_EDU
     # A ratio of 1 means no tuplet; recording it anyway would make every note
     # carry a pointless <time-modification>.
@@ -1058,6 +1078,14 @@ def _event(
     )
 
 
+def _with_head(pitch: Pitch, character: int | None, font: str, *, hollow: bool) -> Pitch:
+    """`pitch` with the notehead of a note that has one of its own."""
+    if character is None:
+        return pitch
+    name, filled = notehead(character, font, hollow=hollow)
+    return replace(pitch, notehead=name, notehead_filled=filled)
+
+
 def _stem(record: Record) -> str:
     """The stem the file fixes: double, or the direction of a frozen stem.
 
@@ -1071,6 +1099,9 @@ def _stem(record: Record) -> str:
         return ""
     return "up" if "upStem" in record.fields else "down"
 
+
+_OPEN_HEAD = Fraction(1, 2)
+"""The shortest written value with an open notehead."""
 
 _FLAGGED = Fraction(1, 8)
 """The longest written length that carries a flag."""
@@ -1186,7 +1217,12 @@ def _voice(cell: _Cell, key: int, events: list[Event], v2_numbers: dict[int, int
     if key not in cell.pieces:
         return Voice(number=key, events=tuple(events))
     layer, onset, second = cell.pieces[key]
-    return Voice(number=v2_numbers[layer] if second else layer, events=tuple(events), offset=onset)
+    return Voice(
+        number=v2_numbers[layer] if second else layer,
+        events=tuple(events),
+        offset=onset,
+        layer=layer if second else None,
+    )
 
 
 def _shown_jumps(

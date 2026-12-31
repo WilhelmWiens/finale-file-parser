@@ -64,6 +64,7 @@ from finale_file_parser.enigma.document import (
     TextsPool,
     field_int,
 )
+from finale_file_parser.enigma.drum_staves import drum_records
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.mus_details import (
@@ -94,8 +95,10 @@ from finale_file_parser.enigma.mus_others import (
     read_mus_others,
 )
 from finale_file_parser.enigma.mus_payload import ByteOrder, read_mus_pools, read_mus_streams
+from finale_file_parser.enigma.mus_playback import ONE_WORD_RELEASE, instrument_records
 from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows, read_mus_rows
 from finale_file_parser.enigma.music import MAX_DURATION_EDU
+from finale_file_parser.enigma.noteheads import notehead_records
 from finale_file_parser.enigma.text import plain_text, staff_names
 from finale_file_parser.enigma.text_fonts import (
     any_reading_chosen,
@@ -117,8 +120,9 @@ UNTRANSLATED = (
     "Smart shapes in a .mus: type 14 (trill) IS read as a trill mark on the nearest note -- see "
     "enigma.trills; its extension line (`<wavy-line>`) is not, the file's words do not say when "
     "the reference draws one.",
-    "Slur direction (above/below) and notehead changes (`CN`, a size percentage) in a .mus are "
-    "not read: see the 'LEFT OUT' entry in docs/DECISIONS.md for the evidence.",
+    "Slur direction (above/below) and the notehead size and shift of `CN` and `cn` in a .mus are "
+    "not read (their character is, see enigma.noteheads): see the 'LEFT OUT' "
+    "entry in docs/DECISIONS.md for the evidence.",
     "Tempo in a .mus: `AC` (playback tempo changes) IS read as absolute quarter-note bpm and "
     "exported as a hidden metronome plus `<sound tempo>` on the top part -- see enigma.tempo. "
     "Not read: relative changes (flag bit 0: a percentage of the tempo in force), flag bit "
@@ -193,13 +197,8 @@ UNTRANSLATED = (
     "paired .musx anywhere -- so there is nothing to check a slot layout "
     "against, and this reader does not guess at one. A 2001-2005 document whose "
     "staves are laid out out of order therefore still comes out numerically.",
-    "Percussion in a 2001-2005 .mus. The DCL palette IS read: ^DL names each "
-    "map, ^DF(map,input-note) gives playback MIDI, staff position and raw "
-    "appearance words, and all 18,647 ^DN note names join to an exact ^DF key. "
-    "What is not identified is the record that selects one of those 1,282 maps "
-    "for a staff or assigns a map input to an entry note. A DCL-derived Score "
-    "therefore still treats percussion as pitched music. See "
-    "enigma.mus_percussion and docs/ARCHITECTURE.md.",
+    "Percussion in a 2011 .mus: the map a staff uses is not identified, so its notes come out "
+    "pitched. The row-based eras are read, see enigma.drum_staves.",
     "Mirror transposition: Finale's Mirror Tool appears to let a mirrored "
     "staff carry its own transposition or octave displacement. Mirrors "
     "themselves ARE read -- an entry holds a location per placement and the "
@@ -568,6 +567,14 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     others += _text_repeats(rows, fallback, _banner_year(path))
     others = _with_ending_details(rows, others, fallback, _banner_year(path))
     others = _with_row_barlines(rows, others, _banner_year(path))
+    others += tuple(
+        instrument_records(
+            rows,
+            one_word_programs=_banner_release(path) == ONE_WORD_RELEASE,
+            decode=lambda raw: _decode(raw, fallback),
+        )
+    )
+    others += tuple(drum_records(rows, _font_names(rows), lambda raw: _decode(raw, fallback)))
 
     def build(records: list[Record], credits: tuple[Record, ...] = ()) -> EnigmaDocument:
         return EnigmaDocument(
@@ -2571,6 +2578,7 @@ def _rows_details(
     out.extend(_rows_staff_expressions(rows))
     out.extend(_rows_measure_texts(rows))
     out.extend(_rows_groups(rows))
+    out.extend(notehead_records(rows))
     return out
 
 
@@ -4259,7 +4267,8 @@ _ROWS_REPEAT_TAGS = {"BR", "ES", "EE"}
 _DY_OWN_STAFF = 0x10
 _DY_SEPARATE = 0x08
 _DY_HIDDEN = 0x80
-"""Bit of a `DY` flag byte that no shown mark has (56 marks): the mark is hidden (inferred)."""
+"""Bit of a `DY` flag byte of a mark that is not shown but plays: 82 of 87 are program changes, and
+NotePad 2012 writes a bare `<sound>` for them."""
 _TOP_STAFF = -1
 _EVERY_STAFF_OF_PART = -3
 """Staff list entries that are no staff numbers. -1 is the top staff. -3 occurs in lists for parts
@@ -4335,12 +4344,16 @@ _DE_LINE_WIDTH = 8
 """Offset of a `De` line width; a frame of width 0 is not seen."""
 
 
+_PLAYS_PROGRAM = 0xC0
+"""Playback type of a program change, whose value can be 0 (a grand piano)."""
+
+
 def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRecord) -> Record:
     """A `DT` or `DO` row: what the expression plays, and the frame around a text.
 
     `playType` (byte 10) says what `value` (+4) is: 1 a tempo in beats of `beat` EDU (+6) per
-    minute, 2 a key velocity, others are kept as numbers (spec 7.9). A definition steered by an
-    executable shape has no value of its own.
+    minute, 2 a key velocity, 0xC0 a General MIDI program from 0, others are kept as
+    numbers (spec 7.9). A definition steered by an executable shape has no value of its own.
     """
     order = rows.byte_order
     word = _u16(record.payload, 10, order)
@@ -4350,7 +4363,7 @@ def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRe
     if tag == "textExprDef":
         fields["textIDKey"] = str(cmper)
     value = _u16(record.payload, 4, order)
-    if value and not word >> 8 & _EXPR_EXECUTABLE:
+    if (value or word & 0xFF == _PLAYS_PROGRAM) and not word >> 8 & _EXPR_EXECUTABLE:
         fields["value"] = str(value)
         fields["beat"] = str(_u16(record.payload, 6, order))
     if tag == "textExprDef" and word >> 8 & _EXPR_ENCLOSED:
@@ -4384,7 +4397,7 @@ def _rows_score_expressions(
         at = inci * _ROWS_EXPR_SLOT
         number = _u16(record.payload, at, rows.byte_order)
         flags = _u16(record.payload, at + 10, rows.byte_order)
-        if not number or flags >> 8 & _DY_HIDDEN:
+        if not number:
             continue
         position = _i16(record.payload, at + 2, rows.byte_order)
         shape = flags >> 8 & _ROWS_EXPR_SHAPE
@@ -4394,6 +4407,8 @@ def _rows_score_expressions(
                 "shapeExprID" if shape else "textExprID": str(number),
                 "staffAssign": str(target),
             }
+            if flags >> 8 & _DY_HIDDEN:
+                fields["playsOnly"] = ""
             moved = shifts.get((only if part and not target else target, own), 0) if own else 0
             if position + moved > 0:
                 fields["position"] = str(position + moved)
@@ -5132,6 +5147,12 @@ def _frame_base(path: str | os.PathLike[str], rows: MusRows) -> int:
     if detail.year is not None:
         return _FRAME_BASE_2005
     return _rows_frame_base(rows)
+
+
+def _banner_release(path: str | os.PathLike[str]) -> str | None:
+    """`3.5`, `3.7`, `97` or `98`; None from 2000 on, which `_banner_year` tells."""
+    with open(path, "rb") as handle:
+        return mus_header.parse(handle.read(mus_header.MUS_METADATA_SIZE)).release
 
 
 def _banner_year(path: str | os.PathLike[str]) -> int | None:

@@ -845,21 +845,32 @@ system (`#v`, `#c`, `#s`). See the tag.
 
 **Instrument of a staff.** `PL(staff)` gives an instrument number for each layer
 (plus 1). `OC(number)` gives the MIDI channel, `oc(number)` the name. The program is
-in `OC` itself (2006), or in `MP` at the channel (older). Channel and program found
-this way are NotePad's for 20,462 of 20,658 parts. The layers of a staff may use
+in `OC` itself (2006), or in `MP` at the channel (older: `OC` bit 0x8000). A channel has
+two words in `MP`, in Finale 3.5 one; the release tells, not the length, as a two-word
+list can be cut short. Channel and program found this way are NotePad's for 20,552 of
+20,574 parts. NotePad lists the instruments of all layers that have notes and names the
+instrument on each note where a part has several. The layers of a staff may use
 different instruments: that is how a staff switches to pizzicato or tremolo sounds,
 unless an expression with a program change does it.
 
 **Volume and pan** are stored per channel in `CP`, in 2006 files only. NotePad writes
 80 and centre for all others.
 
-**Percussion.** `IS` offset 6 names a percussion map, `DF(map, note)` its notes and
-`DN` their names. The input note is the stored pitch of the note read in C major with
-its alteration (the staff's key is not used): NotePad's `midi-unpitched` is that
-number plus 1 in 965 of 965 measures (26 files). NotePad writes `unpitched` for
-staves with a map (37 of 40 unpitched staves) unless the map is missing or the clef
-is not the percussion clef; 38 staves name a map and stay pitched. A note without a
-map entry is displayed at its stored staff position (132 of 138).
+**Percussion.** A staff has unpitched notes when `IS` offset 10 has bit 0x2000, and only
+then (all 40 such parts of NotePad, none of the others). `DS(staff)` names its percussion
+map and has a mask of 128 bits: the input notes of the map that the staff has.
+`DF(map, note)` are the map's notes and `DN` their names. The *input note* is the stored
+pitch read in C major with its alteration (the staff's key is not used). If its bit is set
+the note is drawn at the `DF` entry's staff position, plays the entry's playback note and
+has the entry's notehead; otherwise it is drawn at its stored place and plays the input
+note, also where the map has an entry (NotePad: 32 of 32 sounds with the bit, 19 of 19
+without). Positions count from middle C in treble clef. On a one-line staff
+(`topLines` 1, `botLines` 4) the line is position 6, which MusicXML, counting from the
+bottom line, calls E4: 4 steps lower.
+
+`IS` offset 6 is **not** the map. It is the font of the staff's noteheads (bit 0x20 of
+offset 10), which is why pitched staves have it too. The same character is another head in
+another font: 121 is an x in a percussion font and an open triangle in the music font.
 
 **Expressions** act by the playback type in `DT` or `DO`:
 
@@ -871,7 +882,10 @@ map entry is displayed at its stored staff position (132 of 138).
 | 0xC0 | General MIDI program from 0 | change of sound (45 pizzicato, 48 strings) |
 | 0xB0, 0xD0, 0xE0 | controller, pressure, pitch wheel | not in NotePad's XML |
 
-With flag 0x2000 the value is the number of `XS`, a shape used as a curve.
+With flag 0x2000 the value is the number of `XS`, a shape used as a curve. A program
+change acts on the instrument of the marking's layer or note, else on the staff's first.
+A `DY` mark with flag 0x80 is not shown but still plays (82 of 87 are program changes,
+which NotePad writes as a bare `sound`).
 
 **Starting tempo.** Option 39 offset 6 in beats per minute, the beat being option 13
 offset 2. NotePad writes it in measure 1 unless a tempo expression stands at the start.
@@ -971,8 +985,9 @@ Kind music, status partly. 7397 files. Record 36 to 72 (usually 36) bytes. Key: 
 | 0 | 2 | s16 | botBarlineOffset | bottom barline offset | ETF spec |
 | 2 | 2 | s16 | baseyoff | base y offset (tablature) | ETF spec |
 | 4 | 2 | u16 | flags2 | a flag word, not a font: the high byte is 0 in 3.x, 0x07 in 2000, 0x67 in 2001-2003, 0x77 from 2004, 0x17 in a few; bits not known [not fully known] | values by release |
-| 6 | 2 | u16 | percussionMap | percussion map number (DL, DF); 0 none | NotePad writes unpitched notes only on such staves: 37 of 40 (the ETF spec calls the word sizeefx) |
+| 6 | 2 | u16 | noteheadFont | FN number of the staff's own notehead font; used where offset 10 has 0x20 | names a font of the file wherever it is set: a percussion font on percussion staves, the music font on pitched ones |
 | 8 | 2 | u16 | flag | staff flags; bits not listed [not fully known] | ETF spec |
+| 10 | 2 | u16 | flag2 | 0x2000 percussion notation: the notes are unpitched, map in DS; 0x20 own notehead font (offset 6); other bits not known [not fully known] | NotePad: set on all 40 parts with unpitched notes and on none of about 19,800 others |
 | 12 | 1 | u8 | defaultClef | clef index in force before the first frame hold | converter |
 | 13 | 1 | u8 | clefAlt | second clef index, used with bit 15 of the transposition word | converter |
 | 14 | 2 | u16 | topLines | custom top staff lines [not fully known] | ETF spec; NotePad staff-lines |
@@ -1016,10 +1031,10 @@ Kind music, status partly. 7397 files. Record 12 bytes. Key: cmper = instrument 
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | channel | low byte: MIDI channel from 0; 0x8000 = the program is in MP; 0x4000 also occurs, not known [not fully known] | NotePad XML: channel and program right for 20,462 of 20,658 parts; the next instrument 5 of 17,483 |
+| 0 | 2 | u16 | channel | low byte: MIDI channel from 0; 0x8000 = the program is in MP; 0x4000 also occurs, not known [not fully known] | NotePad XML: channel and program right for 20,552 of 20,574 parts, most others in files whose parts are in another order; the next instrument 5 of 17,483 |
 | 2 | 2 | u16 | program | 2006: General MIDI program from 0 [versions 2006] | 2012 copy: 2,071 of 2,071 instruments |
 
-The converter does not read it. Most of the 196 parts that differ have a program word of 0x100 or more (bank, see MP) and agree on the low byte. 2012 tag 185: merged, proven by value (OC (+MP) -> 185 (channel, program): 13758/13758 through MP, 2071/2071 direct (2006); control (next channel) 0/13043).
+A channel of 16 or more is one of a second port: NotePad writes it modulo 16 (5 of 5). 2012 tag 185: merged, proven by value (OC (+MP) -> 185 (channel, program): 13758/13758 through MP, 2071/2071 direct (2006); control (next channel) 0/13043).
 
 #### `PL` (others): staff instruments
 
@@ -1051,7 +1066,7 @@ Kind music, status decoded. 7397 files. Record 12 to 24 (usually 12) bytes. Key:
 |---|---|---|---|---|---|
 | 0 | 1 | char[] | name | NUL-terminated name [repeats every 1] | NotePad 2012 controlled compare, 10 |
 
-The converter does not read it. The name is NotePad's score-instrument name for 20,541 of 20,658 parts. 2012 tag 186: text widened, proven by value (8 -> 16 bit characters: 15779/15779, control 3).
+The name is NotePad's score-instrument name for 20,541 of 20,658 parts. 2012 tag 186: text widened, proven by value (8 -> 16 bit characters: 15779/15779, control 3).
 
 #### `GF` (details): frame hold
 
@@ -1220,11 +1235,11 @@ Kind music, status decoded. 7142 files. Record 10 bytes. Key: cmper1 = map numbe
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | playbackNote | MIDI note played | converter |
-| 2 | 2 | s16 | staffPosition | staff position of the note | converter; NotePad compare, 1 |
-| 4 | 2 | u16 | closedHead | first notehead character | converter, 1 |
-| 6 | 2 | u16 | openHead | second notehead character | converter, 1 |
+| 2 | 2 | s16 | staffPosition | staff position, 0 = middle C as a treble clef has it (6 = middle line) | converter; NotePad compare, 1 |
+| 4 | 2 | u16 | closedHead | notehead character for quarter notes and shorter, in the staff's notehead font | converter, 1 |
+| 6 | 2 | u16 | openHead | notehead character for half notes and longer | converter, 1 |
 
-A staff names its map in IS (offset 6). For staves without a map entry NotePad writes the stored pitch (section 7.9). For its own note types NotePad takes the display position from its own table, not from here: position agrees in 4 of 23 such notes, and in 22 of 22 entries of one other map (1 file). 2012 tag 313: layout changed, values prove it (10 files).
+A staff names its map in DS. A record of zeros is an input note without an entry. A note without one is drawn where it is stored (section 7.9). 2012 tag 313: layout changed, values prove it (10 files).
 
 #### `DL` (others): percussion map name
 
@@ -1259,10 +1274,10 @@ Kind music, status partly. 6650 files. Record 12 to 264 (usually 264) bytes. Key
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | program | one word per channel: General MIDI program from 0 [repeats every 2; versions 3.5; not fully known] | 2012 copy |
-| 0 | 2 | u16 | program | low byte: General MIDI program from 0; high byte: MIDI bank (1 or 2 seen) [repeats every 4; versions 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006; not fully known] | 2012 copy, OC and MP together: 13,758 of 13,758 instruments, control 0 of 13,043 |
-| 2 | 2 | u16 | bank | second word of the channel; 0x0400 made NotePad write bank 513 (1 file) [repeats every 4; versions 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006; not fully known] | NotePad XML |
+| 0 | 2 | u16 | program | low byte: General MIDI program from 0; high byte: 1 or 2 where the second word is a bank [repeats every 4; versions 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006; not fully known] | 2012 copy, OC and MP together: 13,758 of 13,758 instruments, control 0 of 13,043 |
+| 2 | 2 | u16 | bank | MIDI bank, high byte CC0, low byte CC32; stored only where the high byte of the program word is not 0 [repeats every 4; versions 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006; not fully known] | NotePad midi-bank = CC0 * 128 + CC32 + 1: 1 for 0, 513 for 0x0400 |
 
-The converter does not read it. 2012 tag 185: merged with OC there, proven by value.
+A channel past the end of the record has program 0. 2012 tag 185: merged with OC there, proven by value.
 
 #### `DY` (others): score expression placement
 
@@ -1277,7 +1292,7 @@ Kind music, status partly. 5298 files. Record 12 to 348 (usually 12) bytes. Key:
 | 4 | 2 | s16 | y | vertical shift, EVPU [repeats every 12] | 2012 copy |
 | 6 | 2 | u16 | separate | number of this marking in DI; 0 none [repeats every 12] | DI slots: section 7.4 |
 | 10 | 1 | u8 | staff | with flag 0x10 a staff number; 0 = all staves; else the number of a staff list (DC, dc) [repeats every 12] | NotePad: 0 on all staves 24,360 of 24,741; lists 28,628 of 29,653 |
-| 11 | 1 | u8 | flags | 0x10 staff is a staff number; 0x20 shape expression; 0x08 has separate placements DI; 0x01, 0x02, 0x04 not known, without effect on where it is shown; 0x80 never seen shown (56 marks, hidden, inferred) [repeats every 12; not fully known] | 2012 copy; NotePad; 0x08 on 9,953 of 10,176 measures with DI |
+| 11 | 1 | u8 | flags | 0x10 staff is a staff number; 0x20 shape expression; 0x08 has separate placements DI; 0x01, 0x02, 0x04 not known, without effect on where it is shown; 0x80 hidden, but it plays (section 7.9) [repeats every 12; not fully known] | 2012 copy; NotePad; 0x08 on 9,953 of 10,176 measures with DI |
 
 Which staves show a marking: section 7.4. The flag MS meflag 0x4000 stands at 55,491 of the 57,258 measures with a record. 2012 tag 177: slots of 6 words became slots of 12, proven by value (5,225 files).
 
@@ -1561,6 +1576,19 @@ Kind music, status partly. 1178 files. Record 12 bytes. Key: cmper = DT value wi
 
 Mostly zero; 314 files have 3, 0x90, 127 in words 0, 1, 3. The expression that uses a record was not found. 2012 tag 192: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 1176 files).
 
+#### `DS` (others): percussion map of a staff
+
+Which percussion map a staff uses, and which notes of it.
+
+Kind music, status decoded. 1046 files. Record 24 bytes. Key: cmper = staff number. Versions: 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 132.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | map | percussion map number (DL, DF, DN) | NotePad display position and midi-unpitched follow this map on the 40 percussion parts, one note excepted |
+| 2 | 16 | u16[8] | inputs | 128 bits: input note n is one of the staff's where bit n mod 16 of word n div 16 is set | NotePad: 32 of 32 sounds taken from the map have the bit, 19 of 19 drawn as stored do not; every set bit has a DF entry |
+
+Read only for staves with percussion notation (IS offset 10, 0x2000); a record can stay behind on others, and a percussion staff can lack one (7 staves). Bytes 18-23 are 0. 2012 tag 132: same key and constant value, not proven (6 files).
+
 #### `Ch` (details): chord symbol
 
 Chord symbols on a note; 20 bytes each. (3.x to 2000)
@@ -1627,7 +1655,7 @@ Kind music, status partly. 505 files. Record 12 bytes. Key: cmper = MIDI channel
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | volume | channel volume 0 to 127 | NotePad XML volume = value / 1.27: 910 of 910 instruments, the next channel 33 of 872, 503 |
-| 4 | 2 | u16 | pan | 0 left, 64 centre, 127 right | NotePad XML pan = (value - 64) / 64 * 90: 910 of 910, 503 |
+| 4 | 2 | u16 | pan | 0 left, 64 centre, 127 right | NotePad XML pan = (value - 64) / 64 * 90 left of the centre, / 63 right of it, 503 |
 
 Without a record NotePad writes volume 80 and pan 0 (468 of 468 instruments). Files before 2006 store neither. Words 1, 3, 5 are 0x21, 0x11, 0x10. Key 65535 is an extra record with other bits, not known. 2012 tag 124: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 505 files).
 
@@ -2843,10 +2871,11 @@ Kind layout, status partly. 318 files. Record 10 to 40 (usually 10) bytes. Key: 
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | noteId | note ID [repeats every 10] | ETF spec; is an ID of the entry in 671 of 747, 134 |
 | 2 | 2 | u16 | percent | notehead size in percent; 0 = unchanged [repeats every 10] | ETF spec; NotePad marks the note cue size, 15 |
+| 4 | 2 | s16 | noteheadX | horizontal shift of the notehead, EVPU (inferred from the small values) [repeats every 10; not fully known] | values; NotePad does not export it |
 | 6 | 2 | s16 | accidentalX | horizontal shift of the accidental, EVPU [repeats every 10] | 113 of 123 single notes with a value show an accidental; NotePad does not export the shift, 57 |
-| 8 | 2 | s16 | noteheadX | horizontal shift of the notehead, EVPU (inferred: the values -30 and -6 are notehead widths) [repeats every 10; not fully known] | values; NotePad does not export it (16 of 16 unmoved) |
+| 8 | 2 | u16 | character | low byte: notehead character in the staff's notehead font, 0 = unchanged; high byte only its sign (-30 is 226) [repeats every 10] | NotePad writes diamond, x and open normal heads on these notes; 243 (slash, 1 file) it leaves out |
 
-Entry flag NOTEDTAIL is set on 608 of 610. Word at 4: only 0, -2, -3 seen. 2012 tag 1058: layout changed, 5 word(s) followed by value (84 files).
+Entry flag NOTEDTAIL is set on 608 of 610. 2012 tag 1058: layout changed, 5 word(s) followed by value (84 files).
 
 #### `AS` (details): entry size
 
@@ -3014,9 +3043,10 @@ Kind layout, status partly. 58 files. Record 20 to 40 (usually 20) bytes. Key: c
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | noteId | note ID [repeats every 10] | is an ID of the entry in 118 of 121, 15 |
 | 2 | 2 | u16 | percent | notehead size in percent; 100 = unchanged [repeats every 10] | NotePad marks the note cue size, 3 |
-| 6 | 2 | s16 | noteheadX | horizontal shift of the notehead, EVPU (inferred: usually -31, a notehead width) [repeats every 10; not fully known] | values; NotePad does not export it |
+| 4 | 2 | s16 | noteheadX | horizontal shift of the notehead, EVPU (inferred from the small values) [repeats every 10; not fully known] | values; NotePad does not export it |
+| 6 | 2 | u16 | character | low byte: notehead character in the staff's notehead font, 0 = unchanged; high byte only its sign (-30 is 226) [repeats every 10] | as CN |
 
-Entry flag NOTEDTAIL is set on 111 of 111. Word at 4 not known. 2012 tag 1058: payload copied unchanged (97 % of the records that differ from their neighbour, shifted control 0 %; 58 files).
+Entry flag NOTEDTAIL is set on 111 of 111. 2012 tag 1058: payload copied unchanged (97 % of the records that differ from their neighbour, shifted control 0 %; 58 files).
 
 #### `UE` (details): upstem beam extension
 
@@ -3226,7 +3256,6 @@ Notes on single tags are in `mus-tags.json`.
 | `55` | others | document option | setting | setting | 1179 | 60 | 69 |
 | `57` | others | document option | setting | setting | 1179 | 12 | 71 |
 | `hp` | others |  | unclear | unknown | 1179 | 36 | 158 |
-| `DS` | others |  | unclear | unknown | 1046 | 24 | 132 |
 | `MI` | details | measure number placement | layout | unknown | 1004 | 30 to 60 (usually 30) | 1055 |
 | `Cx` | details | smart shape piece adjustment | layout | unknown | 903 | 30 | 1030 |
 | `GP` | others | document option | setting | setting | 750 | 12 |  |
@@ -3281,11 +3310,11 @@ Notes on single tags are in `mus-tags.json`.
 
 | kind | decoded | partly | unknown | setting | total |
 |---|---|---|---|---|---|
-| music | 17 | 40 | 0 | 1 | 58 |
+| music | 18 | 40 | 0 | 1 | 59 |
 | layout | 7 | 79 | 5 | 0 | 91 |
 | setting | 0 | 3 | 0 | 79 | 82 |
-| unclear | 0 | 0 | 59 | 0 | 59 |
-| all | 24 | 122 | 64 | 80 | 290 |
+| unclear | 0 | 0 | 58 | 0 | 58 |
+| all | 25 | 122 | 63 | 80 | 290 |
 
 **music, unknown** (pool o/d, files): none.
 

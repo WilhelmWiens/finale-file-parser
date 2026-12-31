@@ -10,6 +10,70 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2026-12-31 — DECIDED: expressions of playback type 0xC0 change the program
+
+`<sound><midi-instrument><midi-program>` in the marking's direction, as NotePad 2012 has it; the id is
+the instrument of the marking's layer or note, else the part's first. Judgement calls:
+
+- A score expression with `DY` flag 0x80 is hidden but plays: 82 of the 87 are program changes, and
+  NotePad writes a bare `<sound>` for them. They were left out whole before.
+- No volume or pan changes: no expression type NotePad exports holds one. Controllers (0xB0, two
+  definitions), channel pressure and pitch wheel have no MusicXML form and are left out.
+- A percussion part gets none: its instruments are single sounds, and the change is the channel's.
+- MuseScore 4.7.5 ignores a program change inside a part. The marking stays readable for others.
+
+## 2026-12-31 — DECIDED: a note's own notehead (`CN`, `cn`) is written
+
+Word 4 of `CN` (to 2000) and word 3 of `cn` (from 2001) is the character of the notehead, one byte with
+its sign, not a horizontal shift: -30 is 226, a filled diamond, and NotePad 2012 writes `diamond`,
+`x` or an open `normal` head on exactly these notes. Judgement calls:
+
+- An ordinary head is written only where it differs from the one the length gives.
+- File 6709 has 580 notes with character 243, a slash. NotePad writes no head for them; the bytes are
+  as clear as in the other files, so ours writes `slash`.
+- Size (percent) and shifts of the same records are not written. No file shows a hidden or
+  parenthesised head stored for a note.
+
+## 2026-12-31 — DECIDED: percussion staves are written unpitched, by `IS` +10 bit 0x2000
+
+The bit stands on exactly the 40 parts NotePad 2012 writes unpitched. `IS` +6, taken for the map before,
+is the staff's notehead font; the map is `DS(staff)`. So the "38 staves that name a map and stay
+pitched" name a font. Judgement calls:
+
+- A one-line staff gets `<staff-lines>1</staff-lines>` and display octaves with the line at E4, as
+  NotePad has them; without the element MuseScore draws five lines and the notes on the lowest. A
+  pitched one-line staff is left as it was.
+- Heads are read in the staff's own font. NotePad reads them in the music font and writes a triangle
+  where Finale draws an x (one staff of file 0478, 51 notes); the bytes win.
+- Each input note is one `<score-instrument>`, named by `DN`, else by the staff's instrument, on the
+  channel and program of the staff. It gets no `<instrument-sound>`: the program is the channel's.
+- A map entry counts only for the input notes in the staff's own mask (`DS` words 1 to 8). A library
+  map has an entry for all 128 notes, so without the mask its notes would all fall on one line.
+- The older, strict `dcl_percussion_maps` stays as a palette reader; the score reader skips what it
+  does not understand instead of refusing the file.
+
+## 2026-12-31 — DECIDED: a part says what plays it (`score-instrument`, `midi-instrument`)
+
+Staff to instrument is `PL` -> `OC` -> `MP` -> `oc` (`enigma/mus_playback.py`); channel and program are
+NotePad 2012's for 20,552 of 20,574 parts. Judgement calls:
+
+- Volume and pan are written only where `CP` stores them (2006). NotePad writes 80 and 0 for older
+  files; that is its own default, not in the bytes.
+- `<midi-bank>` only where the file sets one; NotePad writes bank 1 in the same cases and none else.
+- `<instrument-sound>` comes from the stored General MIDI program (0 to 79), not from names. NotePad's
+  follows the staff's name. MuseScore 4.7.5 looks at the instrument's name, then this sound, then the
+  program, and from the program alone takes the first instrument that has it (a natural horn for 60).
+  It sets neither clef, transposition, names nor the number of staves from it.
+- **Grand piano leaves the sound open.** 2,665 named parts of 1,269 files that are no piano (flutes,
+  violins, voices) stand on program 0, Finale's default. For a named part with that one instrument
+  the part's name is written as the instrument's, without sound or program, so that MuseScore
+  chooses by the name as it did before; a name it does not know still plays as piano. NotePad writes
+  program 1 there, so these parts count as different on purpose.
+- `<virtual-instrument>` is left out: MuseScore does nothing with it and the file does not say it.
+- Instruments are listed for layers with notes. NotePad also lists some of layers that hold only rests
+  (file 0245); nothing sounds there.
+- Two staves written as one part share the instruments they both name.
+
 ## 2026-12-30 — DECIDED: the `.mus` specification stands alone; rules changed after a blind decode
 
 A reader that decoded ten files from `docs/formats/mus-spec.md` alone listed what was missing or

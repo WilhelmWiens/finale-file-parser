@@ -26,6 +26,7 @@ __all__ = [
     "Event",
     "Expression",
     "Harmony",
+    "Instrument",
     "Lyric",
     "Measure",
     "OctaveShift",
@@ -63,6 +64,18 @@ class Pitch:
     tie_end: bool = False
     """Which notes of a chord are tied. Where no pitch of an event says, the event's own
     `tie_start` / `tie_end` hold for all."""
+
+    unpitched: bool = False
+    """A percussion note: `step` and `octave` say only where it is drawn, in treble clef."""
+
+    instrument: str = ""
+    """`Instrument.id` of what plays this note, where it is not the voice's."""
+
+    notehead: str = ""
+    """MusicXML's name of the notehead; empty for the usual one."""
+
+    notehead_filled: bool | None = None
+    """Whether that head is filled, where the source fixes it, else as the length has it."""
 
 
 @dataclass(frozen=True)
@@ -322,6 +335,12 @@ class Voice:
     where the entry that launched it does, and a measure can hold several voices of one number,
     each with its own offset."""
 
+    layer: int | None = None
+    """The source layer where `number` is not it (a second voice), else None."""
+
+    instrument: str = ""
+    """`Instrument.id` of what plays the voice, where the source says."""
+
 
 @dataclass(frozen=True)
 class Ending:
@@ -453,6 +472,12 @@ class Expression:
     """`velocity` is a key velocity (0 to 127) that playback takes on here: a `.mus` definition of
     playback type 2. An exporter may write it as playback; without the flag the number is only
     what the definition holds."""
+
+    program: int | None = None
+    """General MIDI program (from 0) that the marking gives its instrument (`pizz.`, `arco`)."""
+
+    instrument: str = ""
+    """`Instrument.id` of what changes to `program`, where the part names any."""
 
     offset: Fraction = Fraction(0)
     """Distance from the start of the measure, as a fraction of a whole note, for a marking on a
@@ -630,6 +655,33 @@ class Measure:
 
 
 @dataclass(frozen=True)
+class Instrument:
+    """What plays a part or some of its notes. Numbers count from 0, as in MIDI messages."""
+
+    id: str
+    """Names the instrument within its part."""
+
+    name: str = ""
+    channel: int = 0
+    """MIDI channel. 16 and more are the channels of a second port."""
+
+    program: int = 0
+    """General MIDI program."""
+
+    bank: int | None = None
+    """MIDI bank (CC0 * 128 + CC32), where the source sets one."""
+
+    volume: int | None = None
+    """0 to 127, where the source stores it."""
+
+    pan: int | None = None
+    """0 left, 64 centre, 127 right, where the source stores it."""
+
+    key: int | None = None
+    """MIDI note that plays, for one sound of a percussion part."""
+
+
+@dataclass(frozen=True)
 class Part:
     """One instrumental part."""
 
@@ -652,6 +704,12 @@ class Part:
     """MusicXML's `<transpose>` as (diatonic, chromatic, octave-change), where the source
     states the staff's interval, else None. Either way the measures' `key_fifths` are the
     *written* key."""
+
+    instruments: tuple[Instrument, ...] = ()
+    """What plays the part, the first voice's first. Empty where the source does not say."""
+
+    staff_lines: int | None = None
+    """Lines of the staff, where they are not five."""
 
 
 @dataclass(frozen=True)

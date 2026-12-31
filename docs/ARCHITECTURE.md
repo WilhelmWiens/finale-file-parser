@@ -1166,8 +1166,10 @@ same-document `drumLibName` record — **8,403 map names in 401 documents** — 
 same-key note-name table. The 597 used appearances carry two distinct `percNoteType` values, both
 outside MIDI's 0–127 range and neither equal to their note code. DCL map IDs also change meaning
 between library versions, so joining unrelated files by a plausible numeric id would manufacture a
-name. Notehead meaning, `.musx` drum naming, staff-to-map selection in DCL, IR consumption, output,
-and `.mus` translation therefore remain deliberately deferred.
+name. Notehead meaning and drum naming of a `.musx` and its IR consumption remain deferred.
+
+A row-based `.mus` is read through to the IR (`enigma/drum_staves.py`): bit 0x2000 of `IS` +10 makes a
+staff percussion, `DS(staff)` selects its map, and the map gives place, sound and notehead.
 
 ### Known format facts — key signatures
 

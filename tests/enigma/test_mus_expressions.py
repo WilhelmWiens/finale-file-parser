@@ -185,6 +185,20 @@ def test_a_hidden_mark_is_left_out() -> None:
     assert expressions_by_measure(_document(_others(entries))) == {}
 
 
+def test_a_word_can_change_the_program() -> None:
+    found = _one(_text(b"pizz.", value=45, play=0xC0))
+    assert (found.text, found.program, found.plays_velocity) == ("pizz.", 45, False)
+    assert _one(_text(b"arco", value=0, play=0xC0)).program == 0
+    assert _one(_text(b"dolce", value=45, play=0xB0)).program is None
+    shape = _one(_text(b"dolce", value=45, play=0xC0, flags=0x20))
+    assert shape.program is None
+
+
+def test_a_hidden_mark_still_plays() -> None:
+    found = _one(_text(b"pizz.", value=45, play=0xC0), flags=-0x7000 + 1)
+    assert (found.text, found.program) == ("", 45)
+
+
 def _lists(**lists: tuple[int, ...]) -> MusRows:
     return _others(
         {(name, 2): _words(*(members + (0,) * 6)[:6]) for name, members in lists.items()}
