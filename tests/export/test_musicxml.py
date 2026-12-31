@@ -251,11 +251,36 @@ def test_a_word_extension_ends_at_a_rest_or_the_next_syllable() -> None:
     assert _held(_sung(sung), _sung(), _sung(other), _sung()) == ["start", "stop", "", ""]
 
 
-def test_a_syllable_with_nothing_to_extend_over_gets_no_line() -> None:
-    """A bare <extend/> would be drawn to the end of the system."""
+def test_a_line_under_one_held_note_has_a_start_and_no_stop() -> None:
     sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
-    assert _held(_sung(sung)) == [""]
-    assert _held(_sung(sung), _sung(rest=True)) == ["", ""]
+    other = Lyric(number=1, text="oh", syllabic="single")
+    assert _held(_sung(sung)) == ["start"]
+    assert _held(_sung(sung), _sung(rest=True)) == ["start", ""]
+    assert _held(_sung(sung), _sung(other)) == ["start", ""]
+
+
+def test_a_line_that_a_reader_would_draw_on_under_later_notes_is_left_out() -> None:
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    assert _held(_sung(sung), _sung(rest=True), _sung()) == ["", "", ""]
+
+
+def test_a_line_reaches_the_notes_that_begin_before_its_stored_end() -> None:
+    """Quarters 100 EVPU apart: a line of 150, from 40 right of its note, ends before the third."""
+
+    def held(length: int) -> list[str]:
+        sung = Lyric(number=1, text="ah", syllabic="single", extend=True, extend_length=length)
+        events = (_sung(sung), _sung(), _sung(), _sung())
+        measure = Measure(number=1, voices=(Voice(1, events),), width=400)
+        root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+        return [
+            n.find("lyric/extend").get("type")
+            for n in root.iter("note")
+            if n.find("lyric/extend") is not None
+        ]  # type: ignore[union-attr]
+
+    assert held(20) == ["start", "stop"]
+    assert held(150) == ["start", "stop"]
+    assert held(170) == ["start", "continue", "stop"]
 
 
 def test_a_chord_sings_its_syllable_once() -> None:

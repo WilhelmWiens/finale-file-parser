@@ -713,14 +713,28 @@ def _with_extension_roles(part: Part, slurs: dict[int, tuple[SlurEnd, ...]]) -> 
     The source marks a syllable as extended (a held word, a melisma) without saying where the
     line ends, and a bare `<extend/>` makes a reader draw it to the end of the system -- in a
     real file, across several bars. The line runs along the notes that follow in the same voice
-    until a rest, a note that sings a syllable of its own in that verse, or the end of the part.
-    A syllable with nothing to extend over gets no line.
+    until a rest, a note that sings a syllable of its own in that verse, the end of its stored
+    length (see `_reached`) or the end of the part.
+
+    A line under one held note starts and has no stop: MusicXML has no way to end it on its own
+    note, and MuseScore ends it at the next syllable. Where no syllable follows but notes do, it
+    would run on under them, so there it is left out.
     """
     streams: dict[int, list[tuple[int, int, Event]]] = {}
+    places: dict[int, list[float | None]] = {}
+    left: float | None = 0.0
     for m_index, measure in enumerate(part.measures):
+        length = max((_ends_at(voice) for voice in measure.voices), default=Fraction(0))
         for v_index, voice in enumerate(measure.voices):
+            onset = voice.offset
             for event in voice.events:
                 streams.setdefault(voice.number, []).append((m_index, v_index, event))
+                known = left is not None and measure.width is not None and length
+                places.setdefault(voice.number, []).append(
+                    (left or 0.0) + (measure.width or 0) * float(onset / length) if known else None
+                )
+                onset += event.duration
+        left = None if left is None or measure.width is None else left + measure.width
 
     replaced: dict[int, tuple[Lyric, ...]] = {}
 
@@ -728,12 +742,12 @@ def _with_extension_roles(part: Part, slurs: dict[int, tuple[SlurEnd, ...]]) -> 
         base = replaced.get(id(event), event.lyrics)
         replaced[id(event)] = tuple(sorted((*base, lyric), key=lambda item: item.number))
 
-    for stream in streams.values():
+    for voice_number, stream in streams.items():
         for position, (_m, _v, event) in enumerate(stream):
             for lyric in event.lyrics:
                 if not lyric.extend or event.is_rest:
                     continue
-                limit = _held_note_limit(lyric.extend_length)
+                limit = _reached(places[voice_number], position, lyric.extend_length)
                 held: list[Event] = []
                 ended_at: int | None = None
                 for index in range(position + 1, len(stream)):
@@ -748,8 +762,11 @@ def _with_extension_roles(part: Part, slurs: dict[int, tuple[SlurEnd, ...]]) -> 
                         ended_at = index
                         break
                     held.append(later)
+                after = [later for _m, _v, later in stream[position + 1 :]] if not held else []
+                sung_on = any(item.number == lyric.number for e in after for item in e.lyrics)
+                drawn = bool(held) or sung_on or all(later.is_rest for later in after)
                 replaced[id(event)] = _swap(
-                    replaced.get(id(event), event.lyrics), lyric, "start" if held else ""
+                    replaced.get(id(event), event.lyrics), lyric, "start" if drawn else ""
                 )
                 for index, later in enumerate(held):
                     role = "stop" if index == len(held) - 1 else "continue"
@@ -922,18 +939,38 @@ def _offset_verse_numbers(
                 replaced[id(event)] = tuple(updated)
 
 
+_LINE_START_EVPU = 40
+"""How far right of its note, at most, a lyric's line starts: half a short syllable and a gap."""
+
+
 _EVPU_PER_HELD_NOTE = 70
-"""Heuristic: how many EVPUs of extension line one held note is taken to cover.
-
-The file gives only a length (54, 83, 129, 136 ... in the sample file, where a line holds one to
-three notes), not which notes it reaches, so the count is estimated from the length. Without a
-length (a 2011-era file) a line is not capped except by a rest or the next syllable."""
+"""What one held note is taken to cover where the measures have no stored width."""
 
 
-def _held_note_limit(length: int) -> int:
+def _reached(places: list[float | None], position: int, length: int) -> int:
+    """How many notes after the one at `position` a line of `length` EVPU reaches.
+
+    The file gives a length and no last note. A note's place is taken as its onset's share of
+    the measure's stored width, and the line reaches the notes that begin before its end; at
+    least the next one, since a line was drawn. Without a length (a 2011-era file) a line is
+    not capped except by a rest or the next syllable.
+    """
+    here = places[position]
     if not length:
-        return 1 << 30
-    return max(1, -(-length // _EVPU_PER_HELD_NOTE))
+        return len(places)
+    if here is None:
+        return max(1, -(-length // _EVPU_PER_HELD_NOTE))
+    end = here + _LINE_START_EVPU + length
+    count = 0
+    for place in places[position + 1 :]:
+        if place is None or place > end:
+            break
+        count += 1
+    return max(1, count)
+
+
+def _ends_at(voice: Voice) -> Fraction:
+    return voice.offset + sum((event.duration for event in voice.events), Fraction(0))
 
 
 def _swap(lyrics: tuple[Lyric, ...], target: Lyric, role: str) -> tuple[Lyric, ...]:

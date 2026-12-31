@@ -2743,3 +2743,13 @@ with no entries, the only such case in the collection; Finale's file does hold t
   belongs; NotePad moves the end of most cross-staff slurs to a note of the first staff (241 of 270). Numbers are given over
   both staves together, and a stop may stand before its start in the file, as MusicXML allows.
 - A slur from a note to itself, or backwards in its own layer, is still not written.
+
+## 2026-12-31 — DECIDED: a lyric line reaches the notes that begin before its stored end (goal 2, lines 4)
+
+- The file stores a length in EVPU, not a last note. The place of a note is its onset's share of the stored width of its
+  measure; the line starts at most 40 EVPU right of its note. Files without stored widths keep the estimate of 70 EVPU per
+  note.
+- A line under one held note was dropped before. It is now `<extend type="start"/>` without a stop: a stop on the next note
+  makes MuseScore 4.7 draw it one note too far, and the start alone draws nothing wrong while a syllable follows. If none
+  follows but notes do, MuseScore would draw on under them, so the line is left out there.
+- NotePad writes a bare `<extend/>` for every stored length and leaves the end to the reader.
