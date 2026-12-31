@@ -1984,7 +1984,7 @@ the big set converted twice into separate directories gave byte-identical MusicX
    staves of two files whose NotePad parts lack the marks ours has (file 7014 staves 3, 6,
    11 at 0x0e; piece 4698) and none of 343 staves of 41 other files with
    the marks on every part (byte 23 there 0x00, 0x01, 0x04-0x06, 0x08). piece 7014 words 0.722 ->
-   0.912. The bits' meaning is
+   0.912. (Corrected 2026-12-31: bit 0x08 alone decides, see "place and wording of words".) The bits' meaning is
    not known.
 5. **Once-marks go to the top staff the system shows.** `Iu(n)` lists the staves system n shows;
    file 118 shows only staff 9 on every system, and NotePad writes `Vorspiel`, `Fine`,
@@ -2161,6 +2161,7 @@ big words 0.831 / 0.879 / 0.840 -> 0.887 / 0.930 / 0.892, dynamics 0.896 / 0.878
    NotePad writes every `rit.`, `accel.`, `56` twice, ours once. `Expression.top_only` marks the single
    copy `_place_score_wide` makes; the exporter repeats it on the lower staff of a merged grand staff.
    Words 0.882 -> 0.887 small, 0.887 -> 0.889 big (one file each: thin evidence).
+   (Withdrawn 2026-12-31, see "place and wording of words".)
 
 **Falls.** file 1082 words 0.43 -> 0.30 (big; no other file falls on words,
 dynamics or lyrics, and none drops to 0 that had some). The marks of its list now reach the part and
@@ -2958,3 +2959,24 @@ with no entries, the only such case in the collection; Finale's file does hold t
   differ from NotePad's. In the 400-file sample 8 files change (these seven and 423). Their columns for lengths, and for signs that are
   matched by onset (`exact`, `pitchdur`, `beams`, `ties`, `cue`, `unpitched`), fall; the elements themselves are the same, in the same order.
 - **Checked** in MuseScore 4.7: these seven and 20 others of the 82 open without a warning, with as many notes as the export has.
+
+## 2026-12-31 — DECIDED: place and wording of words (goal 2, place of marks)
+
+- **Page text over the music** is placed by the geometry of the file: words if the top of the block lies between the top
+  lines of the page's first and last staff, on the part and measure whose start is nearest. This replaces the rules of
+  round 9 and 11 on length, depth and known words. In 162 files with such blocks 34 words of 975 stay on another
+  measure than NotePad's; those pages are the ones NotePad builds anew.
+- **Once-marks are not repeated on the lower staff of a piano pair.** The two copies NotePad writes in the files behind the old
+  rule come from a list that names both -1 and the top staff. Two texts on top of each other help nobody; we write one.
+- **Marks on every staff** are hidden by `IS` byte 23 bit 0x08 alone; bit 0x02 is only for text repeats.
+- **The first bar of a multi-measure rest is as wide as the rest** (`XI` word 0), not as its own `MS` width.
+- **A command left open at the end of a text** (`...^lyrics`) is not text.
+- **Parentheses as articulations:** a note with both `(` and `)` gets a notehead in parentheses, where NotePad writes two texts
+  one on the other; that is what the signs show. A single one, or the pair on a rest, and the small `3` are words at the note.
+- **Chord roots:** the degree has five bits and counts on past the octave (modulo 7).
+- **Side of articulations:** counted from the stem as it is drawn, worked out anew (spec 7.3.1), because the stored bit is
+  often out of date. A negative distance always puts the sign across the note; the exception for fermatas was only the effect
+  of the old bit. `<stem>` itself is still written only where the file fixes it.
+- **3.x layers named by `LL`:** see "the frames of 3.x files are read, never inferred". Reading them first failed here only
+  because the guesses were still in place after them; without the guesses the rows are right.
+- **A text that is only `#`** prints the playback value of its definition, as NotePad writes it (2 files).

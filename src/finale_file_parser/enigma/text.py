@@ -28,6 +28,9 @@ _MARKUP = re.compile(r"\^[A-Za-z]+\([^)]*\)")
 """An Enigma text command as EnigmaXML writes it: a caret, a name, and
 parenthesised arguments."""
 
+_OPEN_COMMAND = re.compile(r"\^[A-Za-z]+\s*$")
+"""A command's caret and name at the end of a text, without its brackets."""
+
 _BINARY_MARKUP = re.compile(r"\^(?:\ufffd.{8}|[^\x00-\x7f].{4})", re.DOTALL)
 """The same command in the dialect a `.mus` text stream uses: a caret, a
 high-byte opcode, and four argument bytes -- eight for the font command, whose opcode 0x81 is
@@ -79,9 +82,11 @@ def plain_text(markup: str) -> str:
     literal text of its own.
 
     Handles both dialects: EnigmaXML's `^name(args)` and the binary
-    `^<opcode><4 bytes>` a `.mus` text stream uses.
+    `^<opcode><4 bytes>` a `.mus` text stream uses. A command name left open at the end of
+    the text (`Refrain^lyrics`) is dropped too; NotePad 2012 does not write it.
     """
     text = _BINARY_MARKUP.sub("", _MARKUP.sub("", markup.replace("^\u2019", "\u266d")))
+    text = _OPEN_COMMAND.sub("", text)
     return _CONTROL.sub("", text).strip()
 
 
@@ -110,7 +115,7 @@ def name_text(markup: str) -> str:
     """A name's plain text: `plain_text`, with the accidental characters written as letters."""
     for old, new in _NAME_INSERTS:
         markup = markup.replace(old, new)
-    return re.sub(r"\^[A-Za-z]+\s*$", "", plain_text(markup)).strip()
+    return plain_text(markup)
 
 
 def _named(document: EnigmaDocument, record_field: object) -> tuple[str, str]:

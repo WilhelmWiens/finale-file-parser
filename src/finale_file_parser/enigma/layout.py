@@ -42,12 +42,22 @@ def _staff_height(stored: int) -> int:
     return stored if low <= stored <= high else _NOMINAL_STAFF_HEIGHT
 
 
+def _staff_tops(record: Record | None) -> tuple[tuple[int, int], ...]:
+    """The staves of an instrument list, each with the depth of its top line, from the top down."""
+    if record is None or not record.fields.get("tops"):
+        return ()
+    slots = [slot.split(":") for slot in str(record.fields["tops"]).split(",")]
+    return tuple(sorted(((int(a), int(b)) for a, b in slots), key=lambda staff: staff[1]))
+
+
 def _systems(document: EnigmaDocument) -> tuple[SystemGeometry, ...]:
     records = sorted(document.others.of_tag("staffSystemSpec"), key=_cmper)
-    stacks = {_cmper(r): _int(r, "stack") for r in document.others.of_tag("systemStaves")}
+    listed = {_cmper(r): r for r in document.others.of_tag("systemStaves")}
+    stacks = {number: _int(r, "stack") for number, r in listed.items()}
     return tuple(
         SystemGeometry(
             stack=stacks.get(_cmper(r)) or None,
+            staff_tops=_staff_tops(listed.get(_cmper(r))),
             first_measure=_int(r, "firstMeasure"),
             next_measure=_int(r, "nextMeasure"),
             stretch=_int(r, "horzPercent") or _UNSTRETCHED,
@@ -58,6 +68,7 @@ def _systems(document: EnigmaDocument) -> tuple[SystemGeometry, ...]:
             above=abs(_int(r, "above")),
             percent=_int(r, "percent") or _PERCENT,
             staff_height=_staff_height(_int(r, "staffHeight")),
+            above_stored=_int(r, "above"),
             top_stored=_int(r, "top"),
             bottom_stored=_int(r, "bottom"),
         )
@@ -513,6 +524,7 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
         if gaps and not gaps[0].fields.get("rows")
         else None,
         page_text=texts,
+        staff_tops=_staff_tops(gaps[0]) if gaps else (),
     )
 
 
@@ -560,10 +572,16 @@ def multi_rests(document: EnigmaDocument) -> dict[int, int]:
 
 
 def _measure_spaces(document: EnigmaDocument) -> dict[int, int]:
-    """Stored measure space per bar; a bar folded into a multi-measure rest takes none."""
+    """Stored measure space per bar; the first bar of a multi-measure rest has the rest's own
+    width (`XI`), the bars folded into it take none."""
     folded = folded_bars(document)
+    rests = {
+        _cmper(r): _int(r, "width")
+        for r in document.others.of_tag("multiMeasRest")
+        if "part" not in r.attrs and _int(r, "nextMeas") - _cmper(r) > 1
+    }
     return {
-        _cmper(r): 0 if _cmper(r) in folded else _int(r, "width")
+        _cmper(r): 0 if _cmper(r) in folded else rests.get(_cmper(r), 0) or _int(r, "width")
         for r in document.others.of_tag("measSpec")
         if "part" not in r.attrs
     }

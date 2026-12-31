@@ -63,6 +63,14 @@ from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
 from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
 from finale_file_parser.enigma.staff_measures import staff_keys, staff_times
+from finale_file_parser.enigma.stem_sides import (
+    LAYER_FIXES_STEMS,
+    LAYER_UP,
+    StemNote,
+    diatonic,
+    middle_line,
+    stems_up,
+)
 from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
 from finale_file_parser.enigma.text import StaffNames, file_info, staff_names
 from finale_file_parser.enigma.timesig import (
@@ -159,6 +167,8 @@ class _Cell:
     """Enigma's beam bit per event, parallel to `events_by_layer`. Kept beside
     the events rather than on them: it is an Enigma detail the IR has no need
     of once the beams themselves are worked out."""
+    entnums: dict[int, list[int]] = field(default_factory=lambda: defaultdict(list))
+    """The entry of each event, parallel to `events_by_layer`."""
 
 
 _V2_KEY_BASE = 100
@@ -192,7 +202,6 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     lyrics = _distinct_lyric_numbers(
         with_extension_ends(lyrics_by_entry(document), document, order)
     )
-    signs = note_signs_by_entry(document)
     slash_flagged = any("slashFlagged" in r.fields for r in document.options.of_tag("graceOptions"))
     chords = chord_symbols_by_entry(document)
     staff_expressions = staff_expressions_by_entry(document)
@@ -252,6 +261,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     launched[slot] = ("launch", onset)
             transposition = transpositions.get(here.staff, _NO_TRANSPOSITION)
             cell.starts_beam[target].append("beam" in record.fields)
+            cell.entnums[target].append(entnum)
             cell.events_by_layer[target].append(
                 _event(
                     record=record,
@@ -260,7 +270,6 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     written_edu=chain.written_edu[entnum],
                     sounded_edu=sounded[entnum],
                     lyrics=lyrics.get(entnum, ()),
-                    signs=signs.get(entnum, ()),
                     slash_flagged=slash_flagged,
                     slurs=slurs.get(entnum, ()),
                     slides=_on_notes(slides.get(entnum, ()), record),
@@ -282,6 +291,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     for cell in cells.values():
         _apply_beams(cell)
         _apply_tuplet_brackets(cell)
+    _apply_note_signs(document, cells)
     repeats = repeats_for(document)
     after_repeat = {
         measure + 1
@@ -887,6 +897,79 @@ def _apply_octave_shifts(cell: _Cell, spans: tuple[ShiftSpan, ...]) -> None:
             onset += event.duration
 
 
+def _apply_note_signs(document: EnigmaDocument, cells: dict[tuple[int, int], _Cell]) -> None:
+    """Put each entry's signs on its events. Their side needs the stems, so the beams and clefs."""
+    records = {int(r.attrs["entnum"]): r for r in document.entries.of_tag("entry")}
+    up: dict[int, bool] = {}
+    sides = _StemSides(document)
+    for (staff, measure), cell in cells.items():
+        for key, stems in sides.of(cell, staff, measure, records).items():
+            for entnum, stem in zip(cell.entnums[key], stems, strict=True):
+                up.setdefault(entnum, stem)
+    signs = note_signs_by_entry(document, up)
+    for cell in cells.values():
+        for key, events in cell.events_by_layer.items():
+            for index, entnum in enumerate(cell.entnums[key]):
+                own = signs.get(entnum)
+                if own:
+                    marks, fingerings = sign_names(own)
+                    events[index] = replace(
+                        events[index], articulations=marks, fingerings=fingerings, signs=own
+                    )
+
+
+class _StemSides:
+    """The stem directions of a cell's events (`stem_sides`)."""
+
+    def __init__(self, document: EnigmaDocument) -> None:
+        self._table = clef_definitions(document)
+        self._at = clefs_by_measure(document)
+        self._mid = mid_measure_clefs(document)
+        self._defaults = default_clefs(document)
+        self._layers = {
+            int(r.attrs["cmper"]) + 1: int(str(r.fields.get("flags", "0")))
+            for r in document.others.of_tag("layerAtts")
+        }
+
+    def of(
+        self, cell: _Cell, staff: int, measure: int, records: Mapping[int, Record]
+    ) -> dict[int, list[bool]]:
+        """Per key of `events_by_layer`: whether each event's stem points up."""
+        layer_of = {key: cell.pieces[key][0] if key in cell.pieces else key for key in cell.entnums}
+        sounding = {layer_of[key] for key, events in cell.events_by_layer.items() if events}
+        out: dict[int, list[bool]] = {}
+        for key, events in cell.events_by_layer.items():
+            layer, onset, second = cell.pieces.get(key, (key, Fraction(0), False))
+            notes: list[StemNote] = []
+            for entnum, event in zip(cell.entnums[key], events, strict=True):
+                fields = records[entnum].fields
+                notes.append(
+                    StemNote(
+                        steps=tuple(diatonic(p.step, p.octave) for p in event.pitches),
+                        middle=self._middle(staff, measure, onset),
+                        frozen="upStem" in fields if "freezeStem" in fields else None,
+                        beam=event.beams[0].type if event.beams else "",
+                    )
+                )
+                onset += event.duration
+            fixed = False if second else None
+            if sounding - {layer}:
+                flags = self._layers.get(layer, 0)
+                fixed = bool(flags & LAYER_UP) if flags & LAYER_FIXES_STEMS else fixed
+            out[key] = stems_up(notes, fixed)
+        return out
+
+    def _middle(self, staff: int, measure: int, onset: Fraction) -> int:
+        index = self._at.get((staff, measure), self._defaults.get(staff))
+        for position, changed in self._mid.get((staff, measure), ()):
+            if Fraction(position, 4096) <= onset:
+                index = changed
+        clef = self._table.get(index) if index is not None else None
+        if clef is None:
+            return middle_line(None, None)
+        return middle_line(_MUSICXML_SIGNS.get(clef.sign), _clef_line(clef), clef.octave_change)
+
+
 def _apply_beams(cell: _Cell) -> None:
     """Replace each layer's events with the same events carrying their beams.
 
@@ -1393,7 +1476,6 @@ def _place_score_wide(
         # every system, and NotePad prints `Vorspiel`, `Fine`, `D.C. al Fine` on the next part.
         visible = (shown or {}).get(measure)
         where = next((s for s in staves if visible is None or s in visible), top)
-        items = tuple(replace(item, top_only=True) for item in items)
         out[(where, measure)] = out.get((where, measure), ()) + items
     # A row-era score expression goes on every staff: what the Finale export does with it.
     for (_staff, measure), items in every.items():
