@@ -2913,3 +2913,12 @@ with no entries, the only such case in the collection; Finale's file does hold t
   tenuto with the notehead rule: from -1 to -47, 427 of 438 stay; at -72 or less, 929 of 995 cross; between, 104 of 157 cross. Before,
   every negative distance crossed.
 - Fermatas keep their own rule.
+
+## 2026-12-31 — DECIDED: small notes under a beam, a layer hidden by its hold (goal 2, lyrics 4)
+
+- The size of an entry (`AS`) also holds for the notes after it under the same beam that have none of their own. NotePad draws
+  them so in the 12 beam groups of the checked files (9 files) and nowhere otherwise but in one group of file 2660. The size of a
+  single note (`CN`) does not carry on (files 5346 and 6503).
+- Small hidden rests stay in our file; NotePad leaves them out.
+- **Hidden layer:** in 3.x files flags 0x0006 of a frame hold (`GF`) hide layer 1 in that measure (all 161 notes; files 3627, 3629,
+  3631, 3632, 4614). These notes play, whatever the layer says of its hidden notes.

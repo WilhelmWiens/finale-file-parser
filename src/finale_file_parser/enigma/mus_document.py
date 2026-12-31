@@ -2533,6 +2533,8 @@ def _rows_details(
         flags_at = _GF_3X_FLAGS if legacy_3x else _GF_FLAGS
         if _u16(record.payload, flags_at, rows.byte_order) & _GF_CLEF_LIST:
             fields.update(_clef_list(rows, _u16(record.payload, clef_at, rows.byte_order)))
+        if legacy_3x and _hides_layer_1(_u16(record.payload, _GF_3X_FLAGS, rows.byte_order)):
+            fields["hidesLayer1"] = ""
         for layer in range(layers):
             frame = _u16(record.payload, base + 2 * layer, rows.byte_order)
             if order and layer == 0:
@@ -4762,8 +4764,8 @@ def _chord_suffix(rows: MusRows, cmper: int, record: MusRowRecord, attrs: dict[s
 _LAYER_FLAGS = 10
 _LAYER_PLAYS_HIDDEN = 0x3000
 """`LA` flag bits: the layer's hidden notes are played. NotePad writes `<cue/>` on all 965 hidden
-notes of layers without them and on none of about 22,250 in layers with them; 160 notes of one more
-layer (flags 0x0D80, without the bits) have no `<cue/>`."""
+notes of layers without them and on none of about 22,250 in layers with them. A layer hidden by its
+frame hold (`_hides_layer_1`) plays all the same."""
 
 _SIZE_TAGS = {"AS": "entrySize", "CN": "noteSize", "cn": "noteSize"}
 _SIZE_SLOT = 10
@@ -4897,6 +4899,16 @@ _GF_3X_FLAGS = 8
 _GF_CLEF_LIST = 0x0400
 """`GF+2` (3.x: `GF+8`) bit 10: the clef word is not a clef but the number of a clef list,
 `CE` (clef changes inside the measure)."""
+_GF_3X_HIDES_LAYER_1 = 0x0006
+
+
+def _hides_layer_1(flags: int) -> bool:
+    """3.x: layer 1 is not drawn in this measure of the staff, though it plays (no `<cue/>`).
+
+    NotePad hides all 161 notes of such holds in layer 1 (files 3627, 3629, 3631, 3632 and
+    4614) and none of the 4 in layer 2. The two bits always come together."""
+    return flags & _GF_3X_HIDES_LAYER_1 == _GF_3X_HIDES_LAYER_1
+
 
 _CE_SLOT = 12
 

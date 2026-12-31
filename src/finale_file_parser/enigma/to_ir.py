@@ -60,7 +60,7 @@ from finale_file_parser.enigma.pitch import (
 )
 from finale_file_parser.enigma.playback import with_instruments
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
-from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
+from finale_file_parser.enigma.sizes import NoteSizes, carried_sizes, rest_size, sized
 from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
 from finale_file_parser.enigma.stems import with_drawn_sides
 from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
@@ -159,6 +159,8 @@ class _Cell:
     """Enigma's beam bit per event, parallel to `events_by_layer`. Kept beside
     the events rather than on them: it is an Enigma detail the IR has no need
     of once the beams themselves are worked out."""
+    entry_sizes: dict[int, list[str | None]] = field(default_factory=lambda: defaultdict(list))
+    """The size stored for each event's entry, parallel to `events_by_layer`; see `sizes`."""
 
 
 _V2_KEY_BASE = 100
@@ -202,6 +204,12 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     loose_beams = {
         (int(r.attrs["cmper1"]) << 16) | int(r.attrs["cmper2"]): int(str(r.fields["mask"]))
         for r in document.details.of_tag("looseBeams")
+    }
+
+    undrawn = {
+        (int(r.attrs["cmper1"]), int(r.attrs["cmper2"]))
+        for r in document.details.of_tag("gfhold")
+        if "hidesLayer1" in r.fields
     }
 
     # One pass, in chain order, so a measure's notes come out in playing order
@@ -252,6 +260,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     launched[slot] = ("launch", onset)
             transposition = transpositions.get(here.staff, _NO_TRANSPOSITION)
             cell.starts_beam[target].append("beam" in record.fields)
+            cell.entry_sizes[target].append(sizes.of_entry(entnum))
             cell.events_by_layer[target].append(
                 _event(
                     record=record,
@@ -278,6 +287,9 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     ),
                 )
             )
+            if here.layer == 1 and (here.staff, here.measure) in undrawn:
+                events = cell.events_by_layer[target]
+                events[-1] = replace(events[-1], hidden=True)
 
     for cell in cells.values():
         _apply_beams(cell)
@@ -870,7 +882,8 @@ def _apply_octave_shifts(cell: _Cell, spans: tuple[ShiftSpan, ...]) -> None:
 
 
 def _apply_beams(cell: _Cell) -> None:
-    """Replace each layer's events with the same events carrying their beams.
+    """Replace each layer's events with the same events carrying their beams, and the sizes that
+    go with them.
 
     Beaming is a property of a run of notes, not of one note, so it can only be
     worked out once a layer's events are all in playing order -- which is why
@@ -888,10 +901,11 @@ def _apply_beams(cell: _Cell) -> None:
             )
             for event, starts in zip(events, flags, strict=True)
         ]
-        cell.events_by_layer[layer] = [
+        beamed = [
             replace(event, beams=tuple(beams)) if beams else event
             for event, beams in zip(events, beams_for(notes), strict=True)
         ]
+        cell.events_by_layer[layer] = carried_sizes(beamed, cell.entry_sizes[layer])
 
 
 def _apply_tuplet_brackets(cell: _Cell) -> None:

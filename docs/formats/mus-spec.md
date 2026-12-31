@@ -1112,7 +1112,7 @@ Kind music, status partly. 7390 files. Record 10 to 20 (usually 20) bytes. Key: 
 | 6 | 2 | u16 | madeNumber | running number in the order holds were created (LL key) [versions 3.5, 3.7, 97] | converter |
 | 6 | 2 | u16 | frame2 | frame of layer 2 [versions 98, 2000, 2001, 2002, 2003] | converter |
 | 8 | 2 | u16 | frame2 | frame of layer 2 [versions 2004, 2004b, 2005, 2006] | converter |
-| 8 | 2 | u16 | flags | 0x0400: clef word is a CE list number [versions 3.5, 3.7, 97; not fully known] | converter |
+| 8 | 2 | u16 | flags | 0x0400: clef word is a CE list number; 0x0006 (always both bits): layer 1 is not drawn in this measure, but plays; 0x0200 (27,331 holds) and 0x0040 not known [versions 3.5, 3.7, 97; not fully known] | converter; NotePad print-object no on all 161 notes of layer 1 in such holds and on none of 4 in layer 2, 5 |
 | 8 | 2 | u16 | frame3 | frame of layer 3 [versions 98, 2000, 2001, 2002, 2003] | converter |
 | 10 | 2 | u16 | frame3 | frame of layer 3 [versions 2004, 2004b, 2005, 2006] | converter |
 | 10 | 2 | u16 | frame4 | frame of layer 4 [versions 98, 2000, 2001, 2002, 2003] | converter |
@@ -2911,7 +2911,7 @@ Kind layout, status decoded. 307 files. Record 10 bytes. Key: cmper1:cmper2 = en
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 2 | 2 | u16 | percent | size in percent; 100 = unchanged | NotePad: type size "cue" below 100 and "large" above in 7,028 of 7,031; 38 of 16,497 records of 100 are "cue", 59 |
+| 2 | 2 | u16 | percent | size in percent; 100 = unchanged; also holds for the notes after it under the same beam that have none | NotePad: type size "cue" below 100 and "large" above in 7,028 of 7,031; 38 of 16,497 records of 100 are "cue", 59 |
 
 Entry flag NOTEDTAIL is set on all 23,528 records seen. 2012 tag 1008: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 307 files).
 

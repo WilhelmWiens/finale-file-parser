@@ -4,6 +4,9 @@
     noteSize(entnum) -> noteID, percent one note of a chord
     layerAtts(layer) -> playsHidden     what the layer does with its hidden notes
 
+The size of a whole entry holds for the notes that follow it under the same beam as well, up to one
+with its own; the size of a single note does not.
+
 An entry or a note can also say itself that it is not played (`silent`).
 """
 
@@ -12,9 +15,9 @@ from __future__ import annotations
 from dataclasses import replace
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
-from finale_file_parser.ir import Pitch
+from finale_file_parser.ir import Event, Pitch
 
-__all__ = ["NoteSizes", "rest_size", "sized"]
+__all__ = ["NoteSizes", "carried_sizes", "rest_size", "sized"]
 
 
 class NoteSizes:
@@ -33,6 +36,11 @@ class NoteSizes:
             for record in document.others.of_tag("layerAtts")
             if record.fields.get("playsHidden") == "0"
         }
+
+    def of_entry(self, entnum: int) -> str | None:
+        """The size stored for a whole entry, None where there is none."""
+        percent = self.entries.get(entnum)
+        return None if percent is None else _named(percent)
 
 
 def sized(pitches: tuple[Pitch, ...], record: Record, layer: int, sizes: NoteSizes) -> list[Pitch]:
@@ -61,6 +69,28 @@ def sized(pitches: tuple[Pitch, ...], record: Record, layer: int, sizes: NoteSiz
 def rest_size(record: Record, sizes: NoteSizes) -> str:
     """The size of a rest, by its entry's percentage."""
     return _named(sizes.entries.get(field_int(record.attrs.get("entnum")) or 0, 100))
+
+
+def carried_sizes(events: list[Event], stored: list[str | None]) -> list[Event]:
+    """`events` with the size of an entry given to the notes after it under its beam.
+
+    `stored` has each entry's own size, None where the file has none.
+    """
+    out: list[Event] = []
+    sizes = {False: "", True: ""}  # a grace note stands inside the beam of the others
+    for event, own in zip(events, stored, strict=True):
+        role = event.beams[0].type if event.beams else ""
+        if role in ("", "begin"):
+            sizes[event.is_grace] = ""
+        size = sizes[event.is_grace]
+        if own is not None:
+            sizes[event.is_grace] = own
+        elif size and role and event.pitches:
+            event = replace(
+                event, pitches=tuple(replace(p, size=p.size or size) for p in event.pitches)
+            )
+        out.append(event)
+    return out
 
 
 def _named(percent: int) -> str:
