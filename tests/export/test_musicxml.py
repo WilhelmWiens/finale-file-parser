@@ -27,6 +27,7 @@ from finale_file_parser.ir import (
     PartGroup,
     Pitch,
     Score,
+    SlurEnd,
     SystemGeometry,
     TimeSignature,
     TupletMark,
@@ -250,11 +251,36 @@ def test_a_word_extension_ends_at_a_rest_or_the_next_syllable() -> None:
     assert _held(_sung(sung), _sung(), _sung(other), _sung()) == ["start", "stop", "", ""]
 
 
-def test_a_syllable_with_nothing_to_extend_over_gets_no_line() -> None:
-    """A bare <extend/> would be drawn to the end of the system."""
+def test_a_line_under_one_held_note_has_a_start_and_no_stop() -> None:
     sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
-    assert _held(_sung(sung)) == [""]
-    assert _held(_sung(sung), _sung(rest=True)) == ["", ""]
+    other = Lyric(number=1, text="oh", syllabic="single")
+    assert _held(_sung(sung)) == ["start"]
+    assert _held(_sung(sung), _sung(rest=True)) == ["start", ""]
+    assert _held(_sung(sung), _sung(other)) == ["start", ""]
+
+
+def test_a_line_that_a_reader_would_draw_on_under_later_notes_is_left_out() -> None:
+    sung = Lyric(number=1, text="ah", syllabic="single", extend=True)
+    assert _held(_sung(sung), _sung(rest=True), _sung()) == ["", "", ""]
+
+
+def test_a_line_reaches_the_notes_that_begin_before_its_stored_end() -> None:
+    """Quarters 100 EVPU apart: a line of 150, from 40 right of its note, ends before the third."""
+
+    def held(length: int) -> list[str]:
+        sung = Lyric(number=1, text="ah", syllabic="single", extend=True, extend_length=length)
+        events = (_sung(sung), _sung(), _sung(), _sung())
+        measure = Measure(number=1, voices=(Voice(1, events),), width=400)
+        root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+        return [
+            n.find("lyric/extend").get("type")
+            for n in root.iter("note")
+            if n.find("lyric/extend") is not None
+        ]
+
+    assert held(20) == ["start", "stop"]
+    assert held(150) == ["start", "stop"]
+    assert held(170) == ["start", "continue", "stop"]
 
 
 def test_a_chord_sings_its_syllable_once() -> None:
@@ -848,7 +874,7 @@ def _with_slurs(*marks: tuple[str, int]) -> Event:
         duration=Fraction(1, 4),
         written_duration=Fraction(1, 4),
         pitches=(Pitch(step="C", alteration=0, octave=4),),
-        slurs=marks,
+        slurs=tuple(SlurEnd(*mark) for mark in marks),
     )
 
 
@@ -864,6 +890,37 @@ def test_overlapping_slurs_get_different_numbers_and_sequential_ones_reuse_them(
 
 def test_a_slur_that_never_closes_is_dropped() -> None:
     assert _slur_marks(_with_slurs(("start", 3)), _with_slurs()) == [[], []]
+
+
+def test_a_slur_on_one_note_starts_before_it_stops() -> None:
+    assert _slur_marks(
+        _with_slurs(("start", 7)), _with_slurs(("start", 9), ("stop", 9), ("stop", 7))
+    ) == [[("start", 1)], [("stop", 1), ("start", 2), ("stop", 2)]]
+
+
+def test_a_slur_into_an_earlier_voice_keeps_a_number_of_its_own() -> None:
+    """The stop is written before its start; a slur open in between takes another number."""
+    first = Voice(1, (_with_slurs(("start", 1)), _with_slurs(("stop", 1), ("stop", 2))))
+    second = Voice(2, (_with_slurs(("start", 2)), _with_slurs()))
+    part = Part(id="P1", name="P", measures=(Measure(number=1, voices=(first, second)),))
+    root = _tree(Score(parts=(part,)))
+    marks = [
+        [(s.get("type"), s.get("number")) for s in note.iter("slur")] for note in root.iter("note")
+    ]
+    assert marks == [[("start", "1")], [("stop", "1"), ("stop", "2")], [("start", "2")], []]
+
+
+def test_a_slur_that_would_run_backwards_in_time_is_dropped() -> None:
+    first = Voice(1, (_with_slurs(("stop", 2)), _with_slurs()))
+    second = Voice(2, (_with_slurs(), _with_slurs(("start", 2))))
+    part = Part(id="P1", name="P", measures=(Measure(number=1, voices=(first, second)),))
+    assert not list(_tree(Score(parts=(part,))).iter("slur"))
+
+
+def test_a_dashed_slur_with_a_fixed_side() -> None:
+    event = replace(_with_slurs(), slurs=(SlurEnd("start", 1, dashed=True, placement="below"),))
+    slur = next(_tree(_score(event, _with_slurs(("stop", 1)))).iter("slur"))
+    assert (slur.get("line-type"), slur.get("placement")) == ("dashed", "below")
 
 
 def test_a_fermata_is_its_own_notation_not_an_articulation() -> None:
@@ -900,16 +957,16 @@ def test_the_work_number_precedes_the_work_title() -> None:
     assert [(c.tag, c.text) for c in work] == [("work-number", "Nr. 8"), ("work-title", "Song")]
 
 
-def test_wedge_ends_snap_to_notes_and_a_final_stop_follows_the_notes() -> None:
+def test_wedge_ends_stay_where_they_are_stored_and_a_final_stop_follows_the_notes() -> None:
     from finale_file_parser.ir import Wedge
 
-    notes = [_note() for _ in range(4)]
+    notes = [_note(duration=Fraction(1, 8), written_duration=Fraction(1, 8)) for _ in range(8)]
     measure = Measure(
         number=1,
         voices=(Voice(number=1, events=tuple(notes)),),
         wedges=(
-            Wedge("crescendo", 1, Fraction(422, 4096)),  # just after the first note: snaps to it
-            Wedge("stop", 1, Fraction(3900, 4096)),  # past the last note: the measure's end
+            Wedge("crescendo", 1, Fraction(1024 + 512, 4096)),  # between two notes
+            Wedge("stop", 1, Fraction(4500, 4096)),  # past the measure: its end
         ),
     )
     root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
@@ -918,7 +975,86 @@ def test_wedge_ends_snap_to_notes_and_a_final_stop_follows_the_notes() -> None:
     assert [w.get("type") for w in wedges] == ["crescendo", "stop"]
     assert children.index("direction") < children.index("note")
     assert children[-1] == "direction"  # the stop comes after the notes
-    assert all(d.find("offset") is None for d in root.iter("direction"))
+    assert [d.findtext("offset") for d in root.iter("direction")] == ["3", None]
+
+
+def test_a_hairpin_may_end_after_a_first_voice_that_is_short() -> None:
+    from finale_file_parser.ir import Wedge
+
+    whole = _note(duration=Fraction(1), written_duration=Fraction(1))
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(whole,)), Voice(number=2, events=(_note(),))),
+        wedges=(Wedge("crescendo", 1, Fraction(0)), Wedge("stop", 1, Fraction(1))),
+    )
+    root = _tree(Score(parts=(Part(id="P1", name="P", measures=(measure,)),)))
+    # Written after the second voice, which ends at one quarter: three more to the measure's end.
+    assert [d.findtext("offset") for d in root.iter("direction")] == [None, "3"]
+
+
+def test_a_drawn_line_is_dashes_or_a_bracket_with_its_hooks() -> None:
+    from finale_file_parser.ir import LineEnd
+
+    half = Fraction(1, 2)
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(_note(),)),),
+        lines=(
+            LineEnd("start", 1, Fraction(0), dashed=True, plain=True),
+            LineEnd("stop", 1, half, dashed=True, plain=True),
+            LineEnd("start", 2, Fraction(0), above=False),
+            LineEnd("stop", 2, half, hook="down", above=False),
+        ),
+    )
+    root = _tree(Score(parts=(Part(id="P1", name="A", measures=(measure,)),)))
+    assert [e.attrib for e in root.iter("dashes")] == [
+        {"type": "start", "number": "1"},
+        {"type": "stop", "number": "1"},
+    ]
+    assert [e.attrib for e in root.iter("bracket")] == [
+        {"type": "start", "number": "2", "line-end": "none", "line-type": "solid"},
+        {"type": "stop", "number": "2", "line-end": "down"},
+    ]
+
+
+def test_a_silent_note_is_a_cue_of_its_own_size_without_a_sounding_tie() -> None:
+    silent = Pitch(step="C", alteration=0, octave=4, silent=True, tie_start=True)
+    small = Pitch(step="C", alteration=0, octave=4, size="cue", tie_end=True)
+    root = _tree(_score(replace(_note(), pitches=(silent,)), replace(_note(), pitches=(small,))))
+    first, second = list(root.iter("note"))
+    assert [child.tag for child in first][:3] == ["cue", "pitch", "duration"]
+    assert first.find("tie") is None
+    assert first.find("notations/tied") is not None
+    sizes = [value.get("size") for note in (first, second) for value in note.iter("type")]
+    assert sizes == ["full", "cue"]
+    assert second.find("cue") is None
+
+
+def test_a_slide_stands_on_the_note_it_names() -> None:
+    from finale_file_parser.ir import SlideEnd
+
+    chord = (
+        Pitch(step="C", alteration=0, octave=4),
+        Pitch(step="E", alteration=0, octave=4),
+    )
+    root = _tree(
+        _score(
+            replace(_note(), pitches=chord, slides=(SlideEnd("start", 7, 1),)),
+            replace(_note(), slides=(SlideEnd("stop", 7, 0),)),
+        )
+    )
+    marks = [
+        (note.findtext("pitch/step"), e.get("type"), e.get("number"))
+        for note in root.iter("note")
+        for e in note.iter("slide")
+    ]
+    assert marks[0] == ("E", "start", "1")
+    assert [mark[1:] for mark in marks[1:]] == [("stop", "1")]
+
+
+def test_a_word_extension_ends_where_the_source_says() -> None:
+    sung = Lyric(number=1, text="ah", extend=True, extend_length=1, extend_events=2)
+    assert _held(_sung(sung), _sung(), _sung(), _sung()) == ["start", "continue", "stop", ""]
 
 
 def test_overlapping_wedges_on_one_staff_get_different_numbers() -> None:
@@ -956,8 +1092,8 @@ def test_overlapping_wedges_on_one_staff_get_different_numbers() -> None:
     assert [(w.kind, w.number) for w in wedges[(1, 2)]] == [("crescendo", 2)]
 
 
-def test_a_wedge_start_never_moves_before_the_stop_it_follows() -> None:
-    """Dotted halves: a diminuendo from 1.4 quarters would floor to 0, before the stop at 1.5."""
+def test_wedge_ends_on_one_division_keep_their_stored_order() -> None:
+    """Dotted halves, two divisions to a quarter: the stop at 1.37 and the start at 1.42 meet."""
     from finale_file_parser.ir import Wedge
 
     long = _note(duration=Fraction(3, 8), written_duration=Fraction(3, 8), dots=1)
@@ -1056,6 +1192,15 @@ def test_a_chord_symbol_is_written_before_its_note() -> None:
     assert (kind.text, kind.get("text")) == ("minor-seventh", "m7")
     assert node.findtext("bass/bass-step") == "E"
     assert node.findtext("bass/bass-alter") == "-1"
+
+
+def test_a_chord_note_outside_the_kind_is_a_degree() -> None:
+    from finale_file_parser.ir import Harmony, HarmonyDegree
+
+    harmony = Harmony("C", 0, "dominant", degrees=(HarmonyDegree(9, -1, "add"),))
+    node = _tree(_score(_note(harmonies=(harmony,)))).find("part/measure/harmony")
+    assert node is not None
+    assert [child.text for child in node.findall("degree/*")] == ["9", "-1", "add"]
 
 
 def _laid_out_score() -> Score:
@@ -1179,6 +1324,17 @@ def test_a_staff_expression_is_written_before_its_note() -> None:
     children = [child.tag for child in measure]
     assert children.index("direction") < children.index("note")
     assert measure.findtext("direction/direction-type/words") == "a2"
+
+
+def test_a_trill_line_is_written_in_order_with_its_number() -> None:
+    marks = (("start", 1), ("stop", 1))
+    root = _tree(_score(_note(ornaments=("trill-mark",), wavy_lines=marks)))
+    ornaments = root.find("part/measure/note/notations/ornaments")
+    assert [(e.tag, e.get("type"), e.get("number")) for e in ornaments] == [
+        ("trill-mark", None, None),
+        ("wavy-line", "start", "1"),
+        ("wavy-line", "stop", "1"),
+    ]
 
 
 def test_a_trill_mark_is_an_ornament() -> None:

@@ -280,7 +280,7 @@ Names are those of the ETF spec.
 | 0x0010 | | rest added to fill the measure (inferred). Nearly all in files of 2001 on. 7,684 of 8,004 such rests stand in the run of rests that ends a measure (control, other rests: 13,192 of 39,915) |
 | 0x0100 | | grace note with a slash (weak). 100 of 112 are grace notes. In 9 files that use it all 56 single eighths with it have NotePad's slash; elsewhere the slash comes from document option `44` +8 bit 0, which slashes every unbeamed flagged grace note (114 of 114 files with the bit; 16 of 62 without it have slashes, all from this flag) |
 | 0x0200 | | not known (23 notes, 19 files) |
-| 0x0400 | | the entry does not play (correlation). All such notes are hidden. NotePad writes `cue` on 275 of 302 such notes, against 464 of 3,388 other hidden notes |
+| 0x0400 | | the entry does not play (correlation). All such notes are hidden. NotePad writes `cue` on 589 of 591 such notes; on other hidden notes only where the layer does not play them (`LA` flags without 0x3000) |
 | 0x0800 | | the entry takes no space (correlation). NotePad writes print-spacing "no" on all 1,946 (14 files); all are hidden |
 | 0x1000 | | beam grouping set by hand (inferred). Of notes with it 62 % break or join the beam against the quarter-note beat, of others 16 % |
 
@@ -507,9 +507,10 @@ Take the verse, chorus or section text without its commands.
    the end) are no syllables. Every syllable but the last of a word "goes on"; the
    last one does if the word ended in a hyphen.
 
-A verse number written with the text (`1.`) is a syllable like the others. (A rule
-that lets the number's note sing the following word was tried: against NotePad it
-lost in 12 files and gained in none.)
+A verse number written with the text (`1.`) takes an index like the others. What its
+note sings depends on the next index, the word's own: if some note takes that one, the
+number is a syllable and is shown; if none does, the number's note sings the word and the
+number is not shown (NotePad does so in 153 files, and shows the number in 14).
 
 Syllables are numbered from 1 in this order. `syllabic` follows from two facts:
 whether the syllable before goes on, and whether this one does: neither = single,
@@ -702,6 +703,13 @@ Then:
 (The byte 0x8D is a second sforzato whose abbreviation is not known.) Texts such as
 `cresc.`, `dolce` or `subito p` are words.
 
+**Tremolo between two notes.** There is no record for it. Two notes of a short value (16th, 32nd)
+stand in a tuplet that stretches them to the length of the tremolo (`TP` 1 x 256 in the time of
+1 x 2048: two 32nds that sound a half), with other noteheads and with shortened beams. Each note
+is drawn with the length of both (here a half); the beams in the mask of `UE`/`DE` word 8 are the
+strokes, the others run from stem to stem. NotePad writes `<tremolo type="start">` and `stop` with
+that number of strokes on all 53 such pairs (5 files).
+
 ### 7.5 Barlines, repeats, shapes
 
 1. `MS(m)` flags say which of `BR(m)` (backward repeat), `ES(m)`, `EE(m)`,
@@ -715,7 +723,13 @@ Then:
    about 50, are compressed files.)
 3. Smart shapes: `Mx(m)` lists the `Sx` records of a measure. Measure-attached lines
    carry their own staff and measures. A slur names its two entries; those entries
-   carry SMARTSHAPEDETAIL and an `Ex` record giving the `Sx` number.
+   carry SMARTSHAPEDETAIL and an `Ex` record giving the `Sx` numbers, one per 10 bytes. A
+   slur is drawn only if both stored measures are the measures of its entries: NotePad
+   writes 112,876 of 112,940 such slurs, and nearly none (230 of about 3,800) of the others,
+   which are left over from copied or moved music.
+
+The two positions of a measure-attached line are places in the measure, not notes. NotePad
+writes a hairpin's ends exactly there (22,574 of 22,589 ends), between two notes if need be.
 
 Shape types (`Sx` word 0) against NotePad's element, where one shape only starts at
 that staff and measure:
@@ -726,13 +740,15 @@ that staff and measure:
 | 8, 9, 16 | dashed slur: down, up, automatic | 7 of 7, not measured, 250 of 255 |
 | 2, 3 | diminuendo, crescendo | 3,925 of 3,940, 3,826 of 3,845 |
 | 4, 5 | octave line, below (8vb), above (8va) | 4: not counted, 5: 159 of 161 |
-| 14, 17 | trill sign with wavy line, wavy line alone | 894 of 917, 2 shapes |
-| 10; 11, 12 | dashed line; solid line | 116 of 116; 89 of 89, 2 shapes |
-| 18, 19 | solid line, hook down or up at the end | 73 of 73, 2 shapes |
-| 22 | dashed line, hook down | 1 shape |
-| 6, 7 | dashed line without hook in NotePad; name not known | 9 and 169 shapes |
-| 25, 26 | glissando (wavy), slide (solid) | 8 of 8, 15 of 15 |
-| 38, 39 | user-made line; NotePad writes nothing | 6,600 shapes, about 43 files |
+| 14, 17 | trill sign with wavy line, wavy line alone; NotePad starts and stops the line on the notes nearest the two positions | start 1,122 of 1,127, 6 of 6 |
+| 10; 11 | dashed line; solid line | 231 of 231; 202 of 202 |
+| 12 | solid line, hook down at the end | 6 of 6 |
+| 18, 19 | solid line, hooks at both ends, down or up | 89 of 89, 2 of 2 |
+| 22 | dashed line, hooks down at both ends | 5 of 5 |
+| 6, 7 | dashed line, hook up or down at the end | 52 of 52, 321 of 322 |
+| 25, 26 | glissando (wavy), slide (solid), from a note to a note | 14 of 14, 21 of 21 |
+| 38 | hyphen from one syllable to the next; NotePad writes nothing for it | 1,690 shapes, 31 files |
+| 39 | word extension from a syllable's entry to the last one held (372 shapes, all with `wext` in the lyric); the 4,531 that name one entry twice have no `wext`, and NotePad draws none | 41 files |
 
 ### 7.6 Text on staves and pages
 

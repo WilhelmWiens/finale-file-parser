@@ -117,12 +117,9 @@ from finale_file_parser.version import mus as mus_header
 __all__ = ["UNTRANSLATED", "read_mus_document"]
 
 UNTRANSLATED = (
-    "Smart shapes in a .mus: type 14 (trill) IS read as a trill mark on the nearest note -- see "
-    "enigma.trills; its extension line (`<wavy-line>`) is not, the file's words do not say when "
-    "the reference draws one.",
-    "Slur direction (above/below) and the notehead size and shift of `CN` and `cn` in a .mus are "
-    "not read (their character is, see enigma.noteheads): see the 'LEFT OUT' "
-    "entry in docs/DECISIONS.md for the evidence.",
+    "The shift of a notehead (`CN`, `cn`) in a .mus is not read; its character "
+    "(enigma.noteheads) and its size (enigma.sizes) are: see docs/DECISIONS.md. The side of a slur "
+    "is read where the user fixed it; its curve is not.",
     "Tempo in a .mus: `AC` (playback tempo changes) IS read as absolute quarter-note bpm and "
     "exported as a hidden metronome plus `<sound tempo>` on the top part -- see enigma.tempo. "
     "Not read: relative changes (flag bit 0: a percentage of the tempo in force), flag bit "
@@ -2010,12 +2007,25 @@ def _fixed_clef_options(clefs: dict[int, tuple[int, int]]) -> Record:
 
 
 def _attached_shapes(rows: MusRows) -> set[int]:
-    """Smart shape ids some entry points at, through its `Ex` detail (first word = the id)."""
+    """Smart shape ids some entry points at, through its `Ex` detail: 10 bytes for each shape of
+    the entry, the first word of each the id."""
     return {
-        _u16(record.payload, 0, rows.byte_order)
+        _u16(record.payload, at, rows.byte_order)
         for (tag, _a, _b), record in rows.details.items()
-        if tag == "Ex" and len(record.payload) >= 2
+        if tag == "Ex"
+        for at in range(0, len(record.payload) - 1, _EX_SLOT)
     }
+
+
+def _shape_details(payload: bytes, order: ByteOrder) -> dict[str, str]:
+    """The words behind the two ends: the notes of their chords, and a word extension's verse."""
+    words = {"startNote": _SX_START_NOTE, "endNote": _SX_END_NOTE, "verse": _SX_VERSE}
+    out = {
+        name: str(_u16(payload, at, order)) for name, at in words.items() if at + 2 <= len(payload)
+    }
+    if len(payload) >= _SX_LYRIC + 2:
+        out["lyric"] = _SX_LYRICS.get(_u16(payload, _SX_LYRIC, order), "verse")
+    return out
 
 
 _DEFAULT_PAGE = 65534
@@ -2397,67 +2407,24 @@ def _rows_others(
             tag == "Sx"
             and rows.byte_order == "little"
             and len(record.payload) >= _SX_END_POS + 4
-            and _u16(record.payload, 0, rows.byte_order) in _SX_HAIRPINS
+            and _u16(record.payload, 0, rows.byte_order) in _SX_PLACED
         ):
-            # ETF smart shape of type 3 (crescendo) or 2 (diminuendo): no entry is named, each
-            # end is placed by staff, measure and a position in EDU (1024 to a quarter). See the
-            # `_SX_HAIRPINS` note for the evidence.
+            # A shape that names no entry: each end is placed by staff, measure and a position in
+            # EDU (1024 to a quarter). See `_SX_PLACED` for the types.
             payload, order = record.payload, rows.byte_order
+            placed_tag, kind_fields = _SX_PLACED[_u16(payload, 0, order)]
+            height = _u16(payload, _SX_START_Y, order)
             out.append(
                 Record(
-                    tag="hairpin",
+                    tag=placed_tag,
                     attrs=attrs,
                     text="",
                     fields={
-                        "kind": _SX_HAIRPINS[_u16(payload, 0, order)],
+                        **kind_fields,
                         "staff": str(_u16(payload, _SX_START_STAFF, order)),
                         "startMeasure": str(_u16(payload, _SX_START_MEASURE, order)),
                         "startEdu": str(_u32(payload, _SX_START_POS, order)),
-                        "endMeasure": str(_u16(payload, _SX_END_MEASURE, order)),
-                        "endEdu": str(_u32(payload, _SX_END_POS, order)),
-                    },
-                )
-            )
-        elif (
-            tag == "Sx"
-            and rows.byte_order == "little"
-            and len(record.payload) >= _SX_START_POS + 4
-            and _u16(record.payload, 0, rows.byte_order) == _SX_TRILL
-        ):
-            # Type 14 is a trill; see `_SX_TRILL`. Placed like a hairpin's start: staff, measure
-            # and EDU position, no entry named.
-            payload, order = record.payload, rows.byte_order
-            out.append(
-                Record(
-                    tag="trill",
-                    attrs=attrs,
-                    text="",
-                    fields={
-                        "staff": str(_u16(payload, _SX_START_STAFF, order)),
-                        "measure": str(_u16(payload, _SX_START_MEASURE, order)),
-                        "edu": str(_u32(payload, _SX_START_POS, order)),
-                    },
-                )
-            )
-        elif (
-            tag == "Sx"
-            and rows.byte_order == "little"
-            and len(record.payload) >= _SX_END_POS + 4
-            and _u16(record.payload, 0, rows.byte_order) in _SX_OCTAVE_SHIFTS
-        ):
-            # Type 5 is an 8va line, type 4 an 8vb line; see `_SX_OCTAVE_SHIFTS`. Placed like a
-            # hairpin: staff, measure and EDU position at each end.
-            payload, order = record.payload, rows.byte_order
-            out.append(
-                Record(
-                    tag="octaveShift",
-                    attrs=attrs,
-                    text="",
-                    fields={
-                        "kind": _SX_OCTAVE_SHIFTS[_u16(payload, 0, order)],
-                        "staff": str(_u16(payload, _SX_START_STAFF, order)),
-                        "startMeasure": str(_u16(payload, _SX_START_MEASURE, order)),
-                        "startEdu": str(_u32(payload, _SX_START_POS, order)),
+                        "startY": str(height - 0x10000 if height >= 0x8000 else height),
                         "endMeasure": str(_u16(payload, _SX_END_MEASURE, order)),
                         "endEdu": str(_u32(payload, _SX_END_POS, order)),
                     },
@@ -2465,21 +2432,23 @@ def _rows_others(
             )
         elif tag == "Sx" and cmper in attached and len(record.payload) >= _SX_END_ENTRY + 4:
             # ETF smart shape: a type word, then the left and right endpoints, each naming its
-            # entry as a u32 (`Sx(507)` = type 15, start entry 3914, end entry 3918). Type 15 is
-            # a slur: all 10 shapes the sample attaches are, at the measures of the 10 slurs
-            # in a Finale-made export of the same piece. Other types are not translated.
-            if _u16(record.payload, 0, rows.byte_order) == _SX_SLUR:
+            # entry as a u32 (`Sx(507)` = type 15, start entry 3914, end entry 3918) and, like a
+            # hairpin, a staff and a measure; see `_SX_SLURS` for the types.
+            payload, order = record.payload, rows.byte_order
+            shape = _SX_ATTACHED.get(_u16(payload, 0, order))
+            if shape is not None:
                 out.append(
                     Record(
                         tag="smartShape",
                         attrs=attrs,
                         text="",
                         fields={
-                            "kind": "slur",
-                            "startEntry": str(
-                                _u32(record.payload, _SX_START_ENTRY, rows.byte_order)
-                            ),
-                            "endEntry": str(_u32(record.payload, _SX_END_ENTRY, rows.byte_order)),
+                            **shape,
+                            "startMeasure": str(_u16(payload, _SX_START_MEASURE, order)),
+                            "startEntry": str(_u32(payload, _SX_START_ENTRY, order)),
+                            "endMeasure": str(_u16(payload, _SX_END_MEASURE, order)),
+                            "endEntry": str(_u32(payload, _SX_END_ENTRY, order)),
+                            **_shape_details(payload, order),
                         },
                     )
                 )
@@ -2492,6 +2461,16 @@ def _rows_others(
                     attrs=attrs,
                     text="",
                     fields=_rows_artic_def(rows, record.payload),
+                )
+            )
+        elif tag == "LA" and len(record.payload) >= _LAYER_FLAGS + 2:
+            plays = _u16(record.payload, _LAYER_FLAGS, rows.byte_order) & _LAYER_PLAYS_HIDDEN
+            out.append(
+                Record(
+                    tag="layerAtts",
+                    attrs=attrs,
+                    text="",
+                    fields={"playsHidden": "1" if plays else "0"},
                 )
             )
         elif tag == "IV" and len(record.payload) >= _ROWS_CHORD_CHAR:
@@ -2573,6 +2552,8 @@ def _rows_details(
         )
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
+    out.extend(_rows_sizes(rows))
+    out.extend(_rows_loose_beams(rows))
     out.extend(_rows_tuplets(rows))
     out.extend(_rows_chords(rows))
     out.extend(_rows_staff_expressions(rows))
@@ -4218,11 +4199,47 @@ the barline bit `_GROUP_BARLINE_BIT` reads) and the word at +18 that lets a one-
 show."""
 
 
-_SX_SLUR = 15
+_EX_SLOT = 10
+_SX_SLURS = {
+    15: {},
+    0: {"side": "below"},
+    1: {"side": "above"},
+    16: {"dashed": "1"},
+    8: {"dashed": "1", "side": "below"},
+    9: {"dashed": "1", "side": "above"},
+}
+"""`Sx` word 0 of a slur, and what the type says besides. In types 0 and 1 (8 and 9 dashed) the user
+fixed the side; in 15 and 16 the program chooses it, so none is given."""
+
+_SX_ATTACHED = {
+    **{number: {"kind": "slur", **fields} for number, fields in _SX_SLURS.items()},
+    25: {"kind": "glissando"},
+    26: {"kind": "slide"},
+    39: {"kind": "wordExtension"},
+}
+"""`Sx` word 0 of the shapes that hang on two entries.
+
+25 is a wavy glissando, 26 a straight slide: NotePad 2012 writes them as `<glissando>` (14 of 14)
+and `<slide>` (21 of 21) between the two notes that words 38 and 39 name in their chords.
+
+39 is the word extension that later releases put on the notes themselves: from the syllable's
+entry to the last one held (372 of 4,900; the others name one entry twice, belong to a lyric
+without extension and draw nothing), with the verse in word 42 and its kind in word 44. (38 is
+their hyphen, from one syllable to the next; it says no more than the text.) NotePad writes
+neither."""
+
 _SX_START_ENTRY = 10
 _SX_END_ENTRY = 40
 """Byte offsets of the two endpoints' entry numbers inside an `Sx` payload (words 5 and 20)."""
 
+_SX_START_NOTE = 76
+_SX_END_NOTE = 78
+_SX_VERSE = 84
+_SX_LYRIC = 88
+_SX_LYRICS = {0x6368: "chorus", 0x7365: "section"}
+"""The lyric a word extension belongs to: the two letters of its record, or a number (0x041A, a
+verse)."""
+_SX_START_Y = 16
 _SX_START_STAFF = 6
 _SX_START_MEASURE = 8
 _SX_START_POS = 10
@@ -4251,15 +4268,38 @@ above (8va) or below (8vb) the written ones the file stores, and the start and e
 shapes are the measures of the pitch differences (file 3632: staves 6-8, measures 31-39,
 265-273, 304-312, 343-351)."""
 
-_SX_TRILL = 14
-"""An `Sx` of type 14 is a trill, laid out like a hairpin (staff, measure, EDU position).
+_SX_TRILLS = {14: "trill", 17: "line"}
+"""An `Sx` of type 14 is a trill sign with its wavy line, type 17 the wavy line alone, both laid out
+like a hairpin (staff, measure and EDU position at each end).
 
-Against Finale-made MusicXML of the same pieces: piece 858 has 8 type-14 shapes at
-measures 7, 10-15 and 21 of staff 1 and the reference 8 trill marks at 6, 9-14 and 20 (one lower: a
-pickup is its measure 0), the notes the trills sit on; piece 1029 3 of 3 at measures 3, 9
-and 11 of staff 11; piece 5333 1 of 1 at measure 4 of staff 13. Type 5 there is the
-octave shift the reference holds at measure 94. Where the reference also draws an extension line
-(`<wavy-line>`) the file's own words do not say, so only the trill mark is read."""
+Against NotePad 2012's exports, where one shape starts at that staff and measure: a `<wavy-line>`
+starts on the visible note nearest the start position for 1,122 of 1,127 shapes, with a
+`<trill-mark>` for every type 14 and none for the 6 of type 17. The stop is on the note or rest of
+the same voice nearest the end position for 987; 126 of the others have it in another voice, mostly
+on a note of the hidden layer that writes the trill out for playback."""
+
+_SX_LINES: dict[int, dict[str, str]] = {
+    6: {"dashed": "1", "endHook": "up"},
+    7: {"dashed": "1", "endHook": "down"},
+    10: {"dashed": "1"},
+    11: {},
+    12: {"endHook": "down"},
+    18: {"startHook": "down", "endHook": "down"},
+    19: {"startHook": "up", "endHook": "up"},
+    22: {"dashed": "1", "startHook": "down", "endHook": "down"},
+}
+"""`Sx` word 0 of the drawn lines, laid out like a hairpin. NotePad 2012 writes every type in one
+way: 6 and 7 as a dashed `<bracket>` with a hook at the end (52 of 52, 321 of 322), 10 as
+`<dashes>` (231 of 231), 11 as a solid `<bracket>` (202 of 202), 12 with a hook at the end (6 of
+6), 18, 19 and 22 with hooks at both ends (89 of 89, 2 of 2, 5 of 5)."""
+
+_SX_PLACED: dict[int, tuple[str, dict[str, str]]] = {
+    **{number: ("hairpin", {"kind": kind}) for number, kind in _SX_HAIRPINS.items()},
+    **{number: ("trill", {"kind": kind}) for number, kind in _SX_TRILLS.items()},
+    **{number: ("octaveShift", {"kind": kind}) for number, kind in _SX_OCTAVE_SHIFTS.items()},
+    **{number: ("line", fields) for number, fields in _SX_LINES.items()},
+}
+"""`Sx` word 0 of every shape placed by position -> record tag and what the type says."""
 
 _ROWS_REPEAT_TAGS = {"BR", "ES", "EE"}
 
@@ -4625,9 +4665,9 @@ _ROWS_CHORD_CHAR = 12
 _ROWS_CHORD_INCIDENCE = 10
 """One `CH` incidence is a chord: `[root, bass, suffix, x, y]`, five u16s."""
 
-_CHORD_DETAIL_TAGS = ("CH", "Ch")
-"""The chord entry detail: `CH` in the 2001-2005 files, `Ch` in 3.x and 2000 ones (same
-10-byte incidence; in 61 of 150 files that carry chords the tag is `Ch`)."""
+_CHORD_DETAIL_TAGS = {"CH": _ROWS_CHORD_INCIDENCE, "Ch": 2 * _ROWS_CHORD_INCIDENCE}
+"""The chord entry details and the bytes one chord takes. A `Ch` (758 files) has ten more after
+the five words, not understood: read as chords of their own, 13 looked like shown ones (6346)."""
 
 _CHORD_NUMBER = 0x0800
 """Bit of an `IV` character's flag word: the character is a number (`7`, `13`), not a letter."""
@@ -4641,10 +4681,11 @@ def _rows_chords(rows: MusRows) -> list[Record]:
     """
     out: list[Record] = []
     for (tag, cmper1, cmper2), record in rows.details.items():
-        if tag not in _CHORD_DETAIL_TAGS:
+        size = _CHORD_DETAIL_TAGS.get(tag)
+        if size is None:
             continue
-        for index in range(len(record.payload) // _ROWS_CHORD_INCIDENCE):
-            at = index * _ROWS_CHORD_INCIDENCE
+        for index in range(len(record.payload) // size):
+            at = index * size
             out.append(
                 Record(
                     tag="chordAssign",
@@ -4716,6 +4757,69 @@ def _chord_suffix(rows: MusRows, cmper: int, record: MusRowRecord, attrs: dict[s
             notes.append(value)
         fields["intervals"] = ",".join(str(value) for value in notes)
     return Record(tag="chordSuffix", attrs=attrs, text="", fields=fields)
+
+
+_LAYER_FLAGS = 10
+_LAYER_PLAYS_HIDDEN = 0x3000
+"""`LA` flag bits: the layer's hidden notes are played. NotePad writes `<cue/>` on all 965 hidden
+notes of layers without them and on none of about 22,250 in layers with them; 160 notes of one more
+layer (flags 0x0D80, without the bits) have no `<cue/>`."""
+
+_SIZE_TAGS = {"AS": "entrySize", "CN": "noteSize", "cn": "noteSize"}
+_SIZE_SLOT = 10
+
+
+def _rows_sizes(rows: MusRows) -> list[Record]:
+    """Sizes in percent: `AS` of a whole entry, `CN` (2001 on `cn`) of single notes, one per 10
+    bytes, the note's id first. 0 means unchanged."""
+    out: list[Record] = []
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        name = _SIZE_TAGS.get(tag)
+        if name is None:
+            continue
+        for index in range(len(record.payload) // _SIZE_SLOT if name == "noteSize" else 1):
+            at = index * _SIZE_SLOT
+            if at + 4 > len(record.payload):
+                break
+            percent = _u16(record.payload, at + 2, rows.byte_order)
+            if not percent:
+                continue
+            out.append(
+                Record(
+                    tag=name,
+                    attrs={"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(index)},
+                    text="",
+                    fields={
+                        "noteID": str(_u16(record.payload, at, rows.byte_order)),
+                        "percent": str(percent),
+                    },
+                )
+            )
+    return out
+
+
+_BEAM_EXTENSIONS = ("UE", "DE")
+_EXTENDED_BEAMS = 8
+
+
+def _rows_loose_beams(rows: MusRows) -> list[Record]:
+    """Which beams of a group are drawn longer or shorter, as `UE` (stems up) and `DE` (stems down)
+    say it: a mask of note values in EDU, 0x200 the eighth's beam, 0x100 the sixteenth's, 0x80 the
+    32nd's. Shortened beams between two notes are the strokes of a tremolo; see `to_ir`."""
+    masks: dict[tuple[int, int], int] = {}
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag in _BEAM_EXTENSIONS and len(record.payload) >= _EXTENDED_BEAMS + 2:
+            mask = _u16(record.payload, _EXTENDED_BEAMS, rows.byte_order)
+            masks[cmper1, cmper2] = masks.get((cmper1, cmper2), 0) | mask
+    return [
+        Record(
+            tag="looseBeams",
+            attrs={"cmper1": str(cmper1), "cmper2": str(cmper2)},
+            text="",
+            fields={"mask": str(mask)},
+        )
+        for (cmper1, cmper2), mask in masks.items()
+    ]
 
 
 _ROWS_LYRIC_TAGS = {"ve": "lyrDataVerse", "ch": "lyrDataChorus", "se": "lyrDataSection"}

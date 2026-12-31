@@ -36,11 +36,12 @@ from finale_file_parser.enigma.expressions import (
 from finale_file_parser.enigma.groups import has_staff_list, staff_groups, staff_order
 from finale_file_parser.enigma.hairpins import wedges_by_measure
 from finale_file_parser.enigma.jumps import jumps_by_measure
-from finale_file_parser.enigma.key import Mode, decode_key
+from finale_file_parser.enigma.key import KeySignature, Mode, decode_key
 from finale_file_parser.enigma.layout import folded_bars, measure_widths, multi_rests, read_layout
+from finale_file_parser.enigma.lines import lines_by_measure
 from finale_file_parser.enigma.location import effective_keys, locate_entries, unkeyed_staves
 from finale_file_parser.enigma.lyrics import Lyric as EnigmaLyric
-from finale_file_parser.enigma.lyrics import LyricKind, lyrics_by_entry
+from finale_file_parser.enigma.lyrics import LyricKind, lyrics_by_entry, with_extension_ends
 from finale_file_parser.enigma.measure_text import measure_texts_by_staff
 from finale_file_parser.enigma.music import read_entry
 from finale_file_parser.enigma.note_signs import note_signs_by_entry, sign_names
@@ -51,10 +52,16 @@ from finale_file_parser.enigma.octave_shifts import (
     octave_shift_marks,
     octave_shift_spans,
 )
-from finale_file_parser.enigma.pitch import StaffTransposition, read_transposition, spell_note
+from finale_file_parser.enigma.pitch import (
+    StaffTransposition,
+    read_transposition,
+    spell_note,
+    transpose_key,
+)
 from finale_file_parser.enigma.playback import with_instruments
 from finale_file_parser.enigma.repeats import Repeats, repeats_for
-from finale_file_parser.enigma.slurs import slurs_by_entry
+from finale_file_parser.enigma.sizes import NoteSizes, rest_size, sized
+from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
 from finale_file_parser.enigma.tempo import base_tempo, tempos_by_measure
 from finale_file_parser.enigma.text import file_info, staff_names
 from finale_file_parser.enigma.timesig import (
@@ -63,7 +70,7 @@ from finale_file_parser.enigma.timesig import (
     time_signatures,
 )
 from finale_file_parser.enigma.timesig import TimeSignature as EnigmaTimeSignature
-from finale_file_parser.enigma.trills import trills_by_measure
+from finale_file_parser.enigma.trills import TrillLine, trill_lines
 from finale_file_parser.enigma.tuplet import (
     PlacedTuplets,
     entry_chain,
@@ -77,6 +84,7 @@ from finale_file_parser.ir import (
     Harmony,
     Jump,
     Layout,
+    LineEnd,
     Lyric,
     Measure,
     MidClef,
@@ -86,6 +94,8 @@ from finale_file_parser.ir import (
     Pitch,
     Score,
     Sign,
+    SlideEnd,
+    SlurEnd,
     Tempo,
     TimeSignature,
     TupletMark,
@@ -177,12 +187,21 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     placed_tuplets = place_tuplets(chain, tuplets, frames)
     records = {int(r.attrs["entnum"]): r for r in document.entries.of_tag("entry")}
     transpositions = _transpositions(document)
-    lyrics = _distinct_lyric_numbers(lyrics_by_entry(document))
+    order = {entnum: index for index, entnum in enumerate(chain.order)}
+    lyrics = _distinct_lyric_numbers(
+        with_extension_ends(lyrics_by_entry(document), document, order)
+    )
     signs = note_signs_by_entry(document)
     slash_flagged = any("slashFlagged" in r.fields for r in document.options.of_tag("graceOptions"))
     chords = chord_symbols_by_entry(document)
     staff_expressions = staff_expressions_by_entry(document)
-    slurs = slurs_by_entry(document, location, {n: i for i, n in enumerate(chain.order)})
+    slurs = slurs_by_entry(document, location, order)
+    slides = slides_by_entry(document, location, order)
+    sizes = NoteSizes(document)
+    loose_beams = {
+        (int(r.attrs["cmper1"]) << 16) | int(r.attrs["cmper2"]): int(str(r.fields["mask"]))
+        for r in document.details.of_tag("looseBeams")
+    }
 
     # One pass, in chain order, so a measure's notes come out in playing order
     # rather than document order.
@@ -230,25 +249,30 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                 if "v2Launch" in record.fields:
                     onset = _layer_end(cell, here.layer, target)
                     launched[slot] = ("launch", onset)
+            transposition = transpositions.get(here.staff, _NO_TRANSPOSITION)
             cell.starts_beam[target].append("beam" in record.fields)
             cell.events_by_layer[target].append(
                 _event(
                     record=record,
                     key_raw=here.key_signature,
-                    transposition=transpositions.get(here.staff, _NO_TRANSPOSITION),
+                    transposition=transposition,
                     written_edu=chain.written_edu[entnum],
                     sounded_edu=sounded[entnum],
                     lyrics=lyrics.get(entnum, ()),
                     signs=signs.get(entnum, ()),
                     slash_flagged=slash_flagged,
                     slurs=slurs.get(entnum, ()),
+                    slides=_on_notes(slides.get(entnum, ()), record),
+                    sizes=sizes,
+                    loose_beams=loose_beams.get(entnum, 0),
+                    layer=here.layer,
                     expressions=staff_expressions.get(entnum, ()),
                     tuplet_counts=_tuplet_counts(placed_tuplets, entnum),
                     tuplets=_tuplet_marks(placed_tuplets, entnum),
                     drums=drums.get(here.staff),
                     heads=heads.get(entnum, {}),
                     harmonies=tuple(
-                        harmony_in_key(chord, decode_key(here.key_signature))
+                        harmony_in_key(chord, _written_key(here.key_signature, transposition))
                         for chord in chords.get(entnum, ())
                     ),
                 )
@@ -264,10 +288,9 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         if (bars := repeats.get(measure)) is not None and bars.backward
     }
     _join_ties(cells, after_repeat)
-    for (staff, measure), offsets in trills_by_measure(document).items():
-        found = cells.get((staff, measure))
-        if found is not None:
-            _apply_trills(found, offsets)
+    for cell in cells.values():
+        _apply_tremolos(cell)
+    _apply_trills(cells, trill_lines(document))
 
     for (staff, measure), spans in octave_shift_spans(document).items():
         found = cells.get((staff, measure))
@@ -283,6 +306,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     directions = jumps_by_measure(document)
     barlines = barline_styles(document)
     wedges = wedges_by_measure(document)
+    lines = lines_by_measure(document)
     shift_marks = octave_shift_marks(document)
     tempos = tempos_by_measure(document)
 
@@ -370,6 +394,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     barlines=barlines,
                     expressions=expressions,
                     wedges=wedges,
+                    lines=lines,
                     octave_shifts=shift_marks,
                     tempos=tempos if staff == staves[0] else None,
                     transposition=transpositions.get(staff, _NO_TRANSPOSITION),
@@ -729,27 +754,93 @@ def _put_fermata(cell: _Cell, kind: str, target: Fraction) -> None:
             cell.events_by_layer[layer][index] = replace(event, fermatas=(*event.fermatas, kind))
 
 
-def _apply_trills(cell: _Cell, offsets: tuple[Fraction, ...]) -> None:
-    """Put a trill mark on the note whose onset is nearest each position.
-
-    A rest never takes one. The lowest layer wins a tie, and the earlier note within a layer.
-    """
-    candidates: list[tuple[Fraction, int, int]] = []
-    for layer in sorted(cell.events_by_layer):
-        onset = cell.pieces[layer][1] if layer in cell.pieces else Fraction(0)
-        for index, event in enumerate(cell.events_by_layer[layer]):
-            if event.pitches:
-                candidates.append((onset, layer, index))
+def _onsets(
+    cells: dict[tuple[int, int], _Cell], staff: int, measure: int
+) -> list[tuple[Fraction, int, int, Event]]:
+    """`(onset, key of events_by_layer, index, event)` of what sounds or rests in a measure,
+    without grace notes and hidden entries, lowest layer first."""
+    cell = cells.get((staff, measure))
+    out: list[tuple[Fraction, int, int, Event]] = []
+    for key in sorted(cell.events_by_layer) if cell is not None else ():
+        assert cell is not None
+        onset = cell.pieces[key][1] if key in cell.pieces else Fraction(0)
+        for index, event in enumerate(cell.events_by_layer[key]):
+            if not event.is_grace and not event.hidden:
+                out.append((onset, key, index, event))
             onset += event.duration
-    for target in offsets:
-        if not candidates:
-            return
-        _, layer, index = min(candidates, key=lambda c: (abs(c[0] - target), c[1], c[2]))
-        event = cell.events_by_layer[layer][index]
-        if "trill-mark" not in event.ornaments:
-            cell.events_by_layer[layer][index] = replace(
-                event, ornaments=(*event.ornaments, "trill-mark")
-            )
+    return out
+
+
+def _layer_of(cell: _Cell, key: int) -> int:
+    return cell.pieces[key][0] if key in cell.pieces else key
+
+
+_MAX_TRILL_LINES = 6
+"""Wavy lines on one staff that can be open together: MusicXML numbers them 1 to 6."""
+
+
+def _apply_trills(cells: dict[tuple[int, int], _Cell], lines: tuple[TrillLine, ...]) -> None:
+    """Put each trill sign and wavy line on the notes nearest the two stored positions.
+
+    The start is a note, never a rest, in the lowest layer where two are equally near. The stop is
+    in the same layer, on a note or a rest; it is on the start's own note where nothing later is
+    nearer. Hidden entries (a trill written out for playback) take neither.
+    """
+    open_until: dict[tuple[int, int], tuple[int, Fraction]] = {}
+    for line in lines:
+        starts = [o for o in _onsets(cells, line.staff, line.start_measure) if o[3].pitches]
+        if not starts:
+            continue
+        first = min(starts, key=lambda o: abs(o[0] - line.start))
+        cell = cells[line.staff, line.start_measure]
+        layer = _layer_of(cell, first[1])
+        if line.sign and "trill-mark" not in first[3].ornaments:
+            _mark(cell, first, ornaments=(*first[3].ornaments, "trill-mark"))
+        where = line.end_measure
+        ends: list[tuple[Fraction, int, int, Event]] = []
+        while where >= line.start_measure and not ends:
+            ends = [
+                o
+                for o in _onsets(cells, line.staff, where)
+                if _layer_of(cells[line.staff, where], o[1]) == layer
+                and (where, o[0]) >= (line.start_measure, first[0])
+            ]
+            where -= 1
+        where += 1
+        # A measure without entries has no note to stop on: the last one before it does.
+        last = (
+            min(ends, key=lambda o: abs(o[0] - line.end))
+            if where == line.end_measure
+            else max(ends, key=lambda o: o[0])
+        )
+        number = next(
+            (
+                n
+                for n in range(1, _MAX_TRILL_LINES + 1)
+                if open_until.get((line.staff, n), (0, Fraction(0)))
+                <= (line.start_measure, first[0])
+            ),
+            None,
+        )
+        if number is None:
+            continue
+        open_until[line.staff, number] = (where, last[0])
+        _mark_wavy(cell, first, "start", number)
+        _mark_wavy(cells[line.staff, where], last, "stop", number)
+
+
+def _mark(cell: _Cell, place: tuple[Fraction, int, int, Event], **changes: object) -> None:
+    _, key, index, _ = place
+    events = cell.events_by_layer[key]
+    events[index] = replace(events[index], **changes)  # type: ignore[arg-type]
+
+
+def _mark_wavy(
+    cell: _Cell, place: tuple[Fraction, int, int, Event], role: str, number: int
+) -> None:
+    event = cell.events_by_layer[place[1]][place[2]]
+    marks = (*event.wavy_lines, (role, number))
+    _mark(cell, place, wavy_lines=marks)
 
 
 def _apply_octave_shifts(cell: _Cell, spans: tuple[ShiftSpan, ...]) -> None:
@@ -832,6 +923,67 @@ _SEMITONES_PER_OCTAVE = 12
 _SEMITONES_PER_FIFTH = 7
 
 
+_BEAM_VALUES = (512, 256, 128, 64, 32, 16)
+"""The value in EDU that adds each beam: an eighth the first, a sixteenth the second, ..."""
+
+
+def _apply_tremolos(cell: _Cell) -> None:
+    """Write a tremolo between two notes as one.
+
+    Finale has no such object. A tremolo of two half notes is stored as two 32nds in a tuplet that
+    stretches them to a half in all, with the notehead changed and the beams (or all but the first)
+    shortened so that they float between the stems. NotePad 2012 writes each note with
+    the length of both, `2 in the time of 1`, and the shortened beams as the strokes.
+    """
+    for events in cell.events_by_layer.values():
+        for index in range(len(events) - 1):
+            first, second = events[index], events[index + 1]
+            pair = _tremolo_pair(first, second)
+            if pair is not None:
+                events[index], events[index + 1] = pair
+
+
+def _tremolo_pair(first: Event, second: Event) -> tuple[Event, Event] | None:
+    written, ratio = first.written_duration, first.tuplet_ratio
+    if (
+        ratio is None
+        or ratio < 2
+        or ratio.denominator != 1
+        or ratio.numerator & (ratio.numerator - 1)
+    ):
+        return None
+    opened = [m for m in first.tuplets if m.role == "start"]
+    closed = [m for m in second.tuplets if m.role == "stop"]
+    if len(first.tuplets) != 1 or len(second.tuplets) != 1 or not opened or not closed:
+        return None
+    if (second.written_duration, second.tuplet_ratio, second.dots) != (written, ratio, first.dots):
+        return None
+    if first.is_rest or second.is_rest or len(first.beams) < 1:
+        return None
+    levels = [
+        n for n, edu in enumerate(_BEAM_VALUES[: len(first.beams)], 1) if first.loose_beams & edu
+    ]
+    if not levels:
+        return None
+    strokes = str(len(levels))
+    pair = []
+    for event, role in ((first, "start"), (second, "stop")):
+        shown = 2 * event.duration
+        pair.append(
+            replace(
+                event,
+                written_duration=shown,
+                tuplet_ratio=Fraction(1, 2),
+                tuplet_counts=(2, 1, None),
+                tuplets=(),
+                beams=tuple(beam for beam in event.beams if beam.number not in levels),
+                stem=event.stem if shown < 1 else "",
+                signs=(*event.signs, Sign("ornament", "tremolo", type=role, text=strokes)),
+            )
+        )
+    return pair[0], pair[1]
+
+
 def _join_ties(cells: dict[tuple[int, int], _Cell], after_repeat: set[int] | None = None) -> None:
     """End a tie where the note before, in the same line, starts one on the same pitch.
 
@@ -840,10 +992,14 @@ def _join_ties(cells: dict[tuple[int, int], _Cell], after_repeat: set[int] | Non
     not decide: a stop is where the previous entry of the layer (and voice) has the same pitch with
     TSBIT. Grace notes are passed over; an empty measure ends the line.
 
+    Where TEBIT stands and a tie on that pitch, started in this or the measure before in either
+    voice of the layer, still has no end, the tie ends there although other notes come between.
+
     After a backward repeat (a second ending) the start of a tie is further back than the note
     before, so there TEBIT decides for the first entry of the measure.
     """
     last: dict[tuple[int, int, bool], tuple[int, set[tuple[str, int, int]]]] = {}
+    unended: dict[tuple[int, int], dict[tuple[str, int, int], int]] = {}
     for staff, measure in sorted(cells):
         cell = cells[staff, measure]
         keys = sorted(
@@ -860,14 +1016,26 @@ def _join_ties(cells: dict[tuple[int, int], _Cell], after_repeat: set[int] | Non
                 first_after = (
                     index == 0 and measure in (after_repeat or ()) and key not in cell.pieces
                 )
+                waiting = unended.setdefault((staff, layer), {})
                 pitches = tuple(
                     replace(
                         p,
                         tie_end=(p.step, p.octave, p.alteration) in open_ties
-                        or (p.tie_end and first_after),
+                        or (
+                            p.tie_end
+                            and (
+                                first_after
+                                or waiting.get((p.step, p.octave, p.alteration), -1) >= measure - 1
+                            )
+                        ),
                     )
                     for p in event.pitches
                 )
+                for p in pitches:
+                    if p.tie_end:
+                        waiting.pop((p.step, p.octave, p.alteration), None)
+                    if p.tie_start:
+                        waiting[p.step, p.octave, p.alteration] = measure
                 if pitches:
                     events[index] = replace(
                         event, pitches=pitches, tie_end=any(p.tie_end for p in pitches)
@@ -1004,7 +1172,11 @@ def _event(
     lyrics: tuple[EnigmaLyric, ...] = (),
     signs: tuple[Sign, ...] = (),
     slash_flagged: bool = False,
-    slurs: tuple[tuple[str, int], ...] = (),
+    slurs: tuple[SlurEnd, ...] = (),
+    slides: tuple[SlideEnd, ...] = (),
+    sizes: NoteSizes | None = None,
+    loose_beams: int = 0,
+    layer: int = 1,
     harmonies: tuple[Harmony, ...] = (),
     expressions: tuple[Expression, ...] = (),
     tuplet_counts: tuple[int, int, Fraction | None] | None = None,
@@ -1035,6 +1207,8 @@ def _event(
             _with_head(pitch, heads.get(note.note_id), font, hollow=written >= _OPEN_HEAD)
             for note, pitch in zip(entry.notes, pitches, strict=True)
         )
+    if sizes is not None:
+        pitches = tuple(sized(pitches, record, layer, sizes))
     duration = Fraction(sounded_edu) / _WHOLE_EDU
     # A ratio of 1 means no tuplet; recording it anyway would make every note
     # carry a pointless <time-modification>.
@@ -1063,12 +1237,16 @@ def _event(
                 syllabic=lyric.syllabic.value,
                 extend=lyric.extend,
                 extend_length=lyric.extend_length,
+                extend_events=lyric.extend_events,
                 font=lyric.font,
             )
             for lyric in sorted(lyrics, key=lambda item: item.number)
         ),
         articulations=sign_names(signs)[0],
         slurs=slurs,
+        slides=slides if pitches else (),
+        loose_beams=loose_beams,
+        size=rest_size(record, sizes) if sizes is not None and not pitches else "",
         fingerings=sign_names(signs)[1],
         signs=signs,
         stem=_stem(record) if pitches and written < 1 else "",
@@ -1084,6 +1262,24 @@ def _with_head(pitch: Pitch, character: int | None, font: str, *, hollow: bool) 
         return pitch
     name, filled = notehead(character, font, hollow=hollow)
     return replace(pitch, notehead=name, notehead_filled=filled)
+
+
+def _written_key(key_raw: int, transposition: StaffTransposition) -> KeySignature:
+    """The key a staff is written in: chord symbols name the written notes, as NotePad has them."""
+    return transpose_key(decode_key(key_raw), transposition.interval, transposition.adjust)
+
+
+def _on_notes(ends: tuple[tuple[int, SlideEnd], ...], record: Record) -> tuple[SlideEnd, ...]:
+    """Slide ends with the note each names by its id as an index; the first note where the entry
+    has no such id."""
+    notes = record.fields.get("note", ())
+    ids = [
+        str(note.fields.get("noteID")) if isinstance(note, Record) else ""
+        for note in (notes if isinstance(notes, tuple) else (notes,))
+    ]
+    return tuple(
+        end._replace(note=ids.index(str(note)) if str(note) in ids else 0) for note, end in ends
+    )
 
 
 def _stem(record: Record) -> str:
@@ -1261,6 +1457,7 @@ def _measure(
     barlines: dict[int, str] | None = None,
     expressions: dict[tuple[int, int], tuple[Expression, ...]] | None = None,
     wedges: dict[tuple[int, int], tuple[Wedge, ...]] | None = None,
+    lines: dict[tuple[int, int], tuple[LineEnd, ...]] | None = None,
     octave_shifts: dict[tuple[int, int], tuple[OctaveShift, ...]] | None = None,
     tempos: dict[int, tuple[Tempo, ...]] | None = None,
     transposition: StaffTransposition = _NO_TRANSPOSITION,
@@ -1328,6 +1525,7 @@ def _measure(
         # keyed by (staff, measure) and the parts can legitimately differ.
         expressions=tuple(e for e in marks if not e.fermata),
         wedges=(wedges or {}).get((staff, number), ()),
+        lines=(lines or {}).get((staff, number), ()),
         octave_shifts=(octave_shifts or {}).get((staff, number), ()),
         tempos=(tempos or {}).get(number, ()),
         barline_style=(barlines or {}).get(number),

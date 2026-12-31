@@ -92,10 +92,12 @@ def _file(
         # Sx(507): a smart shape of type 15 (a slur) from entry 1 to entry 2, over 8 incidences.
         words = [0] * 48
         words[0], words[5], words[20] = 15, 1, 2
+        words[3], words[4], words[18], words[19] = 1, 1, 1, 1
         others += b"".join(_others_row(507, "Sx", *words[i : i + 6]) for i in range(0, 48, 6))
         # A stale shape no entry points at must not become a slur.
         stale = [0] * 48
         stale[0], stale[5], stale[20] = 15, 2, 3
+        stale[3], stale[4], stale[18], stale[19] = 1, 1, 1, 2
         others += b"".join(_others_row(508, "Sx", *stale[i : i + 6]) for i in range(0, 48, 6))
     if hairpin:
         # Sx(600): a crescendo (type 3) on staff 1 from measure 1 at 0 EDU to measure 2 at 1600

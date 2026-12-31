@@ -164,16 +164,25 @@ def test_ordinary_spaces_still_separate_syllables() -> None:
     assert verse_syllables(doc, LyricKind.VERSE, 1) == ("Weiße", "Zei", "le", "auch", "wenn")
 
 
-def test_a_verse_number_before_an_ordinary_space_sings_the_next_word() -> None:
+def _sung_texts(text: str, *indices: int) -> list[str]:
+    taken = tuple(assignment(entry, 1, index) for entry, index in enumerate(indices, 1))
+    lyrics = lyrics_by_entry(document(verses={1: text}, details=taken))
+    return [lyrics[entry][0].text for entry in range(1, len(indices) + 1)]
+
+
+def test_a_verse_number_sings_the_next_word_where_no_note_takes_that_word() -> None:
     """`1. Mus-ter` (plain space): the notes take indices 1, 3, 4, never 2, and NotePad writes
-    "Mus" on the first note without the number; so the number's index sings the word."""
-    doc = document(verses={1: "1. Mus-ter tes-te"})
-    assert verse_syllables(doc, LyricKind.VERSE, 1) == ("Mus", "Mus", "ter", "tes", "te")
+    "Mus" on the first note without the number."""
+    assert _sung_texts("1. Mus-ter tes-te", 1, 3, 4) == ["Mus", "ter", "tes"]
 
 
-def test_a_verse_number_range_takes_the_word_after_it() -> None:
-    doc = document(verses={1: "1.-4.\xa0Ei-ne Zei-le"})
-    assert verse_syllables(doc, LyricKind.VERSE, 1) == ("4.\xa0Ei", "4.\xa0Ei", "ne", "Zei", "le")
+def test_a_verse_number_range_sings_the_word_after_it() -> None:
+    assert _sung_texts("1.-4.\xa0Ei-ne Zei-le", 1, 3, 4) == ["4.\xa0Ei", "ne", "Zei"]
+
+
+def test_a_verse_number_is_a_syllable_where_a_note_takes_the_word() -> None:
+    """The number stands under its own note, and the word is not sung twice."""
+    assert _sung_texts("1. Mus-ter tes-te", 1, 2, 3) == ["1.", "Mus", "ter"]
 
 
 @pytest.mark.parametrize(

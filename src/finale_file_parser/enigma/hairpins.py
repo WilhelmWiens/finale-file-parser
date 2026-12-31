@@ -46,9 +46,9 @@ def wedges_by_measure(document: EnigmaDocument) -> dict[tuple[int, int], tuple[W
     open_until: dict[tuple[int, int], tuple[int, int]] = {}
     for staff, start_m, start_edu, end_m, end_edu, kind in spans:
         number = 1
-        # Busy until the end of the measure it stops in: an exporter snaps ends to notes, so two
-        # hairpins meeting inside one measure may land on one note, and only distinct numbers
-        # keep their ends paired.
+        # Busy until the end of the measure it stops in: an exporter rounds ends to its divisions,
+        # so two hairpins meeting inside one measure may land on one spot, and only distinct
+        # numbers keep their ends paired.
         while (staff, number) in open_until and open_until[(staff, number)][0] >= start_m:
             number += 1
         open_until[(staff, number)] = (end_m, end_edu)

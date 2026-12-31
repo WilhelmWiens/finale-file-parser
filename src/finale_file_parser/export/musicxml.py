@@ -35,6 +35,8 @@ from finale_file_parser.ir import (
     Pitch,
     Score,
     Sign,
+    SlideEnd,
+    SlurEnd,
     TimeSignature,
     TupletMark,
     Voice,
@@ -82,8 +84,8 @@ _LOWER_VOICE_BASE = 4
 """Voice numbers of a grand staff's lower staff start after the upper's four layers."""
 
 _LOWER_NUMBER_BASE = 8
-"""Slur and wedge numbers of the lower staff start here, so the two staves of one part never
-share a number while both have one open."""
+"""Numbers of wedges and drawn lines on the lower staff start here, so the two staves of one part
+never share a number while both have one open."""
 
 
 @dataclass(frozen=True)
@@ -822,20 +824,39 @@ _INVISIBLE_TEXT = "\u200b"
 """A zero-width space: text for a lyric that exists only to end the line before it."""
 
 
-def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
-    """`part` with each lyric extension given its extent: start, continue, stop.
+def _with_extension_roles(
+    part: Part,
+    slurs: dict[int, tuple[SlurEnd, ...]],
+    slides: dict[int, tuple[SlideEnd, ...]] | None = None,
+) -> Part:
+    """`part` with its slurs numbered and each lyric extension given its extent: start, continue,
+    stop.
 
     The source marks a syllable as extended (a held word, a melisma) without saying where the
     line ends, and a bare `<extend/>` makes a reader draw it to the end of the system -- in a
     real file, across several bars. The line runs along the notes that follow in the same voice
-    until a rest, a note that sings a syllable of its own in that verse, or the end of the part.
-    A syllable with nothing to extend over gets no line.
+    until a rest, a note that sings a syllable of its own in that verse, the end of its stored
+    length (see `_reached`) or the end of the part.
+
+    A line under one held note starts and has no stop: MusicXML has no way to end it on its own
+    note, and MuseScore ends it at the next syllable. Where no syllable follows but notes do, it
+    would run on under them, so there it is left out.
     """
     streams: dict[int, list[tuple[int, int, Event]]] = {}
+    places: dict[int, list[float | None]] = {}
+    left: float | None = 0.0
     for m_index, measure in enumerate(part.measures):
+        length = max((_ends_at(voice) for voice in measure.voices), default=Fraction(0))
         for v_index, voice in enumerate(measure.voices):
+            onset = voice.offset
             for event in voice.events:
                 streams.setdefault(voice.number, []).append((m_index, v_index, event))
+                known = left is not None and measure.width is not None and length
+                places.setdefault(voice.number, []).append(
+                    (left or 0.0) + (measure.width or 0) * float(onset / length) if known else None
+                )
+                onset += event.duration
+        left = None if left is None or measure.width is None else left + measure.width
 
     replaced: dict[int, tuple[Lyric, ...]] = {}
 
@@ -843,12 +864,14 @@ def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
         base = replaced.get(id(event), event.lyrics)
         replaced[id(event)] = tuple(sorted((*base, lyric), key=lambda item: item.number))
 
-    for stream in streams.values():
+    for voice_number, stream in streams.items():
         for position, (_m, _v, event) in enumerate(stream):
             for lyric in event.lyrics:
                 if not lyric.extend or event.is_rest:
                     continue
-                limit = _held_note_limit(lyric.extend_length)
+                limit = lyric.extend_events or _reached(
+                    places[voice_number], position, lyric.extend_length
+                )
                 held: list[Event] = []
                 ended_at: int | None = None
                 for index in range(position + 1, len(stream)):
@@ -863,8 +886,11 @@ def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
                         ended_at = index
                         break
                     held.append(later)
+                after = [later for _m, _v, later in stream[position + 1 :]] if not held else []
+                sung_on = any(item.number == lyric.number for e in after for item in e.lyrics)
+                drawn = bool(held) or sung_on or all(later.is_rest for later in after)
                 replaced[id(event)] = _swap(
-                    replaced.get(id(event), event.lyrics), lyric, "start" if held else ""
+                    replaced.get(id(event), event.lyrics), lyric, "start" if drawn else ""
                 )
                 for index, later in enumerate(held):
                     role = "stop" if index == len(held) - 1 else "continue"
@@ -880,8 +906,7 @@ def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
                         Lyric(number=lyric.number, text=_INVISIBLE_TEXT, hidden=True),
                     )
     _offset_verse_numbers(streams, replaced)
-    numbered = _number_slurs(part, slur_base)
-    if not replaced and not numbered:
+    if not replaced and not slurs and not slides:
         return part
     return replace(
         part,
@@ -891,7 +916,9 @@ def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
                 voices=tuple(
                     replace(
                         voice,
-                        events=tuple(_rebuilt(event, replaced, numbered) for event in voice.events),
+                        events=tuple(
+                            _rebuilt(event, replaced, slurs, slides or {}) for event in voice.events
+                        ),
                     )
                     for voice in measure.voices
                 ),
@@ -904,13 +931,16 @@ def _with_extension_roles(part: Part, slur_base: int = 1) -> Part:
 def _rebuilt(
     event: Event,
     lyrics: dict[int, tuple[Lyric, ...]],
-    slurs: dict[int, tuple[tuple[str, int], ...]],
+    slurs: dict[int, tuple[SlurEnd, ...]],
+    slides: dict[int, tuple[SlideEnd, ...]],
 ) -> Event:
     changes: dict[str, object] = {}
     if id(event) in lyrics:
         changes["lyrics"] = lyrics[id(event)]
     if id(event) in slurs:
         changes["slurs"] = slurs[id(event)]
+    if id(event) in slides:
+        changes["slides"] = slides[id(event)]
     return replace(event, **changes) if changes else event  # type: ignore[arg-type]
 
 
@@ -918,48 +948,114 @@ _MAX_SLUR_NUMBER = 16
 """MusicXML allows slur numbers 1-16."""
 
 
-def _number_slurs(part: Part, base: int = 1) -> dict[int, tuple[tuple[str, int], ...]]:
-    """Slur ends with MusicXML numbers: the lowest not held by a slur that is still open.
+_Moment = tuple[int, Fraction]
+"""A place in a part: index of the measure, onset in it."""
 
-    Ids arrive from the source; numbers are assigned in the order the notes are written, so two
-    slurs open at once never share one (a count handed out in shape order collided in 32 of
-    1,487 files) and a staff with no overlap uses 1 throughout. A slur that finds all 16 taken is
-    dropped, and its stop with it.
+
+@dataclass(frozen=True)
+class _SlurPlace:
+    """One stored end of a slur or slide: when it is, in which voice, and where in writing order."""
+
+    end: SlurEnd | SlideEnd
+    moment: _Moment
+    voice: tuple[int, int]
+    written: int
+    event: int
+
+
+def _slur_places(parts: tuple[Part, ...], slides: bool) -> list[_SlurPlace]:
+    """Every slur end of one output part, or every slide end, in writing order."""
+    out: list[_SlurPlace] = []
+    for index in range(max((len(part.measures) for part in parts), default=0)):
+        for staff, part in enumerate(parts):
+            if index >= len(part.measures):
+                continue
+            for voice in part.measures[index].voices:
+                onset = voice.offset
+                for event in voice.events:
+                    for end in event.slides if slides else event.slurs:
+                        moment = (index, onset)
+                        line = (staff, voice.number)
+                        out.append(_SlurPlace(end, moment, line, len(out), id(event)))
+                    onset += event.duration
+    return out
+
+
+def _slur_spans(places: list[_SlurPlace]) -> list[tuple[_SlurPlace, _SlurPlace]]:
+    """Each start with its stop. A slur that runs backwards or never closes is left out: a
+    reader would drop or stretch it. An entry shown in several places gives one span at each."""
+    by_shape: dict[int, list[_SlurPlace]] = {}
+    for place in places:
+        by_shape.setdefault(place.end.number, []).append(place)
+    spans: list[tuple[_SlurPlace, _SlurPlace]] = []
+    for ends in by_shape.values():
+        start: _SlurPlace | None = None
+        for place in sorted(ends, key=lambda p: (p.moment, p.end.role != "start", p.written)):
+            if place.end.role == "start":
+                start = place
+            elif start is not None:
+                spans.append((start, place))
+                start = None
+    return spans
+
+
+def _number_slurs(*parts: Part) -> dict[int, tuple[SlurEnd, ...]]:
+    """Slur ends of one output part (`parts`: its staves) with MusicXML numbers, by event.
+
+    Ids arrive from the source; the number is the lowest that no slur holds between its first
+    and its last end in writing order. So two slurs open at once never share one, also where a
+    slur into an earlier voice has its stop written before its start, and a part with no overlap
+    uses 1 throughout. A slur that finds all 16 taken is dropped.
     """
-    open_numbers: dict[int, int] = {}
-    shape_of: dict[tuple[int, int], int] = {}
-    out: dict[int, tuple[tuple[str, int], ...]] = {}
-    for measure in part.measures:
-        for voice in measure.voices:
-            for event in voice.events:
-                if not event.slurs:
-                    continue
-                marks: list[tuple[str, int]] = []
-                # Stops first, so a note that ends one slur and begins another can reuse its number.
-                for role, shape in sorted(event.slurs, key=lambda mark: mark[0] != "stop"):
-                    if role == "stop":
-                        number = open_numbers.pop(shape, None)
-                        if number is not None:
-                            marks.append(("stop", number))
-                        continue
-                    taken = set(open_numbers.values())
-                    free = next(
-                        (n for n in range(base, _MAX_SLUR_NUMBER + 1) if n not in taken), None
-                    )
-                    if free is None:
-                        continue
-                    open_numbers[shape] = free
-                    shape_of[(id(event), free)] = shape
-                    marks.append(("start", free))
-                out[id(event)] = tuple(marks)
-    # A slur whose stop came before its start in writing order is still open here: a start with
-    # no stop would be dropped or stretched by a reader, so it goes.
-    unmatched = {
-        (key, number) for (key, number), shape in shape_of.items() if shape in open_numbers
-    }
     return {
-        key: tuple(mark for mark in marks if (key, mark[1]) not in unmatched or mark[0] != "start")
-        for key, marks in out.items()
+        event: tuple(end for end in ends if isinstance(end, SlurEnd))
+        for event, ends in _numbered(_slur_places(parts, slides=False)).items()
+    }
+
+
+def _number_slides(*parts: Part) -> dict[int, tuple[SlideEnd, ...]]:
+    """As `_number_slurs`, for the glissando and slide lines."""
+    return {
+        event: tuple(end for end in ends if isinstance(end, SlideEnd))
+        for event, ends in _numbered(_slur_places(parts, slides=True)).items()
+    }
+
+
+def _numbered(places: list[_SlurPlace]) -> dict[int, tuple[SlurEnd | SlideEnd, ...]]:
+    spans = _slur_spans(places)
+    busy_until: dict[int, int] = {}
+    order: dict[int, int] = {}
+    for place in places:
+        order.setdefault(place.event, len(order))
+    out: dict[int, list[SlurEnd | SlideEnd]] = {event: [] for event in order}
+    alone: dict[int, list[SlurEnd | SlideEnd]] = {}
+
+    def reach(span: tuple[_SlurPlace, _SlurPlace]) -> tuple[int, int]:
+        # Two steps to an event: its stops are written before its starts.
+        ends = sorted(2 * order[place.event] + (place.end.role == "start") for place in span)
+        return ends[0], ends[1]
+
+    for span in sorted(spans, key=reach):
+        first, last = reach(span)
+        number = next(
+            (n for n in range(1, _MAX_SLUR_NUMBER + 1) if busy_until.get(n, -1) < first), None
+        )
+        if number is None:
+            continue
+        busy_until[number] = last
+        # A slur of one note keeps its start before its stop.
+        one_note = span[0].event == span[1].event
+        for place in span:
+            ends = alone.setdefault(place.event, []) if one_note else out[place.event]
+            ends.append(place.end._replace(number=number))
+    # Stops first, so a note that ends one slur and begins another can reuse its number.
+    return {
+        event: (
+            *(end for end in ends if end.role == "stop"),
+            *alone.get(event, ()),
+            *(end for end in ends if end.role == "start"),
+        )
+        for event, ends in out.items()
     }
 
 
@@ -994,18 +1090,38 @@ def _offset_verse_numbers(
                 replaced[id(event)] = tuple(updated)
 
 
+_LINE_START_EVPU = 40
+"""How far right of its note, at most, a lyric's line starts: half a short syllable and a gap."""
+
+
 _EVPU_PER_HELD_NOTE = 70
-"""Heuristic: how many EVPUs of extension line one held note is taken to cover.
-
-The file gives only a length (54, 83, 129, 136 ... in the sample file, where a line holds one to
-three notes), not which notes it reaches, so the count is estimated from the length. Without a
-length (a 2011-era file) a line is not capped except by a rest or the next syllable."""
+"""What one held note is taken to cover where the measures have no stored width."""
 
 
-def _held_note_limit(length: int) -> int:
+def _reached(places: list[float | None], position: int, length: int) -> int:
+    """How many notes after the one at `position` a line of `length` EVPU reaches.
+
+    The file gives a length and no last note. A note's place is taken as its onset's share of
+    the measure's stored width, and the line reaches the notes that begin before its end; at
+    least the next one, since a line was drawn. Without a length (a 2011-era file) a line is
+    not capped except by a rest or the next syllable.
+    """
+    here = places[position]
     if not length:
-        return 1 << 30
-    return max(1, -(-length // _EVPU_PER_HELD_NOTE))
+        return len(places)
+    if here is None:
+        return max(1, -(-length // _EVPU_PER_HELD_NOTE))
+    end = here + _LINE_START_EVPU + length
+    count = 0
+    for place in places[position + 1 :]:
+        if place is None or place > end:
+            break
+        count += 1
+    return max(1, count)
+
+
+def _ends_at(voice: Voice) -> Fraction:
+    return voice.offset + sum((event.duration for event in voice.events), Fraction(0))
 
 
 def _swap(lyrics: tuple[Lyric, ...], target: Lyric, role: str) -> tuple[Lyric, ...]:
@@ -1077,9 +1193,11 @@ def _append_part(
         _with_instrument_ids(part, lower, part.id),
         _with_instrument_ids(lower, part, part.id) if lower is not None else None,
     )
-    part = _with_extension_roles(part)
+    staves = (part,) if lower is None else (part, lower)
+    slurs, slides = _number_slurs(*staves), _number_slides(*staves)
+    part = _with_extension_roles(part, slurs, slides)
     if lower is not None:
-        lower = _with_extension_roles(lower, _LOWER_NUMBER_BASE + 1)
+        lower = _with_extension_roles(lower, slurs, slides)
     divisions = _divisions_for(part, lower)
     pickup = _is_pickup(part)
     first = True
@@ -1324,60 +1442,19 @@ def _append_tempos(
 
 
 def _wedge_positions(measure: Measure, divisions: int) -> list[tuple[Wedge, int, bool]]:
-    """Each wedge end as `(wedge, position in divisions, at the measure's end)`.
+    """Each wedge end as `(wedge, position in divisions, at the measure's end)`, in stored order.
 
-    The source places a hairpin end by a graphical position that falls between notes, and a
-    MuseScore re-entry of the same pieces puts it on a note: a start goes to the last note start
-    at or before its position and a stop to the first note start at or after it, else to the end
-    of the measure (6 hairpins in one 3/4 piece, ends at 0.0 and 3.0 quarters against source
-    positions 0.0-0.55 and 2.2-2.9; "nearest note" got 2 of the 6 stops wrong). Only notes count,
-    not rests. A stop in its start's measure is moved past the start. The first voice gives the note
-    starts and the measure's length.
+    The stored position is written as it is, on a note or between two: Finale NotePad 2012 does
+    so (22,574 of 22,589 ends within a 64th of it). A position past the end of
+    the measure is the measure's end. Two ends that fall on one division keep the order the file
+    gives them, a stop before a start where even that is equal.
     """
-    onsets: list[int] = []
-    cursor = 0
-    if measure.voices:
-        for event in measure.voices[0].events:
-            if event.pitches:
-                onsets.append(cursor)
-            cursor += _duration_in_divisions(event.duration, divisions)
-    total = cursor
-    spots: list[tuple[Wedge, int]] = []
-    for wedge in measure.wedges:
-        target = wedge.offset * 4 * divisions
-        if wedge.kind == "stop":
-            at = next((onset for onset in onsets if onset >= target), total)
-        else:
-            at = max((onset for onset in onsets if onset <= target), default=0)
-        spots.append((wedge, at))
-    # A start never moves before a stop that precedes it in the source: a diminuendo that begins
-    # where a crescendo ends would otherwise snap back past that end on a long note. Not when
-    # that would push it to the measure's end (one note held through both): it then shares the
-    # note with the hairpin before it, as the re-entries draw it, under its own number.
-    bounded: list[tuple[Wedge, int]] = []
-    for wedge, at in spots:
-        if wedge.kind != "stop":
-            floor = max(
-                [a for s, a in spots if s.kind == "stop" and s.offset <= wedge.offset] or [0]
-            )
-            if at < floor < total:
-                at = floor
-        bounded.append((wedge, at))
-    spots = bounded
-    out: list[tuple[Wedge, int]] = []
-    for wedge, at in spots:
-        if wedge.kind == "stop":
-            # A start of this number placed earlier in the measure opens the hairpin this stop ends.
-            starts = [
-                a
-                for s, a in spots
-                if s.kind != "stop" and s.number == wedge.number and s.offset < wedge.offset
-            ]
-            if starts and at <= max(starts):
-                at = next((onset for onset in onsets if onset > max(starts)), total)
-        out.append((wedge, at))
-    ordered = sorted(out, key=lambda end: (end[1], end[0].kind != "stop"))
-    return [(wedge, at, at >= total and wedge.kind == "stop") for wedge, at in ordered]
+    total = _music_end(measure, divisions)
+    out: list[tuple[Wedge, int, bool]] = []
+    for wedge in sorted(measure.wedges, key=lambda end: (end.offset, end.kind != "stop")):
+        at = min(round(wedge.offset * 4 * divisions), total)
+        out.append((wedge, at, at >= total and wedge.kind == "stop"))
+    return out
 
 
 def _append_wedges(
@@ -1400,8 +1477,41 @@ def _append_wedges(
         mark = ET.SubElement(ET.SubElement(direction, "direction-type"), "wedge")
         mark.set("type", wedge.kind)
         mark.set("number", str(wedge.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))
-        if at and not at_end:
-            ET.SubElement(direction, "offset").text = str(at)
+        moved = at - _cursor_after(measure, divisions) if at_end else at
+        if moved:
+            ET.SubElement(direction, "offset").text = str(moved)
+        _put_staff(direction, staff)
+
+
+def _append_lines(
+    element: ET.Element,
+    measure: Measure,
+    divisions: int,
+    *,
+    late: bool,
+    staff: int | None = None,
+) -> None:
+    """Emit this staff's drawn line ends: `<dashes>` for a dashed line without hooks, else
+    `<bracket>`, both as Finale NotePad 2012 writes them. Placed like a hairpin's ends."""
+    total = _music_end(measure, divisions)
+    for line in sorted(measure.lines, key=lambda end: (end.offset, end.role != "stop")):
+        at = min(round(line.offset * 4 * divisions), total)
+        at_end = at >= total and line.role == "stop"
+        if at_end != late:
+            continue
+        direction = ET.SubElement(
+            element, "direction", placement="above" if line.above else "below"
+        )
+        kind = ET.SubElement(direction, "direction-type")
+        mark = ET.SubElement(kind, "dashes" if line.plain else "bracket", type=line.role)
+        mark.set("number", str(line.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))
+        if not line.plain:
+            mark.set("line-end", line.hook or "none")
+            if line.role == "start":
+                mark.set("line-type", "dashed" if line.dashed else "solid")
+        moved = at - _cursor_after(measure, divisions) if at_end else at
+        if moved:
+            ET.SubElement(direction, "offset").text = str(moved)
         _put_staff(direction, staff)
 
 
@@ -1418,7 +1528,7 @@ def _append_octave_shifts(
     A stop at or after the end of the measure is written `late`, after the notes; the others come
     before them with an `<offset>` to their position.
     """
-    total = _voice_length(measure.voices[0], divisions) if measure.voices else 0
+    total = _music_end(measure, divisions)
     for mark in measure.octave_shifts:
         at = round(mark.offset * 4 * divisions)
         at_end = mark.kind == "stop" and at >= total
@@ -1429,8 +1539,9 @@ def _append_octave_shifts(
         shift.set("type", mark.kind)
         shift.set("size", "8")
         shift.set("number", str(mark.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))
-        if at and not at_end:
-            ET.SubElement(direction, "offset").text = str(at)
+        moved = total - _cursor_after(measure, divisions) if at_end else at
+        if moved:
+            ET.SubElement(direction, "offset").text = str(moved)
         _put_staff(direction, staff)
 
 
@@ -1546,6 +1657,16 @@ def _voice_end(voice: Voice, divisions: int) -> int:
     return _duration_in_divisions(voice.offset, divisions) + _voice_length(voice, divisions)
 
 
+def _music_end(measure: Measure, divisions: int) -> int:
+    """Where the longest voice of the measure ends."""
+    return max((_voice_end(voice, divisions) for voice in measure.voices), default=0)
+
+
+def _cursor_after(measure: Measure, divisions: int) -> int:
+    """Where the cursor stands once every voice of the measure is written."""
+    return _voice_end(measure.voices[-1], divisions) if measure.voices else 0
+
+
 def _append_backup(element: ET.Element, spent: int) -> None:
     if spent:
         backup = ET.SubElement(element, "backup")
@@ -1583,6 +1704,7 @@ def _append_staff_body(
     if tempos:
         _append_tempos(element, measure, divisions, staff)
     _append_wedges(element, measure, divisions, late=False, staff=staff)
+    _append_lines(element, measure, divisions, late=False, staff=staff)
     _append_octave_shifts(element, measure, divisions, late=False, staff=staff)
     clefs = list(measure.mid_clefs)
     for index, voice in enumerate(measure.voices):
@@ -1606,6 +1728,7 @@ def _append_staff_body(
         while not index and clefs:
             _append_mid_clef(element, clefs.pop(0), staff)
     _append_wedges(element, measure, divisions, late=True, staff=staff)
+    _append_lines(element, measure, divisions, late=True, staff=staff)
     _append_octave_shifts(element, measure, divisions, late=True, staff=staff)
 
 
@@ -1774,6 +1897,11 @@ def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = N
         ET.SubElement(bass, "bass-step").text = harmony.bass_step
         if harmony.bass_alter:
             ET.SubElement(bass, "bass-alter").text = str(harmony.bass_alter)
+    for value, alter, role in harmony.degrees:
+        degree = ET.SubElement(node, "degree")
+        ET.SubElement(degree, "degree-value").text = str(value)
+        ET.SubElement(degree, "degree-alter").text = str(alter)
+        ET.SubElement(degree, "degree-type").text = role
     _put_staff(node, staff)
 
 
@@ -1805,6 +1933,10 @@ def _append_note(
         grace = ET.SubElement(note, "grace")
         if event.grace_slash and not event.beams:
             grace.set("slash", "yes")
+    # `<cue/>` is a note that is not played; how large it is drawn is on `<type>`.
+    silent = pitch is not None and pitch.silent
+    if silent:
+        ET.SubElement(note, "cue")
     if chord:
         ET.SubElement(note, "chord")
     if pitch is None:
@@ -1829,15 +1961,19 @@ def _append_note(
     # slur. Both are required for a tie to survive a round trip through most
     # applications.
     tie_end, tie_start = _ties(event, pitch)
-    if tie_end:
+    if tie_end and not silent:
         ET.SubElement(note, "tie", type="stop")
-    if tie_start:
+    if tie_start and not silent:
         ET.SubElement(note, "tie", type="start")
     if pitch is not None and (pitch.instrument or voice.instrument):
         ET.SubElement(note, "instrument", id=pitch.instrument or voice.instrument)
     ET.SubElement(note, "voice").text = str(voice.number + (_LOWER_VOICE_BASE if staff == 2 else 0))
     if typed:
-        ET.SubElement(note, "type").text = _note_type(event)
+        value = ET.SubElement(note, "type")
+        value.text = _note_type(event)
+        size = pitch.size if pitch is not None else event.size
+        if size or silent:
+            value.set("size", size or "full")
     for _ in range(event.dots):
         ET.SubElement(note, "dot")
     if pitch is not None:
@@ -1881,20 +2017,32 @@ def _append_note(
     # An arpeggio runs through the chord, so each of its notes says so.
     arpeggio = pitch is not None and any(s.kind == "arpeggiate" for s in event.signs)
     slurs = () if chord else event.slurs
+    slides = [end for end in event.slides if pitch is not None and _is_note(event, end, pitch)]
     ornaments = () if chord else event.ornaments
+    wavy = () if chord else event.wavy_lines
     drawn_fermatas = () if chord else event.fermatas
     tuplets = () if chord else event.tuplets
-    if tie_start or tie_end or signs or slurs or ornaments or arpeggio or drawn_fermatas or tuplets:
+    drawn = (signs, slurs, ornaments, wavy, drawn_fermatas, tuplets)
+    if tie_start or tie_end or arpeggio or slides or any(drawn):
         notations = ET.SubElement(note, "notations")
         if tie_end:
             ET.SubElement(notations, "tied", type="stop")
         if tie_start:
             ET.SubElement(notations, "tied", type="start")
-        for role, number in slurs:
-            ET.SubElement(notations, "slur", type=role, number=str(number))
+        for end in slurs:
+            slur = ET.SubElement(notations, "slur", type=end.role, number=str(end.number))
+            if end.dashed:
+                slur.set("line-type", "dashed")
+            if end.placement:
+                slur.set("placement", end.placement)
         for mark in tuplets:
             _append_tuplet(notations, mark)
-        _append_signs(notations, signs, ornaments)
+        for line in slides:
+            name, style = ("glissando", "wavy") if line.wavy else ("slide", "solid")
+            ET.SubElement(
+                notations, name, {"type": line.role, "number": str(line.number), "line-type": style}
+            )
+        _append_signs(notations, signs, ornaments, wavy)
         for kind in drawn_fermatas:
             ET.SubElement(notations, "fermata", type=kind)
         if arpeggio:
@@ -1904,6 +2052,10 @@ def _append_note(
     if not chord:
         for lyric in event.lyrics:
             _append_lyric(note, lyric)
+
+
+def _is_note(event: Event, end: SlideEnd, pitch: Pitch) -> bool:
+    return end.note < len(event.pitches) and event.pitches[end.note] is pitch
 
 
 def _append_tuplet(notations: ET.Element, mark: TupletMark) -> None:
@@ -1969,7 +2121,10 @@ def _plain_signs(event: Event) -> tuple[Sign, ...]:
 
 
 def _append_signs(
-    notations: ET.Element, signs: tuple[Sign, ...], ornaments: tuple[str, ...]
+    notations: ET.Element,
+    signs: tuple[Sign, ...],
+    ornaments: tuple[str, ...],
+    wavy_lines: tuple[tuple[str, int], ...] = (),
 ) -> None:
     """Ornaments, technical marks, articulations, dynamics and fermatas of one note."""
     extra = tuple(
@@ -1984,7 +2139,8 @@ def _append_signs(
         ("dynamic", "dynamics"),
     ):
         members = [s for s in (*signs, *extra) if s.kind == kind]
-        if not members:
+        lines = wavy_lines if kind == "ornament" else ()
+        if not members and not lines:
             continue
         parent = ET.SubElement(notations, group)
         for sign in members:
@@ -1995,7 +2151,7 @@ def _append_signs(
                 continue
             node = ET.SubElement(parent, sign.name)
             if sign.name == "tremolo":
-                node.set("type", "single")
+                node.set("type", sign.type or "single")
                 node.text = sign.text
             elif sign.name == "fingering":
                 node.text = sign.text
@@ -2006,6 +2162,8 @@ def _append_signs(
             # <dynamics> takes the placement, not its members.
             if sign.placement and kind != "dynamic":
                 node.set("placement", sign.placement)
+        for role, number in lines:
+            ET.SubElement(parent, "wavy-line", type=role, number=str(number))
         if kind == "dynamic" and members[0].placement:
             parent.set("placement", members[0].placement)
     for sign in signs:

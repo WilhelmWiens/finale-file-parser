@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from fractions import Fraction
+from typing import NamedTuple
 
 __all__ = [
     "MetronomeMark",
@@ -27,6 +28,7 @@ __all__ = [
     "Expression",
     "Harmony",
     "Instrument",
+    "LineEnd",
     "Lyric",
     "Measure",
     "OctaveShift",
@@ -35,6 +37,8 @@ __all__ = [
     "Pitch",
     "Score",
     "Sign",
+    "SlideEnd",
+    "SlurEnd",
     "TimeSignature",
     "Voice",
     "Tempo",
@@ -76,6 +80,13 @@ class Pitch:
 
     notehead_filled: bool | None = None
     """Whether that head is filled, where the source fixes it, else as the length has it."""
+
+    size: str = ""
+    """``cue`` for a note drawn small, ``large``, or ``full`` for a grace note as large as the
+    others; empty for the usual size."""
+
+    silent: bool = False
+    """The note is written but not played."""
 
 
 @dataclass(frozen=True)
@@ -127,6 +138,10 @@ class Lyric:
     extend_length: int = 0
     """The extension line's length in EVPUs where the source gives one, else 0 (unknown)."""
 
+    extend_events: int = 0
+    """How many of the voice's following events the line covers, where the source names the last
+    one, else 0 (unknown)."""
+
     offset_x: int = 0
     """Horizontal shift in tenths of a staff space (negative = left), written as `relative-x`."""
 
@@ -141,6 +156,19 @@ class Lyric:
     """Where this note sits in an extension line -- "start", "continue" or "stop" -- or "" for
     none. Set by the exporter, which can see the notes that follow; the source only says that a
     syllable is extended, not for how long."""
+
+
+class HarmonyDegree(NamedTuple):
+    """One note a chord has besides, or instead of, those of its kind."""
+
+    value: int
+    """Degree above the root: 9 is the ninth."""
+
+    alter: int
+    """Semitones from the degree's natural size in a dominant chord."""
+
+    role: str
+    """`add` or `alter`."""
 
 
 @dataclass(frozen=True)
@@ -164,6 +192,8 @@ class Harmony:
     """Letter of a slash-chord bass, or None."""
 
     bass_alter: int = 0
+
+    degrees: tuple[HarmonyDegree, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -205,10 +235,41 @@ class Sign:
     """`above`, `below`, or "" to leave the side to the reader."""
 
     type: str = ""
-    """`upright`/`inverted` of a fermata, `up`/`down` of a strong accent."""
+    """`upright`/`inverted` of a fermata, `up`/`down` of a strong accent, `start`/`stop` of a
+    tremolo between two notes."""
 
     text: str = ""
     """A fingering's digit, a tremolo's number of strokes."""
+
+
+class SlurEnd(NamedTuple):
+    """One end of a slur on an event."""
+
+    role: str
+    """`start` or `stop`."""
+
+    number: int
+    """Pairs a start with its stop, so two slurs open together stay distinct."""
+
+    dashed: bool = False
+    placement: str = ""
+    """`above` or `below` on a start whose side the file fixes, "" where the program chooses."""
+
+
+class SlideEnd(NamedTuple):
+    """One end of a line drawn from note to note."""
+
+    role: str
+    """`start` or `stop`."""
+
+    number: int
+    """The source's id of the line; the exporter turns it into a MusicXML number."""
+
+    note: int
+    """Index of the note in the event's `pitches`."""
+
+    wavy: bool = False
+    """A wavy glissando; else a straight slide."""
 
 
 @dataclass(frozen=True)
@@ -236,6 +297,13 @@ class Event:
     dots: int = 0
     tie_start: bool = False
     tie_end: bool = False
+    loose_beams: int = 0
+    """Which beams of the group this event starts are drawn shorter or longer than from stem to
+    stem: the sum of the note values, in 1024ths of a quarter, that add them."""
+
+    size: str = ""
+    """The size of a rest, as `Pitch.size` says it for a note."""
+
     hidden: bool = False
     """Finale does not show the entry (a written-out trill kept for playback, a spacer).
     Its written duration need not be a note value."""
@@ -285,9 +353,11 @@ class Event:
     """Which finger plays this note, one entry per fingered pitch, in document
     order. Digits rather than numbers: MusicXML prints the text as given."""
 
-    slurs: tuple[tuple[str, int], ...] = ()
-    """Slur ends on this event, as ("start" | "stop", number): the number pairs a start with
-    its stop, so two slurs open together stay distinct."""
+    slurs: tuple[SlurEnd, ...] = ()
+    """Slur ends on this event."""
+
+    slides: tuple[SlideEnd, ...] = ()
+    """Ends of glissando and slide lines on notes of this event."""
 
     articulations: tuple[str, ...] = ()
     """MusicXML articulation names -- "staccato", "accent", "tenuto",
@@ -298,6 +368,10 @@ class Event:
 
     ornaments: tuple[str, ...] = ()
     """MusicXML ornament names on this event -- ``trill-mark``."""
+
+    wavy_lines: tuple[tuple[str, int], ...] = ()
+    """Ends of trill lines on this event, as ("start" | "stop", number), in writing order: a stop
+    after a start of its own number ends a line drawn over this one note."""
 
     stem: str = ""
     """`up`, `down` or `double` where the file fixes it; "" where the program chooses."""
@@ -530,6 +604,30 @@ class Wedge:
 
 
 @dataclass(frozen=True)
+class LineEnd:
+    """One end of a drawn line over or under a staff, placed within a measure."""
+
+    role: str
+    """`start` or `stop`."""
+
+    number: int
+    """Pairs a start with its stop."""
+
+    offset: Fraction
+    """Distance from the start of the measure, as a fraction of a whole note."""
+
+    dashed: bool = False
+    hook: str = ""
+    """`up` or `down` where this end has a hook."""
+
+    plain: bool = False
+    """A dashed line with no hook at either end."""
+
+    above: bool = True
+    """Whether the line stands over the staff's middle line."""
+
+
+@dataclass(frozen=True)
 class OctaveShift:
     """One end of an 8va or 8vb line, placed within a measure."""
 
@@ -619,6 +717,9 @@ class Measure:
 
     wedges: tuple[Wedge, ...] = ()
     """Crescendo and diminuendo hairpins starting or stopping in *this staff's* measure."""
+
+    lines: tuple[LineEnd, ...] = ()
+    """Drawn lines starting or stopping in *this staff's* measure."""
 
     octave_shifts: tuple[OctaveShift, ...] = ()
     """8va and 8vb lines starting or stopping in *this staff's* measure. The notes under a line

@@ -1,35 +1,61 @@
-"""Trills: where a trill mark sits, as `(staff, measure) -> offsets within the measure`.
+"""Trills: the trill sign and the wavy line, as spans from one place to another.
 
-    trill(cmper) -> staff, measure, edu
+    trill(cmper) -> staff, startMeasure, startEdu, endMeasure, endEdu, kind
 
-An `Sx` of type 14 names no entry: it is a staff, a measure and an EDU position (1024 to a
-quarter), so `to_ir` puts the mark on the note whose onset is nearest that position. The position
-is the shape's graphical start, a few EDU either side of its note (8, 30 and 6 in the files that
-agree with a reference, 3059 for a note at 3072), which is why the nearest onset is used, not the
-last one at or before. See `mus_document._SX_TRILL` for the evidence. The extension line is not
-read.
+An `Sx` of type 14 is a trill sign with a wavy line, type 17 the wavy line alone. Neither names an
+entry: each end is a staff, a measure and an EDU position (1024 to a quarter), so `to_ir` puts it on
+the note whose onset is nearest. The positions are the shape's graphical ends, a few EDU either side
+of a note (8, 30 and 6 in the files that agree with a reference, 3059 for a note at 3072), which is
+why the nearest onset is used, not the last one at or before.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from fractions import Fraction
 
 from finale_file_parser.enigma.document import EnigmaDocument, field_int
 
-__all__ = ["trills_by_measure"]
+__all__ = ["TrillLine", "trill_lines"]
 
 _TAG = "trill"
 _EDU_PER_WHOLE = 4096
 
 
-def trills_by_measure(document: EnigmaDocument) -> dict[tuple[int, int], tuple[Fraction, ...]]:
-    """Trill positions as fractions of a whole note from the measure start, in document order."""
-    out: dict[tuple[int, int], list[Fraction]] = {}
+@dataclass(frozen=True, order=True)
+class TrillLine:
+    """One line; positions are fractions of a whole note from the start of their measure."""
+
+    staff: int
+    start_measure: int
+    start: Fraction
+    end_measure: int
+    end: Fraction
+    sign: bool
+    """Whether the line starts with a trill sign."""
+
+
+def trill_lines(document: EnigmaDocument) -> tuple[TrillLine, ...]:
+    """Every trill line, in the order of its start; copies over the same span count once."""
+    out: set[TrillLine] = set()
     for record in document.others.of_tag(_TAG):
-        staff = field_int(record.fields.get("staff"))
-        measure = field_int(record.fields.get("measure"))
-        edu = field_int(record.fields.get("edu"))
-        if staff is None or measure is None or edu is None:
+        values = [
+            field_int(record.fields.get(name))
+            for name in ("staff", "startMeasure", "startEdu", "endMeasure", "endEdu")
+        ]
+        if any(value is None for value in values):
             continue
-        out.setdefault((staff, measure), []).append(Fraction(edu, _EDU_PER_WHOLE))
-    return {key: tuple(items) for key, items in out.items()}
+        staff, start_m, start_edu, end_m, end_edu = (int(value or 0) for value in values)
+        if (end_m, end_edu) < (start_m, start_edu):
+            end_m, end_edu = start_m, start_edu
+        out.add(
+            TrillLine(
+                staff,
+                start_m,
+                Fraction(start_edu, _EDU_PER_WHOLE),
+                end_m,
+                Fraction(end_edu, _EDU_PER_WHOLE),
+                record.fields.get("kind") != "line",
+            )
+        )
+    return tuple(sorted(out))

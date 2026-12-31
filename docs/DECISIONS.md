@@ -89,7 +89,7 @@ calls:
 - The final barline is added for compressed files only.
 - A staff list starting with -1 means the top staff, not every staff.
 - The verse-number rule of the lyric reading (the number's note sings the next word) is left out:
-  against NotePad it lost in 12 files and gained in none.
+  against NotePad it lost in 12 files and gained in none. (Corrected by "lines 6".)
 
 Docs only. Whether the converter follows these rules was not checked; they are candidates.
 
@@ -1649,6 +1649,8 @@ end position and where the nearest-note rule fails (a note beside another within
 
 ## 2026-12-15 — LEFT OUT: slur direction (`Sx` type 15), notehead changes (`CN`)
 
+**Replaced for slurs on 2026-12-31 (lines 3):** other types than 15 carry a fixed side.
+
 **Slur direction.** Only piece 5333 carries explicit placements (52 slurs, 14 in
 checkable staves). Stored slurs differ in the last word of each endpoint (0x4100 vs 0x4200) and in
 the sign of the y offset. Those agree with the reference's above/below for 12 of 14, but the stem
@@ -2194,6 +2196,7 @@ carry (`lyrDataVerse` `syll`) against the tokens of the verse text.
    and no `1.`. Likewise the range `1.-4.<NBSP>Ei-ne`, also in the middle of a text (piece 6726:
    indices 1, 3 and 11, 13). The number's index now sings the next word.
    The verse number is lost on those notes, as in NotePad (with a non-breaking space it stays).
+   Corrected in "lines 6": only where no note takes the word itself.
 3. **A hyphen that opens a word, or doubles, is no syllable.** `Zei - le`, `im <NBSP> -mer-zu`,
    `ge--we-sen`: the empty part took an index and shifted every later syllable by one (85 syllables
    of piece 7288 read as empty text, the last index of 12 verses never assigned). Now
@@ -2776,3 +2779,100 @@ with no entries, the only such case in the collection; Finale's file does hold t
 
 - Bits 4-7 of the last `MS` word: none, double, dashed, heavy and final barlines, until now only double. In files
   from 2001 on the last measure gets the final barline where it stores the ordinary one, as Finale draws it.
+
+## 2026-12-31 — DECIDED: a hairpin stands where the file puts it (goal 2, lines 1)
+
+- The ends of a `<wedge>` are the stored positions, rounded to the score's divisions, no longer snapped to notes (this
+  replaces the snapping of 2026-12-14, which was taken from a few re-entries). NotePad writes the stored position in 22,574 of 22,589 ends
+  that can be paired one to one; the 15 others lie past the end of their measure or are stale. A position past the
+  measure is the measure's end.
+- `<offset>` keeps a position between two notes; a reader that knows only notes takes the nearest one.
+
+## 2026-12-31 — DECIDED: trill lines go from note to note (goal 2, lines 2)
+
+- `Sx` type 14 is `<trill-mark>` and `<wavy-line>`, type 17 the `<wavy-line>` alone. Start: the visible note nearest the
+  stored position (1,122 of 1,127 where NotePad's line can be paired). Stop: the note or rest nearest the stored end in the
+  start's layer (987 of 1,127). NotePad looks in all layers, so 126 of its stops stand on a
+  note of the hidden layer that plays the trill; ours stay with the notes that are printed.
+- A short line stops on its own first note. Copies of a line over the same span are written once; NotePad repeats them.
+
+## 2026-12-31 — DECIDED: which slurs are drawn, and how (goal 2, lines 3)
+
+- **All slurs of a note.** `Ex` holds one shape per 10 bytes; only the first was read, so a note that ends one slur and
+  starts another could lose one.
+- **Stale slurs.** A slur whose stored measures are not the measures of its entries is not written: NotePad writes 230 of
+  about 3,800 of these, but 112,876 of 112,940 of the others.
+- **Types.** 15 and 16 (dashed) leave the side to the program; 0 and 8 are below, 1 and 9 above (92 % and 89 % of
+  NotePad's `placement`; NotePad moves a few, ours writes what is stored).
+- **Between voices and staves.** A slur into another layer, or into the other staff of a grand staff, is written where it
+  belongs, as NotePad does (301 of 301 and 271 of 275). Numbers are given over both staves together, and a stop may stand
+  before its start in the file, as MusicXML allows. Between two parts it cannot be written (10 slurs).
+- **On one note.** A slur from a note to itself has its start and its stop there (NotePad 239 of 239). MuseScore 4.7 draws a
+  short curve behind the note, but drops it when the score is saved.
+- A slur backwards in time is not written (NotePad writes 9).
+
+## 2026-12-31 — DECIDED: a lyric line reaches the notes that begin before its stored end (goal 2, lines 4)
+
+- The file stores a length in EVPU, not a last note. The place of a note is its onset's share of the stored width of its
+  measure; the line starts at most 40 EVPU right of its note. Files without stored widths keep the estimate of 70 EVPU per
+  note.
+- A line under one held note was dropped before. It is now `<extend type="start"/>` without a stop: a stop on the next note
+  makes MuseScore 4.7 draw it one note too far, and the start alone draws nothing wrong while a syllable follows. If none
+  follows but notes do, MuseScore would draw on under them, so the line is left out there.
+- NotePad writes a bare `<extend/>` for every stored length and leaves the end to the reader.
+
+## 2026-12-31 — DECIDED: more chord kinds (goal 2, lines 7)
+
+- **No suffix:** bit 0x8000 of the root word is a minor triad (NotePad 513 of 513), otherwise major (21,183 of 21,183). The
+  degree of the key does not matter; the diatonic guess is gone. A suffix number without records reads the same (457).
+- **Unknown root bits** no longer drop a chord; they change nothing NotePad writes.
+- **Playback sets without a fifth or third** are named, and sets no kind covers get `<degree>`. `{0, 3, 6, 10}` stays
+  `half-diminished`, which means the same as NotePad's minor seventh with a lowered fifth.
+- **Transposing staves:** the root and the bass are degrees of the key the staff is written in, so a chord names the written
+  notes like the notes under it (11 files whose roots were all wrong agree with NotePad now).
+- **`Ch` takes 20 bytes a chord**, `CH` 10. The second ten bytes were read as a chord of their own; in file 6346 they looked
+  like shown ones and gave false chords.
+- **Not shown** (bit 0x40 clear, 225 chords): NotePad writes them as visible chords. The page does not show them, so ours
+  leaves them out.
+
+## 2026-12-31 — DECIDED: drawn lines, slides and lyric line shapes (goal 2, lines 5)
+
+- `Sx` types 6, 7, 10, 11, 12, 18, 19, 22 are `<bracket>`, or `<dashes>` for the dashed line without hooks (type 10), as NotePad
+  writes them. They stand at their stored positions like hairpins; `placement` is the side of the middle line the
+  start's stored height lies on.
+- Types 25 and 26 are `<glissando>` and `<slide>` on the notes the shape names. A slide stored from the later note to the
+  earlier one is written from the earlier one; the drawn line is the same. NotePad adds the text `Glissando`; no text was found in the file, so ours has none.
+- Type 39 names the last note of a word extension. Where such a shape exists the lyric line ends there, and the estimate
+  from the length is not used (the length is only 1 in those files).
+- User-made line styles (word 40) are not read.
+- MuseScore 4.7 draws the hook of `line-end="down"` upwards. The value is NotePad's and is kept.
+
+## 2026-12-31 — DECIDED: small notes and notes that are not played (goal 2, lines 7)
+
+- **Size:** `AS` (entry) and `CN`/`cn` (one note) in percent: below 100 `<type size="cue">`, above `large`; a grace note
+  set to 100 is `full`. The exact percentage is not exported, MusicXML has no place for it on a note.
+- **Not played:** `<cue/>`, as NotePad writes it: the entry's extended flag 0x0400, the note flag 0x00400000, or a hidden note in a
+  layer whose `LA` flags lack 0x3000. The drawn size stays on `<type>`, `full` if nothing else is said, and such a
+  note has `<tied>` but no `<tie>`, as the schema asks.
+- MuseScore 4.7 mutes a `<cue/>` note but also draws it small, whatever `size` says. This was accepted: only
+  about 50 visible notes in all files are silent (the others are hidden), and playing them twice would be worse.
+
+## 2026-12-31 — DECIDED: tremolos between two notes, ties over other notes (goal 2, lines 8)
+
+- **Tremolo:** two notes in a tuplet that stretches them (2, 4, 8, ... times) and whose beams are shortened by `UE`/`DE` are
+  `<tremolo type="start">` and `stop`, both notes with the length of the pair and `2 in the time of 1`. The strokes are the
+  shortened beams; a beam that stays on the stems is a `<beam>` and not counted, as MusicXML has it. Without shortened beams the
+  pair stays a tuplet.
+- A tremolo sign stored twice on one note is written once; NotePad repeats it.
+- **Ties:** a stored tie end also counts where a tie on that pitch is still open in the layer, although another note stands
+  between or the end is in the other voice. This brings back the 8 ends the rule of music 1 had lost.
+- **Not needed:** no file has a fermata of another shape or a stem `none` in NotePad's export (0 of 7,395). The 40 entries whose stem is
+  replaced by an empty shape (`SU`/`sl` 0) are the whole notes of tremolos, which have no stem anyway.
+
+## 2026-12-31 — DECIDED: when a verse number is a syllable (goal 2, lines 6)
+
+- Measured on the 1,751 files with lyrics: with the rule "the number's note sings the next word" 157 files are closer to
+  NotePad and 9 are further away than without it. So the rule stays, but it was too wide.
+- The indices of the notes decide. No note takes the word's own index: the number's note sings the word and the number is not
+  shown (153 files). A note takes it: the number is a syllable of its own (12 files, and one verse each in 2 more);
+  the old rule wrote the word on two notes there.
