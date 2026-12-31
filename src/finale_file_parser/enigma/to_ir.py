@@ -1373,7 +1373,6 @@ def _place_score_wide(
         # every system, and NotePad prints `Vorspiel`, `Fine`, `D.C. al Fine` on the next part.
         visible = (shown or {}).get(measure)
         where = next((s for s in staves if visible is None or s in visible), top)
-        items = tuple(replace(item, top_only=True) for item in items)
         out[(where, measure)] = out.get((where, measure), ()) + items
     # A row-era score expression goes on every staff: what the Finale export does with it.
     for (_staff, measure), items in every.items():

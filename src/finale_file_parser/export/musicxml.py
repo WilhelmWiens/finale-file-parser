@@ -16,6 +16,13 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from finale_file_parser.errors import FinaleFileError
+from finale_file_parser.export.page_words import (
+    BarStart,
+    bar_starts,
+    margins,
+    nearest,
+    over_the_music,
+)
 from finale_file_parser.formats.general_midi import instrument_sound
 from finale_file_parser.ir import (
     Ending,
@@ -29,7 +36,6 @@ from finale_file_parser.ir import (
     Measure,
     MetronomeMark,
     MidClef,
-    PageText,
     Part,
     PartGroup,
     Pitch,
@@ -160,7 +166,7 @@ def to_musicxml(score: Score, *, layout: bool = True, grand_staff: bool = True) 
     for item in units:
         _append_part(root, item.part, item.lower, unit=unit, widest_keys=widest_keys)
     if dropped and score.layout is not None:
-        _append_page_words(root, score.layout, score, dropped)
+        _append_page_words(root, score, units, dropped)
 
     ET.indent(root, space="  ")
     # Text from a `.mus` can carry control bytes no XML 1.0 document may hold; one would make the
@@ -269,49 +275,6 @@ def _append_defaults(root: ET.Element, layout: Layout) -> None:
         ET.SubElement(staff_layout, "staff-distance").text = _number(layout.staff_gap * unit)
 
 
-_TEXT_DEPTH = 400
-"""EVPU of paper below the top margin past which NotePad drops a *short* block set from the top:
-words laid over the music (`Solo`, `tutti`, `Fine`, `cresc.`, `Anna Br.`: 21 of 27 short blocks
-seen from 461 EVPU down) are not exported. Longer blocks (titles, credits, a verse under the
-music; piece 5973's title sits at 1165 and its credits at 1288) are, and so is
-anything above page 1's first system. Nor are blocks in the last fifth of the text area (a
-copyright line, a footnote: 2866 and 2946 of a 3082 area, kept; the words at 2459 and 2603
-dropped). Short means 11 letters or two words (`Baßschlüssel`, 12, is kept); a note name with its
-length (`Dis1 1/8`, `C2 1/4`: the labels of a theory sheet, five of five kept) is not words over
-music."""
-
-_TEXT_BELOW = 0.8
-_TEXT_SHORT = 11
-_NOTE_LABEL = re.compile(r"^[A-Ga-g](?:is|es|s)?\d")
-
-
-def _over_the_music(
-    text: PageText,
-    depth: float,
-    first_top: float | None,
-    limit: float,
-    *,
-    page_one: bool = True,
-    music_bottom: float | None = None,
-) -> bool:
-    """Whether NotePad drops this top-anchored block as words laid over the music.
-
-    A short block from 400 EVPU down and below page 1's first system is words of a measure in
-    NotePad's export (`Solo`, `Allegretto`). So is a *long* one, a verse set between the systems
-    (piece 42: 16 lines), when it lies above the last system's foot (`music_bottom`, estimated
-    from the systems the file fixes; unknown with fewer than two): of the long blocks past the
-    floor in the 347 files whose credits fell, 38 of 42 above the foot were words, and 5 of 5
-    below it were credits. A short block between the first system and 400 EVPU stays a credit
-    (`Satz: E.M.`, `Ganze Pause`: 21 files fell when it was dropped, 5 rose). An estimate past
-    the text area's limit is no estimate (a file whose pages the layout does not give: 25 systems
-    counted on one page; 5 of the 7 files that fell had such a one)."""
-    if text.bottom or depth <= max(_TEXT_DEPTH, first_top or 0) or depth >= limit:
-        return False
-    if len(text.text.strip()) <= _TEXT_SHORT and len(text.text.split()) <= 2:
-        return not _NOTE_LABEL.match(text.text.strip())
-    return page_one and music_bottom is not None and depth <= music_bottom < limit
-
-
 _ASCENT = 0.91
 _DESCENT_BOTTOM = 0.27
 """How far *below* a 3.x block's baseline, in em, NotePad puts the `default-y` of a block set from
@@ -323,103 +286,56 @@ _EVPU_PER_POINT = 4
 _JUSTIFY = {"left": "left", "center": "center", "right": "right"}
 
 
-def _music_bottom(layout: Layout, score: Score, reduction: float) -> float | None:
-    """EVPU below the top margin where page 1's last system ends, as far as the file says: the
-    first system's top, the room each further system takes (`bottom`), and one system's staves
-    (96 EVPU a staff, one staff a part when the file does not list them)."""
-    if len(layout.systems) < 2:
-        return None
-    starts = layout.page_starts[:1]
-    shown = [s for s in layout.systems if not starts or s.first_measure < starts[0]]
-    first = layout.systems[0]
-    stack = _system_stack(layout, score)
-    gap = layout.systems[1].bottom
-    return (first.top + first.above + (len(shown) - 1) * gap + stack) * reduction
-
-
-def _system_stack(layout: Layout, score: Score) -> int:
-    """EVPU from page 1's top staff line to its bottom one: one staff a part when the file does not
-    list the staves."""
-    height = layout.systems[0].staff_height * len(score.parts)
-    return max(layout.staff_stack or 0, height)
-
-
-def _systems_rise(layout: Layout, score: Score) -> bool:
-    """Whether the second system starts above the first: the file stores more room taken away
-    (positive `bottom` and `top`) than the staves are high. NotePad then finds page 1's music all
-    over the page and writes every block set from the top as words, the title above the first
-    system too (piece 6866: 14 part files, `system-distance -92`)."""
-    if len(layout.systems) < 2:
-        return False
-    taken = layout.systems[0].bottom_stored + layout.systems[1].top_stored
-    return taken > _system_stack(layout, score)
-
-
 def _append_page_words(
-    root: ET.Element, layout: Layout, score: Score, blocks: list[tuple[int, float, str]]
+    root: ET.Element, score: Score, units: list[_Unit], blocks: list[tuple[BarStart, bool, str]]
 ) -> None:
-    """The page text NotePad writes as words of a measure (`(page, depth, text)` each, the depth
-    in EVPU below the top margin): in the top part, at the start of the first system of that page
-    which begins below the block, else of its last one."""
-    part = root.find("part")
-    if part is None or not score.parts:
-        return
-    measures = part.findall("measure")
-    pages: list[list[int]] = [[0]]
-    for index, measure in enumerate(score.parts[0].measures[1 : len(measures)], start=1):
-        if measure.new_page:
-            pages.append([index])
-        elif measure.new_system:
-            pages[-1].append(index)
-    pitch = 0.0
-    first_top = 0.0
-    if layout.systems and layout.page is not None:
-        reduction = layout.page.percent / 100
-        first = layout.systems[0]
-        first_top = (first.top + first.above) * reduction
-        if len(layout.systems) > 1:
-            pitch = (_system_stack(layout, score) + layout.systems[1].bottom) * reduction
-    for number, depth, text in blocks:
-        systems = pages[min(number, len(pages)) - 1]
-        under = 0
-        if pitch and not _systems_rise(layout, score):
-            under = sum(first_top + at * pitch < depth for at in range(len(systems)))
-        element = measures[systems[min(under, len(systems) - 1)]]
-        direction = ET.Element("direction", placement="above")
+    """The page text that lies over the music, as words of the bar it is nearest to; each block
+    is `(bar, whether it lies below the staff's top line, text)`."""
+    where = {}
+    for number, unit in enumerate(units):
+        where[unit.part.id] = (number, None if unit.lower is None else 1)
+        if unit.lower is not None:
+            where[unit.lower.id] = (number, 2)
+    parts = root.findall("part")
+    for bar, below, text in blocks:
+        number, staff = where[score.parts[bar.part].id]
+        measure = parts[number].findall("measure")[bar.measure]
+        direction = ET.Element("direction", placement="below" if below else "above")
         ET.SubElement(ET.SubElement(direction, "direction-type"), "words").text = text
+        _put_staff(direction, staff)
         at = next(
             (
                 i
-                for i, child in enumerate(element)
+                for i, child in enumerate(measure)
                 if child.tag in ("direction", "harmony", "note", "backup", "forward")
             ),
-            len(element),
+            len(measure),
         )
-        element.insert(at, direction)
+        measure.insert(at, direction)
 
 
-def _append_credits(root: ET.Element, layout: Layout, score: Score) -> list[tuple[int, float, str]]:
+def _append_credits(
+    root: ET.Element, layout: Layout, score: Score
+) -> list[tuple[BarStart, bool, str]]:
     """Page text blocks as `<credit>`s, placed from the paper's bottom-left corner.
 
     A block set on the pages after the first (running head, page number) is written once per
-    page, with `{page}` replaced by that page's number. The blocks NotePad writes as words of a
-    measure instead are returned, `(page, depth below the top margin, text)` each.
+    page, with `{page}` replaced by that page's number. The blocks that lie over the music are
+    returned for `_append_page_words` (see `export.page_words`).
     """
     page = layout.page
-    dropped: list[tuple[int, float, str]] = []
+    dropped: list[tuple[BarStart, bool, str]] = []
     if page is None or not page.height:
         return dropped
-    rise = _systems_rise(layout, score)
+    keys = _widest_keys(score)
+    starts = bar_starts(score, lambda bar: _line_start_width(keys[bar], bar == 0) / _STAFF_UNIT)
     reduction = page.percent / 100
     per_paper = _TENTHS_PER_STAFF / (_STAFF_HEIGHT * _staff_scale(layout))
     pages = 1 + sum(m.new_page for m in score.parts[0].measures) if score.parts else 1
     for number in range(1, pages + 1):
         # NotePad shows the later pages' margins for the whole score; a block sits on its own.
-        top, left, bottom, right = page.text_margins or (
-            (page.top, page.left, page.bottom, page.right)
-            if number == 1 or not page.later_margins
-            else page.later_margins
-        )
+        top, left, bottom, right = margins(page, number)
+        bars = [start for start in starts if start.page == number]
         area = page.width - left - right
         anchors = {"left": left, "center": left + area / 2, "right": page.width - right}
         for text in layout.page_text:
@@ -428,18 +344,6 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> list[tupl
             if text.last_page and number > text.last_page:
                 continue
             if text.parity and number % 2 != text.parity % 2:
-                continue
-            depth = -text.y * reduction
-            limit = _TEXT_BELOW * (page.height - top - bottom)
-            if number == 1 and layout.systems:
-                first_top = (layout.systems[0].top + layout.systems[0].above) * reduction
-            else:
-                first_top = None
-            music_bottom = _music_bottom(layout, score, reduction) if number == 1 else None
-            if _over_the_music(
-                text, depth, first_top, limit, page_one=number == 1, music_bottom=music_bottom
-            ) or (rise and number == 1 and not text.bottom and depth < limit):
-                dropped.append((number, depth, text.text.replace("{page}", str(number))))
                 continue
             edge = (
                 (-page.below_bottom if page.below_bottom else bottom)
@@ -466,6 +370,11 @@ def _append_credits(root: ET.Element, layout: Layout, score: Score) -> list[tupl
                 ) * per_paper
             else:
                 x = (anchors[align] + text.x * reduction) * per_paper
+            depth = page.height - top - edge - text.y * reduction
+            if not text.bottom and over_the_music(bars, depth):
+                bar = nearest(bars, x / per_paper, depth)
+                dropped.append((bar, depth > bar.y, text.text.replace("{page}", str(number))))
+                continue
             if not (0 <= y <= page.height * per_paper and 0 <= x <= page.width * per_paper):
                 # A block whose position is off the paper is not exported (a title stored 7680
                 # EVPU above the top beside the real one: piece 6195, 9 files;
@@ -1618,13 +1527,6 @@ def _append_measure(
     if lower is not None:
         spent = _voice_end(measure.voices[-1], divisions) if measure.voices else 0
         _append_backup(element, spent)
-        # A once-only mark of the top part is NotePad's to repeat on a piano pair's second staff
-        # (file 3850: every `rit.`, `accel.` and tempo word twice in the one part).
-        # A metronome is not: NotePad writes it once in 11 of 11 measures where the one mark would
-        # land on both staves (piece 2474, piece 2472, piece 2473).
-        repeated = tuple(e for e in measure.expressions if e.top_only and e.metronome is None)
-        if repeated:
-            lower = replace(lower, expressions=repeated + lower.expressions)
         _append_staff_body(element, lower, divisions, 2)
 
     _append_jumps(element, [jump for jump in jumps if jump.at_end])

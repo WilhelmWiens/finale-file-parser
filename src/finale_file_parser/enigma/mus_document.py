@@ -2176,8 +2176,8 @@ def _rows_others(
                 )
             )
         elif tag == "XI" and len(record.payload) >= 4:
-            # A multi-measure rest: the record's measure number is its first bar, `+2` the
-            # first bar after it. See `docs/formats/mus-binary-notes.md`.
+            # A multi-measure rest: the record's measure number is its first bar, `+0` the width of
+            # the whole rest, `+2` the first bar after it. See `docs/formats/mus-binary-notes.md`.
             out.append(
                 Record(
                     tag="multiMeasRest",
@@ -2213,6 +2213,7 @@ def _rows_others(
                 gap_fields = {"gap": str(gap)} if gap is not None else {}
                 if stack is not None:
                     gap_fields["stack"] = str(stack)
+                gap_fields["tops"] = _staff_tops(record.payload, _IU_SLOT, rows.byte_order)
                 out.append(Record(tag="staffGap", attrs=attrs, text="", fields=gap_fields))
             # List 0 is the score's own instrument list: the staves the score shows, in order.
             # The slot's first word is the staff, as in the 12-byte `IU` slots below. The order is
@@ -2254,6 +2255,7 @@ def _rows_others(
                         text="",
                         fields={
                             "stack": str(stack),
+                            "tops": _staff_tops(record.payload, _IU_SLOT, rows.byte_order),
                             "count": str(len(record.payload) // _IU_SLOT),
                             "staves": ",".join(
                                 str(_u16(record.payload, at, rows.byte_order))
@@ -2372,7 +2374,10 @@ def _rows_others(
                     for at in range(0, len(record.payload) - _ROWS_INST_SLOT + 1, _ROWS_INST_SLOT)
                 )
                 if stack > 0:
-                    own = {"stack": str(stack)}
+                    own: _Fields = {
+                        "stack": str(stack),
+                        "tops": _staff_tops(record.payload, _ROWS_INST_SLOT, rows.byte_order),
+                    }
                     out.append(Record(tag="systemStaves", attrs=attrs, text="", fields=own))
             # ETF: one `IU` incidence per slot of an instrument list, its first word the staff
             # (`^IU(0) 1 0 0 0 -80`). `staff_order` reads the list's order from these.
@@ -2390,7 +2395,14 @@ def _rows_others(
                             tag="staffGap",
                             attrs=attrs,
                             text="",
-                            fields={"stack": str(max(tops)), "rows": "1", "staves": str(len(tops))},
+                            fields={
+                                "stack": str(max(tops)),
+                                "rows": "1",
+                                "staves": str(len(tops)),
+                                "tops": _staff_tops(
+                                    record.payload, _ROWS_INST_SLOT, rows.byte_order
+                                ),
+                            },
                         )
                     )
             for inci in range(len(record.payload) // _ROWS_INST_SLOT):
@@ -5786,6 +5798,15 @@ def _staff_stack(payload: bytes, order: ByteOrder) -> int | None:
     if not tops:
         return None
     return max(tops) + _STAFF_HEIGHT
+
+
+def _staff_tops(payload: bytes, slot: int, order: ByteOrder) -> str:
+    """The staves of an instrument list with the depth of each one's top line, in EVPU:
+    `3:0,5:248`. The staff is a slot's first word, the depth its word at +8 (negative)."""
+    return ",".join(
+        f"{_u16(payload, at, order)}:{-_i16(payload, at + 8, order)}"
+        for at in range(0, len(payload) - slot + 1, slot)
+    )
 
 
 def _staff_gap(payload: bytes, order: ByteOrder) -> int | None:

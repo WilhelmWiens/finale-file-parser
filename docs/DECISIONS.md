@@ -1984,7 +1984,7 @@ the big set converted twice into separate directories gave byte-identical MusicX
    staves of two files whose NotePad parts lack the marks ours has (file 7014 staves 3, 6,
    11 at 0x0e; piece 4698) and none of 343 staves of 41 other files with
    the marks on every part (byte 23 there 0x00, 0x01, 0x04-0x06, 0x08). piece 7014 words 0.722 ->
-   0.912. The bits' meaning is
+   0.912. (Corrected 2026-12-31: bit 0x08 alone decides, see "place and wording of words".) The bits' meaning is
    not known.
 5. **Once-marks go to the top staff the system shows.** `Iu(n)` lists the staves system n shows;
    file 118 shows only staff 9 on every system, and NotePad writes `Vorspiel`, `Fine`,
@@ -2161,6 +2161,7 @@ big words 0.831 / 0.879 / 0.840 -> 0.887 / 0.930 / 0.892, dynamics 0.896 / 0.878
    NotePad writes every `rit.`, `accel.`, `56` twice, ours once. `Expression.top_only` marks the single
    copy `_place_score_wide` makes; the exporter repeats it on the lower staff of a merged grand staff.
    Words 0.882 -> 0.887 small, 0.887 -> 0.889 big (one file each: thin evidence).
+   (Withdrawn 2026-12-31, see "place and wording of words".)
 
 **Falls.** file 1082 words 0.43 -> 0.30 (big; no other file falls on words,
 dynamics or lyrics, and none drops to 0 that had some). The marks of its list now reach the part and
@@ -2876,3 +2877,15 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - The indices of the notes decide. No note takes the word's own index: the number's note sings the word and the number is not
   shown (153 files). A note takes it: the number is a syllable of its own (12 files, and one verse each in 2 more);
   the old rule wrote the word on two notes there.
+
+## 2026-12-31 — DECIDED: place and wording of words (goal 2, place of marks)
+
+- **Page text over the music** is placed by the geometry of the file: words if the top of the block lies between the top
+  lines of the page's first and last staff, on the part and measure whose start is nearest. This replaces the rules of
+  round 9 and 11 on length, depth and known words. In 162 files with such blocks 34 words of 975 stay on another
+  measure than NotePad's; those pages are the ones NotePad builds anew.
+- **Once-marks are not repeated on the lower staff of a piano pair.** The two copies NotePad writes in the files behind the old
+  rule come from a list that names both -1 and the top staff. Two texts on top of each other help nobody; we write one.
+- **Marks on every staff** are hidden by `IS` byte 23 bit 0x08 alone; bit 0x02 is only for text repeats.
+- **The first bar of a multi-measure rest is as wide as the rest** (`XI` word 0), not as its own `MS` width.
+- **A command left open at the end of a text** (`...^lyrics`) is not text.

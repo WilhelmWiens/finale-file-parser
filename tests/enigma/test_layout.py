@@ -176,6 +176,28 @@ def test_steps_no_taller_than_a_staff_give_no_gap() -> None:
     assert _staff_gap(_iu(0, 90), "little") is None
 
 
+def test_an_instrument_list_gives_the_depth_of_every_staffs_top_line() -> None:
+    rows = MusRows(
+        others={
+            ("Iu", n): MusRowRecord("Iu", n, payload=_iu(*tops), incidences=4)
+            for n, tops in ((0, (0, 248)), (1, (0, 300)))
+        }
+    )
+    records = _rows_others(rows, {})
+    document = _document(
+        *records,
+        _rec(
+            "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
+        ),
+        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=2, horzPercent=10001, percent=100),
+        _rec("measSpec", 1, width=300),
+    )
+    layout = read_layout(document)
+    assert layout is not None
+    assert layout.staff_tops == ((1, 0), (2, 248))
+    assert layout.systems[0].staff_tops == ((1, 0), (2, 300))
+
+
 def _full_document() -> EnigmaDocument:
     return _document(
         _rec(
@@ -669,6 +691,18 @@ def test_bars_folded_into_a_multi_measure_rest_take_no_space_from_their_system()
     assert measure_widths(document, read_layout(document)) == {1: 300, 2: 360, 5: 400}
 
 
+def test_the_first_bar_of_a_multi_measure_rest_has_the_width_of_the_rest() -> None:
+    document = _document(
+        _rec(
+            "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
+        ),
+        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=6, horzPercent=10001, percent=100),
+        *(_rec("measSpec", n, width=360) for n in range(1, 6)),
+        _rec("multiMeasRest", 2, nextMeas=5, width=500),
+    )
+    assert measure_widths(document, read_layout(document)) == {1: 360, 2: 500, 5: 360}
+
+
 def test_the_last_system_runs_to_the_last_measure_and_fills_the_line() -> None:
     document = _document(
         _rec(
@@ -691,18 +725,6 @@ def _auto_document(*, with_system: bool) -> EnigmaDocument:
     systems = (
         [
             _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=0, left=144, percent=100),
-def test_the_first_bar_of_a_multi_measure_rest_has_the_width_of_the_rest() -> None:
-    document = _document(
-        _rec(
-            "pageSpec", 1, height=3367, width=2381, firstSystem=1, left=144, right=144, percent=100
-        ),
-        _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=6, horzPercent=10001, percent=100),
-        *(_rec("measSpec", n, width=360) for n in range(1, 6)),
-        _rec("multiMeasRest", 2, nextMeas=5, width=500),
-    )
-    assert measure_widths(document, read_layout(document)) == {1: 360, 2: 500, 5: 360}
-
-
             *[_rec("staffSystemSpec", n, firstMeasure=0, nextMeasure=0) for n in range(2, 6)],
         ]
         if with_system

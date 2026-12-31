@@ -659,6 +659,9 @@ text font NotePad writes the letters as words, not as an articulation. Character
    Entries: -1 is the top staff, beside the staves named after it, and not every staff
    (3,748 words matched with this rule, 3,028 ignoring the -1); -3 in `dc` shows the mark in a part it does not
    name (20 of 20); a mark that -2 puts on the bottom staff is not shown by NotePad.
+   Where a list names -1 and the top staff itself, NotePad writes the mark twice, one on
+   the other. A mark for every staff is left out on staves with `IS` visibility 0x0800
+   (none of 18 such staves shows it, 807 of 808 others do).
 7. With flag 0x08 a staff can have its own place: the `DI(measure)` slot with this
    staff and the number in `DY` offset 6. Its x is added to the `DY` position. Staves
    without one use `DY`.
@@ -763,6 +766,13 @@ that staff and measure:
   flag byte (0x80: from the top margin, else from the bottom; low bits 0 left,
   1 right, 2 centre) and a second one (0x40: pages after the first only). The
   words are in `HT(n)`, 48 bytes per block, NUL-padded, `#` = page number.
+- **Page text over the music:** NotePad exports a block set from the top margin as the
+  words of a measure if its top lies at or below the top line of the page's first staff
+  and above the top line of its last staff (7.8, vertical places). All others are credits.
+  306 of 306 blocks between the two lines are words, about 4,413 of 4,417 outside are
+  credits. The measure is the one whose start (left end, top line of the staff) is
+  nearest to the block's left top corner; measures folded into a multi-measure rest are
+  not candidates (280 of 313 blocks; the rest are mostly on pages NotePad builds anew).
 
 ### 7.7 Page layout
 
@@ -795,6 +805,12 @@ own pages. Distances are EVPU, percents are used as fractions.
   its millimetres in 7,372 of 7,395 files; page 1 with system 1 gives 7,317. Most of
   the exceptions are files with mixed systems.
 - `LP` reduces a single staff on top of that.
+
+**Vertical places.** The first staff of a system lies `-(above + top)` x page below the
+end of the system before it (the top margin on a new page); both words keep their sign.
+The other staves follow at their `IU`/`Iu` depth, and the system ends `-bottom` below the
+top line of its last staff; these scale with page, system and staff height together.
+NotePad's own positions agree within about 2 EVPU.
 
 **Is the stored layout valid?** A 0 as first system (`PS`), first measure or next
 measure (`SS`, `FS`, `fS`) means "work it out again". 904 files have valid systems
