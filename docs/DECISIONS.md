@@ -3244,3 +3244,10 @@ system's first staff, in EVPU, and the stored signs:
 
 - Files 5272 and 5280 store 3 x 512 in 2 x 384. The bar is then 1/16 too short, and MuseScore 4.7.5 does not open a bar with such a group.
   NotePad writes 3 in 2. Read so where `refNum` is over 1 and `refDur` is 3/4 of `symbolicDur`.
+
+## 2027-01-01 — DECIDED: the staff distance is the mean of the stored gaps
+
+- `<staff-distance>` in `<defaults>` is the mean, over all systems, of `(top of the lower staff - top of the upper - 96) / 2.4`, divided by
+  the system's own percent, from the staff lists (`Iu`). Before, it was the median step of the score's list, and missing in many files.
+- NotePad writes the first gap of the score's list there and the real ones in every `<print>` (68 and 80 in file 4401, a system at 85 %).
+  MuseScore takes only one value, and with the mean a page is as high as in Finale.

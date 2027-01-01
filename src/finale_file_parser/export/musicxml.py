@@ -240,6 +240,20 @@ def _system_distance(layout: Layout, index: int) -> float:
     return _top_distance(layout, index) + below * _TENTHS_PER_STAFF / height
 
 
+def _staff_distance(layout: Layout) -> float:
+    """Tenths between two staves of a system: the mean over all systems, 0 when there is none.
+
+    One value holds for a whole score in MuseScore; with the mean, pages are as high as Finale's.
+    """
+    gaps = [
+        (lower - upper - _STAFF_HEIGHT) * _STAFF_UNIT * 100 / (system.percent or 100)
+        for system in layout.systems
+        for tops in [[top for _, top in system.staff_tops or layout.staff_tops]]
+        for upper, lower in zip(tops, tops[1:], strict=False)
+    ]
+    return statistics.fmean(gaps) if gaps else (layout.staff_gap or 0) * _STAFF_UNIT
+
+
 def _append_system_distances(part: ET.Element, layout: Layout) -> None:
     """The distance of each system in its `<print>`, when the breaks are the file's systems."""
     prints = part.findall("measure/print")
@@ -311,9 +325,9 @@ def _append_defaults(root: ET.Element, layout: Layout) -> None:
             distance = statistics.median_low(between)
             ET.SubElement(system_layout, "system-distance").text = _number(distance)
         ET.SubElement(system_layout, "top-system-distance").text = _number(_top_distance(layout, 0))
-    if layout.staff_gap:
+    if (between_staves := _staff_distance(layout)) > 0:
         staff_layout = ET.SubElement(defaults, "staff-layout")
-        ET.SubElement(staff_layout, "staff-distance").text = _number(layout.staff_gap * unit)
+        ET.SubElement(staff_layout, "staff-distance").text = _number(between_staves)
 
 
 _ASCENT = 0.91

@@ -1322,6 +1322,16 @@ def test_a_small_staff_and_a_first_staff_below_the_systems_top() -> None:
     assert root.findtext("part/measure/print/system-layout/system-distance") == "88"
 
 
+def test_the_staff_distance_is_the_mean_over_the_systems() -> None:
+    root = _with_systems(
+        SystemGeometry(first_measure=1),
+        SystemGeometry(first_measure=2, percent=50, staff_tops=((1, 0), (2, 192))),
+        staff_tops=((1, 0), (2, 240), (3, 432)),
+    )
+    # 144 and 96 EVPU in the first system, 96 at half size in the second: 60, 40 and 80 tenths
+    assert root.findtext("defaults/staff-layout/staff-distance") == "60"
+
+
 def test_distances_are_left_out_where_the_breaks_are_not_the_files_systems() -> None:
     root = _with_systems(SystemGeometry(first_measure=1), SystemGeometry(first_measure=2))
     assert len(root.findall("part/measure/print")) == 2
