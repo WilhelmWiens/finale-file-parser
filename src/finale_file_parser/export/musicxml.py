@@ -434,7 +434,12 @@ def _append_credits(
     if page is None or not page.height:
         return dropped
     keys = _widest_keys(score)
-    starts = bar_starts(score, lambda bar: _line_start_width(keys[bar], bar == 0) / _STAFF_UNIT)
+
+    def lead(bar: int) -> float:
+        return _line_start_width(keys[bar], bar == 0) / _STAFF_UNIT
+
+    starts = bar_starts(score, lead)
+    shown_starts = bar_starts(score, lead, view=True) if layout.view_tops else starts
     reduction = page.percent / 100
     per_paper = _TENTHS_PER_STAFF / (_STAFF_HEIGHT * _staff_scale(layout))
     pages = 1 + sum(m.new_page for m in score.parts[0].measures) if score.parts else 1
@@ -479,7 +484,8 @@ def _append_credits(
             depth = page.height - top - edge - text.y * reduction
             # A block for every page (`pT(0)`, `HS(0)`) is a running head wherever it stands.
             if text.first_page and not text.bottom and over_the_music(bars, depth):
-                bar = nearest(bars, x / per_paper, depth)
+                on_page = [start for start in shown_starts if start.page == number]
+                bar = nearest(on_page or bars, x / per_paper, depth)
                 shown = replace(
                     text,
                     text=text.text.replace("{page}", str(number)),
