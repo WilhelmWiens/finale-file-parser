@@ -268,8 +268,8 @@ def test_an_unless_beamed_bracket_is_drawn_only_where_nothing_is_beamed() -> Non
     assert cell.events_by_layer[2][0].tuplets[0].bracket is None
 
 
-def test_an_entry_that_lost_its_prev_stays_behind_the_one_that_leads_to_it() -> None:
-    links = {1: (9, 2), 2: (0, 3), 3: (2, 0)}
+def _linked(links: dict[int, tuple[int, int]], ends: tuple[int, ...] = ()) -> EnigmaDocument:
+    """A document of entries with these (prev, next), and a frame ending at each of `ends`."""
     records = tuple(
         Record(
             tag="entry",
@@ -279,14 +279,26 @@ def test_an_entry_that_lost_its_prev_stays_behind_the_one_that_leads_to_it() -> 
         )
         for number, (before, after) in links.items()
     )
-    document = EnigmaDocument(
+    frames = tuple(
+        Record(tag="frameSpec", attrs={"cmper": str(end)}, text="", fields={"endEntry": str(end)})
+        for end in ends
+    )
+    return EnigmaDocument(
         version="",
         header=Pool(records=()),
         mappings=Pool(records=()),
         options=OptionsPool(records=()),
-        others=OthersPool(records=()),
+        others=OthersPool(records=frames),
         details=DetailsPool(records=()),
         entries=EntriesPool(records=records),
         texts=TextsPool(records=()),
     )
-    assert entry_chain(document).order == [1, 2, 3]
+
+
+def test_an_entry_that_lost_its_prev_stays_behind_the_one_that_leads_to_it() -> None:
+    assert entry_chain(_linked({1: (9, 2), 2: (0, 3), 3: (2, 0)})).order == [1, 2, 3]
+
+
+def test_a_left_over_link_from_the_end_of_a_frame_does_not_move_another_chain() -> None:
+    links = {1: (0, 3), 2: (3, 0), 3: (1, 2), 4: (9, 5), 5: (4, 1)}
+    assert entry_chain(_linked(links, ends=(5, 2))).order == [1, 3, 2, 4, 5]

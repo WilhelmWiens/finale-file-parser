@@ -323,6 +323,8 @@ def entry_chain(document: EnigmaDocument) -> EntryChain:
     by starting at each head (`prev == 0`, and no other entry's `next`) and following `next`.
     A `.mus` entry can have lost its `prev` while its neighbour still leads to it; taken as a
     head it would come before the entries in front of it.
+    Only links inside a frame count for that: the `next` of a frame's last entry can be a
+    left-over that points at the head of an unrelated chain.
 
     Chain order is used rather than document order because a tuplet's extent is
     measured in played time; reading records in file order would silently
@@ -343,7 +345,8 @@ def entry_chain(document: EnigmaDocument) -> EntryChain:
         following[entnum] = int(record.attrs.get("next", 0) or 0)
         if not int(record.attrs.get("prev", 0) or 0):
             heads.append(entnum)
-    led_to = set(following.values())
+    ends = {field_int(r.fields.get("endEntry")) for r in document.others.of_tag("frameSpec")}
+    led_to = {after for entnum, after in following.items() if entnum not in ends}
     heads = [head for head in heads if head not in led_to]
 
     order: list[int] = []
