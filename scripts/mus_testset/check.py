@@ -32,6 +32,7 @@ KNOWN: Known = {
 }
 
 _OPEN = "the generated records lack something real files have; not found yet"
+_STYLE = "NotePad transposes inside a part too; MuseScore would play the written notes"
 KNOWN_NOTEPAD: Known = {
     ("articulations", "sign"): ("all", "a fermata above is upright for NotePad, whatever is drawn"),
     ("chord-looks", "harmony"): ("all", "NotePad draws it but does not write how"),
@@ -52,6 +53,9 @@ KNOWN_NOTEPAD: Known = {
     ("percussion", "instrument"): ("all", "NotePad names the sounds from a list of its own"),
     ("percussion", "notehead"): ("all", _OPEN),
     ("sound-changes", "words"): ("all", "NotePad prints the hidden marking"),
+    ("staff-styles", "key"): ("2000-2006", _STYLE),
+    ("staff-styles", "notes"): ("2000-2006", _STYLE),
+    ("staff-styles", "transpose"): ("2000-2006", _STYLE),
     ("tempos", "tempo"): ("all", "NotePad takes the beat as a quarter; it scales in 35 real files"),
     ("words", "words"): ("all", "NotePad reads the list for parts (`dc`), spec 7.4 item 6"),
 }

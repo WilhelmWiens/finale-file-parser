@@ -795,6 +795,67 @@ def transposition(s: Sheet) -> None:
         s.expect("transpose", f"m1.s{staff} {value}")
 
 
+def _style(s: Sheet, number: int, name: str, mask: int, **words: int) -> None:
+    """A staff style (`SY`): `words` are settings (`w10=0x42`), `mask` says which of them count."""
+    long = s.release.staff_words > 18  # 2003 on
+    data = [0] * (42 if long else 24)
+    data[2], data[8], data[14] = 0x6700, 5, -4
+    data[12] = data[13] = s.piece.pair(-4, -4)
+    if long:
+        data[17:23] = [-517, 0x0600, 0, 0, 0, 0x241F]
+    at = 36 if long else 18
+    data[at], data[at + 1] = mask & 0xFFFF, mask >> 16
+    data[-1] = 7
+    for word, value in words.items():
+        data[int(word[1:])] = value
+    s.piece.other("SY", number, *data, text=name.encode("latin-1").ljust(48, b"\0"))
+
+
+def _styled(s: Sheet, staff: int, number: int, first: int, last: int) -> None:
+    """Puts a style on whole measures of a staff (`Sy`)."""
+    end = s.piece.long(0x7FFFFFFF)
+    s.piece.add("Sy", staff, number, 0, 0, 0, 0, 0, first, 0, 0, last, *end)
+    if s.release.name == "2006":  # "this staff has styles": NotePad passes them over without it
+        s.piece.turn_on("IS", staff, 10, 0x1000)
+
+
+@case(since=5, staves=5, measures=4)
+def staff_styles(s: Sheet) -> None:
+    """Notes a staff style leaves blank sound on; a style can give a whole staff another
+    transposition, but in the middle of a piece the staff keeps its own."""
+    notation, transposition = 0x1000_0000, 0x0003_0100
+    _style(s, 1, "Blank: Layer 1", notation, w2=0x6706)
+    _style(s, 2, "Blank: All Layers", notation, w2=0x6006)
+    _style(s, 3, "Normal", notation)
+    _style(s, 4, "Clarinet", transposition, w10=0x42)
+    _style(s, 5, "Blank: Layer 2", notation, w2=0x6716)
+    _style(s, 6, "Sets nothing", 0, w2=0x6706, w10=0x42)
+    for staff in range(1, 6):
+        for measure in (1, 2, 3):
+            s.play(staff, measure, "C5:2 E5:2")
+            if staff < 4:  # noqa: PLR2004
+                s.play(staff, measure, "C4:1", layer=2)
+    _styled(s, 1, 1, 2, 4)
+    _styled(s, 1, 3, 3, 3)
+    _styled(s, 2, 2, 2, 2)
+    _styled(s, 3, 5, 2, 2)
+    _styled(s, 3, 6, 3, 3)
+    _styled(s, 4, 4, 1, 4)
+    _styled(s, 5, 4, 2, 2)
+    blank_high, blank_low = {(1, 2), (2, 2)}, {(2, 2), (3, 2)}
+    s.facts["notes"] = ["m4.s1 (r:1)"]
+    for measure in (1, 2, 3):
+        for staff in (1, 2, 3, 5):
+            blank = (staff, measure) in blank_high
+            s.expect("notes", f"m{measure}.s{staff} {'(C5:2) (E5:2)' if blank else 'C5:2 E5:2'}")
+        for staff in (1, 2, 3):
+            blank = (staff, measure) in blank_low
+            s.expect("notes", f"m{measure}.s{staff} {'(C4:1)' if blank else 'C4:1'}")
+    s.expect("notes", *(f"m{m}.s4 D5:2 F#5:2" for m in (1, 2, 3)))
+    s.expect("transpose", "m1.s4 -1 -2 0")
+    s.facts["key"] = [f"m1.s{staff} {2 if staff == 4 else 0} major" for staff in range(1, 6)]  # noqa: PLR2004
+
+
 @case(staves=2)
 def names(s: Sheet) -> None:
     """Full and short staff names, with an umlaut."""

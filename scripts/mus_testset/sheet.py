@@ -329,8 +329,9 @@ class Sheet:
         filled = {(s, m) for s, m, _ in self.piece.frames}
         for staff in self.staves:
             for measure in range(1, self.piece.measures + 1):
-                if (staff, measure) not in filled:
-                    facts["notes"].append(f"m{measure}.s{staff} r:1")
+                rest = f"m{measure}.s{staff} "
+                if (staff, measure) not in filled and rest + "(r:1)" not in facts["notes"]:
+                    facts["notes"].append(rest + "r:1")
         if self.final and not any(f.startswith(f"m{self.piece.measures} ") for f in facts["bar"]):
             facts["bar"].append(f"m{self.piece.measures} right light-heavy")
         facts["break"] += [f"m{first} system" for first in self.piece.system_starts[1:]]

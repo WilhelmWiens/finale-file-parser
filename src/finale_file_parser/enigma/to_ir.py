@@ -72,6 +72,7 @@ from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.sizes import NoteSizes, carried_sizes, rest_size, sized
 from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
 from finale_file_parser.enigma.staff_measures import staff_keys, staff_times
+from finale_file_parser.enigma.staff_styles import undrawn_layers
 from finale_file_parser.enigma.stem_sides import (
     LAYER_FIXES_STEMS,
     LAYER_UP,
@@ -224,10 +225,9 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         for r in document.details.of_tag("looseBeams")
     }
 
-    undrawn = {
-        (int(r.attrs["cmper1"]), int(r.attrs["cmper2"]))
-        for r in document.details.of_tag("gfhold")
-        if "hidesLayer1" in r.fields
+    undrawn = undrawn_layers(document)
+    held = {
+        (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])) for r in document.details.of_tag("gfhold")
     }
 
     # One pass, in chain order, so a measure's notes come out in playing order
@@ -315,7 +315,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     ),
                 )
             )
-            if here.layer == 1 and (here.staff, here.measure) in undrawn:
+            if slot in undrawn:
                 events = cell.events_by_layer[target]
                 events[-1] = replace(events[-1], hidden=True)
 
@@ -456,6 +456,9 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     transposition=transpositions.get(staff, _NO_TRANSPOSITION),
                     clef_octave=octaves.get((staff, number), 0),
                     v2_numbers=_second_voice_numbers(cells, staff),
+                    # NotePad 2012 hides the rest of an empty bar under a blank style where the
+                    # bar has no frame hold (34 of 34), and shows it where it has one (14 of 14).
+                    rest_hidden=(staff, number, 1) in undrawn and (staff, number) not in held,
                 )
                 for index, number in enumerate(numbers)
             ),
@@ -1683,6 +1686,7 @@ def _measure(
     transposition: StaffTransposition = _NO_TRANSPOSITION,
     clef_octave: int = 0,
     v2_numbers: dict[int, int] | None = None,
+    rest_hidden: bool = False,
 ) -> Measure:
     cell = cells.get((staff, number))
 
@@ -1703,6 +1707,7 @@ def _measure(
     marks = (expressions or {}).get((staff, number), ())
     # Left here by `_move_fermatas` where the staff has no entries: the measure's rest has them.
     fermatas = tuple(e.fermata for e in marks if e.fermata)
+    bar_rest = replace(_measure_rest(signature), fermatas=fermatas, hidden=rest_hidden)
 
     return Measure(
         number=number,
@@ -1718,7 +1723,7 @@ def _measure(
                 )
             )
             if cell is not None
-            else (Voice(number=1, events=(replace(_measure_rest(signature), fermatas=fermatas),)),)
+            else (Voice(number=1, events=(bar_rest,)),)
         ),
         # Emit an attribute only where it changes: that is what MusicXML expects,
         # and it keeps the output readable.
