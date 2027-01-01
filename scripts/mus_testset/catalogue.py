@@ -22,8 +22,8 @@ def _cases() -> dict[str, list[str]]:
     """The cases that contain each feature, in any release."""
     found: defaultdict[str, set[str]] = defaultdict(set)
     with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "case.mus"
         for name, case in CASES.items():
+            path = Path(folder) / f"{name}.mus"
             for release in case.releases:
                 path.write_bytes(make(name, release).piece.build())
                 for feature in features_of(path)[1]:
