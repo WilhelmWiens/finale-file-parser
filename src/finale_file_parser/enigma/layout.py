@@ -165,7 +165,7 @@ def auto_flow(
         start = measure
         while measure <= last:
             width = spaces.get(measure, 0) * scale
-            if used + width > room and measure > start:
+            if width and used + width > room and measure > start:
                 break
             used += width
             measure += 1
@@ -209,9 +209,11 @@ def _inferred_end(
     best: tuple[float, int] | None = None
     total = 0.0
     for measure in range(start, last + 1):
-        total += spaces.get(measure, 0) * system.stretch / _UNSTRETCHED * scale / area
+        width = spaces.get(measure, 0)
+        total += width * system.stretch / _UNSTRETCHED * scale / area
         miss = abs(total - _FILL)
-        if best is None or miss < best[0]:
+        # Bars folded into a rest drawn as one have no width: the line does not end before them.
+        if best is None or miss < best[0] or (not width and best[1] == measure):
             best = (miss, measure + 1)
         if total > _FILL + 0.3:
             break
