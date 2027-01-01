@@ -10,6 +10,15 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2027-01-01 — DECIDED: a line never ends inside a rest drawn as one (goal 3, round 25)
+
+- **Why:** the ends of systems the file leaves to Finale are worked out from the stored widths. The bars folded into a multi-measure
+  rest have width 0, so the line seemed full before them, and the next system started inside the rest. NotePad starts it after the
+  rest, or has no such system where the piece ends with it (885, 4101, 4102, 5307: all ends now as NotePad's).
+- **Tried, not taken:** the share of the line the file's own stored systems fill, in place of 0.92 for all files. In 166 files with
+  such open ends the starts are all right in 147 in place of 145 (three more, one less). In the other 18 NotePad's lines are
+  0.65 to 0.86 or 1.15 to 1.7 full, mostly where the stored stretch no longer belongs to the bars of the line.
+
 ## 2027-01-01 — DECIDED: staves a system or the view leaves out are marked hidden (goal 3, round 24)
 
 - **Written:** `<staff-details print-object="no"/>` where a system starts that leaves a staff out, `"yes"` where it comes back.
