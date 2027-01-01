@@ -92,6 +92,7 @@ def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[Jump, ...]]:
                 at_end=moves or (record.fields.get("atEnd") == "1" and not marks),
                 bold=style.bold,
                 italic=style.italic,
+                underline=style.underline,
             )
         )
     return {measure: tuple(items) for measure, items in out.items()}

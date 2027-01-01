@@ -464,6 +464,18 @@ class Ending:
 
 
 @dataclass(frozen=True)
+class TextRun:
+    """A piece of a text in one style."""
+
+    text: str
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    size: int = 0
+    """Points; 0 where nothing is said."""
+
+
+@dataclass(frozen=True)
 class Jump:
     """One text repeat of a measure: "Fine", "D.C. al Coda", the segno or coda sign."""
 
@@ -481,6 +493,7 @@ class Jump:
 
     bold: bool = False
     italic: bool = False
+    underline: bool = False
 
 
 _BEAT_QUARTERS = {"whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5, "16th": 0.25}
@@ -572,7 +585,11 @@ class Expression:
 
     bold: bool = False
     italic: bool = False
+    underline: bool = False
     """How `text` is set, by its first character (`enigma.text_style`)."""
+
+    runs: tuple[TextRun, ...] = ()
+    """The pieces of `text` where its style changes on the way; empty where it does not."""
 
     is_rehearsal: bool = False
     """A rehearsal mark, whose `text` this project computed rather than read.
@@ -1031,7 +1048,11 @@ class PageText:
 
     bold: bool = False
     italic: bool = False
+    underline: bool = False
     """How the text is set, by its first character."""
+
+    runs: tuple[TextRun, ...] = ()
+    """The pieces of `text` where its style or size changes on the way."""
 
 
 @dataclass(frozen=True)

@@ -19,7 +19,12 @@ from finale_file_parser.enigma.document import (
     Record,
     TextsPool,
 )
-from finale_file_parser.enigma.drum_staves import DrumStaff, drum_records, drum_staves
+from finale_file_parser.enigma.drum_staves import (
+    DrumStaff,
+    drum_records,
+    drum_staves,
+    staff_line_count,
+)
 from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows
 from finale_file_parser.enigma.music import Note
 from finale_file_parser.enigma.noteheads import notehead
@@ -156,3 +161,12 @@ def test_an_ordinary_head_is_named_only_against_the_length() -> None:
     assert notehead(250, "Maestro", hollow=False) == ("normal", False)
     assert notehead(207, "Maestro", hollow=True) == ("normal", True)
     assert notehead(119, "Maestro", hollow=True) == ("", None)
+
+
+@pytest.mark.parametrize(
+    ("top", "bottom", "lines"),
+    [(0, 5, 5), (0, 1, 1), (0, 0, 0), (1, 4, 1), (1, 10, 2), (1, 0, 0), (7, 31, 5)],
+)
+def test_the_lines_of_a_staff_are_a_number_or_a_mask(top: int, bottom: int, lines: int) -> None:
+    spec = struct.pack("<18H", *(0,) * 7, top, bottom, *(0,) * 9)
+    assert staff_line_count(spec, "little") == lines

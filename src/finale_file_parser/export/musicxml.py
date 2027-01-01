@@ -46,6 +46,7 @@ from finale_file_parser.ir import (
     SlideEnd,
     SlurEnd,
     Tempo,
+    TextRun,
     TimeSignature,
     TupletMark,
     Voice,
@@ -308,7 +309,7 @@ def _append_page_words(
         measure = parts[number].findall("measure")[bar.measure]
         direction = ET.Element("direction", placement="below" if below else "above")
         kind = ET.SubElement(direction, "direction-type")
-        ET.SubElement(kind, "words", _style(block)).text = block.text
+        _put_words(kind, block, {})
         _put_staff(direction, staff)
         at = next(
             (
@@ -381,7 +382,14 @@ def _append_credits(
             # A block for every page (`pT(0)`, `HS(0)`) is a running head wherever it stands.
             if text.first_page and not text.bottom and over_the_music(bars, depth):
                 bar = nearest(bars, x / per_paper, depth)
-                shown = replace(text, text=text.text.replace("{page}", str(number)))
+                shown = replace(
+                    text,
+                    text=text.text.replace("{page}", str(number)),
+                    runs=tuple(
+                        replace(run, text=run.text.replace("{page}", str(number)))
+                        for run in text.runs
+                    ),
+                )
                 dropped.append((bar, depth > bar.y, shown))
                 continue
             if not (0 <= y <= page.height * per_paper and 0 <= x <= page.width * per_paper):
@@ -395,15 +403,19 @@ def _append_credits(
             if "{page}" in text.text:
                 # NotePad types a block with the page-number insert.
                 ET.SubElement(credit, "credit-type").text = "page number"
-            words = ET.SubElement(credit, "credit-words")
-            words.set("default-x", _number(x))
-            words.set("default-y", _number(y))
-            words.set("font-size", _number(size))
-            for name, value in _style(text).items():
-                words.set(name, value)
-            words.set("justify", _JUSTIFY[align])
-            words.set("valign", "bottom" if text.bottom else "top")
-            words.text = text.text.replace("{page}", str(number))
+            for index, run in enumerate(_runs(text)):
+                words = ET.SubElement(credit, "credit-words")
+                if not index:
+                    words.set("default-x", _number(x))
+                    words.set("default-y", _number(y))
+                # Each piece states its size: MuseScore carries the one before on.
+                words.set("font-size", _number((run.size or text.size) * reduction))
+                for name, value in _style(run).items():
+                    words.set(name, value)
+                if not index:
+                    words.set("justify", _JUSTIFY[align])
+                    words.set("valign", "bottom" if text.bottom else "top")
+                words.text = run.text.replace("{page}", str(number))
     return dropped
 
 
@@ -1405,21 +1417,48 @@ def _put_tempo_direction(
         _append_backup(element, at)
 
 
-def _style(text: Expression | Jump | PageText) -> dict[str, str]:
-    """`font-style` and `font-weight` of a text that is italic or bold."""
+def _style(text: Expression | Jump | PageText | TextRun) -> dict[str, str]:
+    """`font-style`, `font-weight` and `underline` of a text that is italic, bold or underlined."""
     italic = {"font-style": "italic"} if text.italic else {}
-    return italic | ({"font-weight": "bold"} if text.bold else {})
+    weight = {"font-weight": "bold"} if text.bold else {}
+    return italic | weight | ({"underline": "1"} if text.underline else {})
+
+
+def _runs(text: Expression | PageText) -> tuple[TextRun, ...]:
+    """The pieces of a text; the whole text in its one style where it has none or was changed
+    after they were read."""
+    if "".join(run.text for run in text.runs) == text.text and text.runs:
+        return text.runs
+    return (TextRun(text.text, text.bold, text.italic, text.underline),)
+
+
+def _put_words(kind: ET.Element, text: Expression | PageText, frame: dict[str, str]) -> None:
+    """`<words>`, one for each stretch of the same style."""
+    for run in _joined(_runs(text)):
+        ET.SubElement(kind, "words", frame | _style(run)).text = run.text
+
+
+def _joined(runs: tuple[TextRun, ...]) -> list[TextRun]:
+    """`runs` without their sizes: words in a measure state none."""
+    out: list[TextRun] = []
+    for run in runs:
+        plain = replace(run, size=0)
+        if out and replace(out[-1], text="") == replace(plain, text=""):
+            out[-1] = replace(plain, text=out[-1].text + run.text)
+        else:
+            out.append(plain)
+    return out
 
 
 def _direction_type(expression: Expression) -> ET.Element | None:
     """The `<direction-type>` a marking prints, or None where it prints nothing."""
     kind = ET.Element("direction-type")
     frame = {"enclosure": expression.enclosure} if expression.enclosure else {}
-    frame |= _style(expression)
     if expression.is_rehearsal:
         # `<rehearsal>`, not `<words>`: the two are different elements and a
         # consumer treats them differently -- a rehearsal mark is a
         # navigation target, and players jump to it.
+        frame |= _style(expression)
         ET.SubElement(kind, "rehearsal", frame).text = expression.text
     elif expression.sign:
         ET.SubElement(kind, expression.sign)
@@ -1432,7 +1471,7 @@ def _direction_type(expression: Expression) -> ET.Element | None:
     elif expression.metronome is not None:
         _put_metronome(kind, expression.metronome)
     elif expression.text and prints_as_words(expression):
-        ET.SubElement(kind, "words", frame).text = expression.text
+        _put_words(kind, expression, frame)
     else:
         return None
     return kind
@@ -1446,8 +1485,11 @@ def _direction_offset(
     The file's position is where the mark was put by hand, a little beside the beat; rounding to
     the score's divisions brings most of them back on it. One at or past the end of the
     measure goes to the last note: an offset of the whole measure would be the next one's start.
+    That is what a change of sound with no words means there.
     """
     at = round(expression.offset * 4 * divisions)
+    if expression.program is not None and not expression.text:
+        return min(at, total) if total else at
     return at if at < total or not at else max(onsets, default=0)
 
 

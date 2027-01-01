@@ -26,7 +26,7 @@ from finale_file_parser.enigma.clef import (
     mid_measure_clefs,
 )
 from finale_file_parser.enigma.cross_staff import cross_staff_by_entry
-from finale_file_parser.enigma.document import EnigmaDocument, Record
+from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.drawn_hairpins import with_drawn_hairpins
 from finale_file_parser.enigma.drawn_signs import with_drawn_signs
 from finale_file_parser.enigma.drum_staves import DrumStaff, drum_staves
@@ -474,7 +474,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     parts = [
         replace(
             part,
-            staff_lines=1 if "oneLine" in looks.get(staff, {}) else part.staff_lines,
+            staff_lines=_line_count(looks.get(staff, {}), part.staff_lines),
             clefs_hidden="hideClefs" in looks.get(staff, {}),
             barlines_hidden="hideBarlines" in looks.get(staff, {}),
         )
@@ -1150,6 +1150,12 @@ def _tremolo_pair(first: Event, second: Event) -> tuple[Event, Event] | None:
             )
         )
     return pair[0], pair[1]
+
+
+def _line_count(look: Mapping[str, object], known: int | None) -> int | None:
+    """The lines a `staffSpec` states where they are not five, else `known`."""
+    count = field_int(look.get("lineCount"))
+    return known if count is None else count
 
 
 def _join_ties(cells: dict[tuple[int, int], _Cell], after_repeat: set[int] | None = None) -> None:

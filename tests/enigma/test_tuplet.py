@@ -7,10 +7,21 @@ from fractions import Fraction
 
 import pytest
 
+from finale_file_parser.enigma.document import (
+    DetailsPool,
+    EnigmaDocument,
+    EntriesPool,
+    OptionsPool,
+    OthersPool,
+    Pool,
+    Record,
+    TextsPool,
+)
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.tuplet import (
     EntryChain,
     Tuplet,
+    entry_chain,
     place_tuplets,
     sounded_durations,
 )
@@ -255,3 +266,27 @@ def test_an_unless_beamed_bracket_is_drawn_only_where_nothing_is_beamed() -> Non
     _apply_tuplet_brackets(cell)
     assert cell.events_by_layer[1][0].tuplets[0].bracket is True
     assert cell.events_by_layer[2][0].tuplets[0].bracket is None
+
+
+def test_an_entry_that_lost_its_prev_stays_behind_the_one_that_leads_to_it() -> None:
+    links = {1: (9, 2), 2: (0, 3), 3: (2, 0)}
+    records = tuple(
+        Record(
+            tag="entry",
+            attrs={"entnum": str(number), "prev": str(before), "next": str(after)},
+            text="",
+            fields={"dura": "1024"},
+        )
+        for number, (before, after) in links.items()
+    )
+    document = EnigmaDocument(
+        version="",
+        header=Pool(records=()),
+        mappings=Pool(records=()),
+        options=OptionsPool(records=()),
+        others=OthersPool(records=()),
+        details=DetailsPool(records=()),
+        entries=EntriesPool(records=records),
+        texts=TextsPool(records=()),
+    )
+    assert entry_chain(document).order == [1, 2, 3]

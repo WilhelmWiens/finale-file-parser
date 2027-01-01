@@ -121,13 +121,13 @@ from fractions import Fraction
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.text import plain_text
-from finale_file_parser.enigma.text_style import TextStyle, style_of_bits, text_style
+from finale_file_parser.enigma.text_style import TextStyle, style_of_bits, text_runs, text_style
 from finale_file_parser.formats.dynamics import (
     DYNAMICS_CATEGORY,
     described_dynamic,
     dynamic_for,
 )
-from finale_file_parser.ir import DrawnHairpin, Expression, MetronomeMark
+from finale_file_parser.ir import DrawnHairpin, Expression, MetronomeMark, TextRun
 
 __all__ = [
     "EVERY_STAFF",
@@ -182,6 +182,10 @@ saying whether the font is a music one, and it carries no `fontName` records to
 resolve the id against. That is why the description is the primary signal -- a
 `.mus` dynamic is named from `descStr` alone.
 """
+
+
+_PROGRAM_CHANGE = "programChange"
+"""A change of sound of the MIDI tool (`.mus` `ME`), printed nowhere."""
 
 
 def expressions_by_measure(
@@ -241,6 +245,14 @@ def expressions_by_measure(
         category = categories.get(field_int(definition.fields.get("categoryID")), "")
         for item in _expressions(definition, found, label, category):
             out.setdefault((staff, measure), []).append(_placed(item, record))
+    for record in document.details.of_tag(_PROGRAM_CHANGE):
+        staff = field_int(record.attrs.get("cmper1"))
+        measure = field_int(record.attrs.get("cmper2"))
+        if staff is not None and measure is not None:
+            played = Expression(
+                text="", category="", program=field_int(record.fields.get("program"))
+            )
+            out.setdefault((staff, measure), []).append(_placed(played, record))
     return {where: tuple(items) for where, items in out.items()}
 
 
@@ -264,7 +276,7 @@ def _expressions(
     printed = _with_value(found.printed, definition) if found is not None else ""
     played = _playback(definition) or Expression(text="", category=category)
     style = found.style if found is not None else TextStyle()
-    played = replace(played, category=category, bold=style.bold, italic=style.italic)
+    played = replace(played, category=category, **style._asdict())
     enclosure = definition.fields.get("enclosure")
     shape = str(enclosure) if enclosure else None
     if label is None and enclosure is not None and _is_rehearsal_label(printed):
@@ -294,8 +306,7 @@ def _expressions(
                         text=head,
                         category=category,
                         enclosure=shape,
-                        bold=style.bold,
-                        italic=style.italic,
+                        **style._asdict(),
                     )
                 )
             printed, mark = "", tail
@@ -316,6 +327,7 @@ def _expressions(
                 metronome=mark,
                 literal=found is not None and found.literal,
                 enclosure=shape,
+                runs=found.runs if found is not None and found.printed == printed else (),
             )
         )
     return out
@@ -363,7 +375,7 @@ def _drawn(played: Expression, definition: Record | None, record: Record) -> Exp
     frame = str(definition.fields.get("drawnFrame") or "") if definition is not None else ""
     bits = field_int(definition.fields.get("drawnStyle")) if definition is not None else None
     style = style_of_bits(bits or 0)
-    played = replace(played, bold=style.bold, italic=style.italic)
+    played = replace(played, **style._asdict())
     if frame and _is_rehearsal_label(text):
         rounded = frame if frame == "circle" else None
         return replace(played, text=text, is_rehearsal=True, enclosure=rounded)
@@ -648,7 +660,9 @@ class _Text:
     """A `.mus` text of punctuation in a text font: printed as words, not taken for a glyph."""
 
     style: TextStyle = TextStyle()
-    """Bold and italic: the definition's own (`style`, a `.mus` up to 2003) or the markup's."""
+    """The definition's own (`style`, a `.mus` up to 2003) or the markup's."""
+
+    runs: tuple[TextRun, ...] = ()
 
 
 def _texts(document: EnigmaDocument) -> dict[int, _Text]:
@@ -668,6 +682,7 @@ def _texts(document: EnigmaDocument) -> dict[int, _Text]:
         bits = field_int(record.fields.get("style"))
         out[number] = _Text(
             printed=plain_text(markup),
+            runs=text_runs(markup, plain_text(markup)) if bits is None else (),
             in_music_font=bool(_MUSIC_FONT.search(markup)),
             is_rehearsal=bool(_REHEARSAL.search(markup)),
             symbol=record.fields.get("symbol") == "1",

@@ -258,6 +258,7 @@ class Piece:
         self.mark = "<" if order == "little" else ">"
         self.others: dict[tuple[str, int], bytes] = {}
         self.details: dict[tuple[str, int, int], bytes] = {}
+        self.left_over_texts: set[int] = set()  # measures whose `mt` rows `MS` does not announce
         self.frames: dict[tuple[int, int, int], list[Entry]] = {}
         self.frame_start: dict[tuple[int, int, int], int] = {}
         self.clefs: dict[tuple[int, int], tuple[int, int]] = {}
@@ -585,7 +586,8 @@ class Piece:
             4096 + charset if font == 0 else charset,
             size,
         )
-        names = [n for bit, n in ((1, b"bold"), (2, b"italic")) if style & bit] or [b"plain"]
+        known = ((1, b"bold"), (2, b"italic"), (4, b"underline"))
+        names = [n for bit, n in known if style & bit] or [b"plain"]
         return opening + b"".join(b"^efx(%s)" % n for n in names)
 
     def block(
@@ -651,7 +653,7 @@ class Piece:
         """Set the flags of `MS` that say which other records a measure has."""
         bits = {"RU": (10, 0x01), "ES": (10, 0x02), "BR": (10, 0x04), "DY": (10, 0x4000)}
         bits["Mx"] = (8, 0x2000)
-        for _, measure in [(s, m) for tag, s, m in self.details if tag == "mt"]:
+        for measure in {m for tag, _, m in self.details if tag == "mt"} - self.left_over_texts:
             self.turn_on("MS", measure, 10, 0x0100)
         for tag, cmper in list(self.others):
             if tag in bits and ("MS", cmper) in self.others:

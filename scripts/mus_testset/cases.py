@@ -547,6 +547,21 @@ def text_styles(s: Sheet) -> None:
              "fett: bold", "schr\u00e4g: italic")  # fmt: skip
 
 
+@case(since=2, measures=2)
+def styles_inside_a_text(s: Sheet) -> None:
+    """Underlined words, and a text on the page whose style changes on the way."""
+    s.piece.expression(1, b"betont", style=4)
+    s.text_mark((1, 1, 0), 1)
+    plain, bold = s.piece.markup(1, 12), s.piece.markup(1, 12, style=1)
+    s.piece.block(1, b"Worte: " + bold + b"Erika " + plain + b"Muster")
+    s.piece.other("pT", 1, 1, 0, 0, 1, 1, 0x28, 0, 0, 0, 0, 0, 0)
+    s.play(1, 1, "C5:1")
+    s.play(1, 2, "D5:1")
+    s.expect("words", "m1.s1@0 betont")
+    s.expect("credit", "page 1 Worte: Erika Muster")
+    s.expect("style", "betont: underline", "Erika: bold")
+
+
 @case(measures=3)
 def rehearsal_marks(s: Sheet) -> None:
     """Letters and numbers in a frame (`De`), and framed words."""
@@ -597,6 +612,29 @@ def sound_changes(s: Sheet) -> None:
     s.expect("program", "m1.s1@0 46", "m2.s1@0 49")
     s.expect("dynamics", "m2.s1@2 f")
     s.expect("velocity", "m2.s1@2 98")
+
+
+@case(measures=3)
+def sound_changes_of_the_midi_tool(s: Sheet) -> None:
+    """Program events in the MIDI data (`ME`): the part's own, a change, a repeat."""
+    s.piece.detail("ME", 1, 1, 0, 0, 0xC0, 0, 0)
+    s.piece.detail("ME", 1, 2, 0, 0, 0xB0, 7, 90, 2048, 0, 0xC0, 48, 0)
+    s.piece.detail("ME", 1, 3, 0, 0, 0xC0, 48, 0)
+    s.play(1, 1, "C5:1")
+    s.play(1, 2, "D5:2 E5:2")
+    s.play(1, 3, "F5:1")
+    s.expect("program", "m2.s1@2 49")
+
+
+@case(staves=2)
+def staff_without_the_key(s: Sheet) -> None:
+    """A staff that ignores the key signature (`IS` +22 bit 0): its notes count from C."""
+    s.piece.turn_on("IS", 2, 22, 0x01)
+    s.key(1, -3)
+    s.play(1, 1, "Eb5:1")
+    s.piece.notes(2, 1, "Eb5:2 Bb4:2")
+    s.expect("notes", "m1.s2 C5:2 G4:2")
+    s.facts["key"] = ["m1.s1 -3 major", "m1.s2 0 major"]
 
 
 @case()
@@ -901,6 +939,18 @@ def staff_lines(s: Sheet) -> None:
     s.facts["key"] = ["m1.s1 2 major", "m1.s2 2 major hidden"]
 
 
+@case(staves=3)
+def staves_of_two_and_three_lines(s: Sheet) -> None:
+    """`topLines` 1: `botLines` is a mask of the lines; 0: their number."""
+    s.piece.patch("IS", 1, 14, 1)
+    s.piece.patch("IS", 1, 16, 0b01010)
+    s.piece.patch("IS", 2, 16, 3)
+    for staff in s.staves:
+        s.play(staff, 1, "D5:1")
+        s.play(staff, 2, "E5:1")
+    s.expect("staff-details", "m1.s1 2", "m1.s2 3")
+
+
 @case()
 def bare_staff(s: Sheet) -> None:
     """A staff without clefs and barlines, as for chant."""
@@ -996,6 +1046,19 @@ def measure_text(s: Sheet) -> None:
     """Words hung on a measure (`mt`)."""
     s.piece.block(1, "langsam")
     s.piece.detail("mt", 1, 2, 1, 0, 48, 0, 0)
+    s.play(1, 1, "C5:1")
+    s.play(1, 2, "D5:1")
+    s.expect("words", "m2.s1@0 langsam")
+
+
+@case(since=2, measures=2)
+def measure_text_left_over(s: Sheet) -> None:
+    """An `mt` record of a measure whose `MS` does not announce one is not shown."""
+    s.piece.block(1, "langsam")
+    s.piece.block(2, "vergessen")
+    s.piece.detail("mt", 1, 1, 2, 0, 48, 0, 0)
+    s.piece.detail("mt", 1, 2, 1, 0, 48, 0, 0)
+    s.piece.left_over_texts.add(1)
     s.play(1, 1, "C5:1")
     s.play(1, 2, "D5:1")
     s.expect("words", "m2.s1@0 langsam")
