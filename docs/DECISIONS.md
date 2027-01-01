@@ -3206,3 +3206,23 @@ with no entries, the only such case in the collection; Finale's file does hold t
   note, 59 have no syllable of their verse (left-overs), and all others have no length.
 - **Characters 40 and 41 at a note:** `(` and `)` on one note are written as `<notehead parentheses="yes">`, and MuseScore shows them. Where
   they stand on different notes they stay words, as in NotePad.
+
+## 2027-01-01 — DECIDED: distances between systems follow the file, for every system
+
+This replaces "Not done" of 2026-12-16 (`system-distance`, `top-system-distance`). With `h` the staff height and `first` the top of the
+system's first staff, in EVPU, and the stored signs:
+
+    top-system-distance = (first - top - above * 100 / percent) * 40 / h
+    system-distance     = top-system-distance + (- bottom of the system before - (192 - h)) * 40 / h
+
+- **Evidence:** NotePad's `<print>` values of a 400-file sample. System distance: 161 of 323 systems (46 files) within 1 tenth, in most
+  other files off by 2 to 8; top distance: 59 of 74 within 2 tenths. In 40 converted files those off by more than 10 % and 5 tenths
+  fell from 25 to 2 (system) and from 15 to 7 (top).
+- **Not explained:** systems with a reduction of their own (off by about 10 tenths, up to 70), and 40 tenths in 416 and 470.
+- **Written** in the `<print>` of the first part, when the breaks are the file's systems. `<defaults>` has the middle value of the
+  systems, not Finale's document default as NotePad: MuseScore reads only `<defaults>`.
+
+## 2027-01-01 — DECIDED: 1/512 and 1/1024 notes have a `<type>`
+
+- Hidden notes of these lengths were written without one (file 423). MuseScore 4.7.5 took them for whole bars and merged them into chords
+  tied to themselves: the saved score crashed on opening and its playback never ended. NotePad writes `512th` and `1024th`.

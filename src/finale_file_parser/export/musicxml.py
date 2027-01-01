@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -79,6 +80,8 @@ _NOTE_TYPES = {
     64: "64th",
     128: "128th",
     256: "256th",
+    512: "512th",
+    1024: "1024th",
 }
 """Denominator of the written value as a fraction of a whole note -> MusicXML type."""
 
@@ -169,6 +172,9 @@ def to_musicxml(score: Score, *, layout: bool = True, grand_staff: bool = True) 
     widest_keys = _widest_keys(score)
     for item in units:
         _append_part(root, item.part, item.lower, unit=unit, widest_keys=widest_keys)
+    first_part = root.find("part")
+    if layout and score.layout is not None and first_part is not None:
+        _append_system_distances(first_part, score.layout)
     if dropped and score.layout is not None:
         _append_page_words(root, score, units, dropped)
 
@@ -213,6 +219,40 @@ def _staff_scale(layout: Layout) -> float:
     placed = [s for s in layout.systems if s.first_measure]
     system = (placed or list(layout.systems))[-1].percent if layout.systems else 100
     return _staff_height(layout) / _STAFF_HEIGHT * page * system / 10_000 or 1.0
+
+
+def _top_distance(layout: Layout, index: int) -> float:
+    """Tenths from the top margin to the first staff of system `index` at the head of a page."""
+    system = layout.systems[index]
+    tops = system.staff_tops or layout.staff_tops
+    first = tops[0][1] if tops else 0
+    above = system.above_stored * 100 / (system.percent or 100)
+    return (first - system.top_stored - above) * _TENTHS_PER_STAFF / system.staff_height
+
+
+def _system_distance(layout: Layout, index: int) -> float:
+    """Tenths from the last staff of the system before to the first staff of system `index`.
+
+    The room below the system before counts from a full staff below its last top line.
+    """
+    height = layout.systems[index].staff_height
+    below = -layout.systems[index - 1].bottom_stored - (2 * _STAFF_HEIGHT - height)
+    return _top_distance(layout, index) + below * _TENTHS_PER_STAFF / height
+
+
+def _append_system_distances(part: ET.Element, layout: Layout) -> None:
+    """The distance of each system in its `<print>`, when the breaks are the file's systems."""
+    prints = part.findall("measure/print")
+    if len(prints) + 1 != len(layout.systems):
+        return
+    for index, element in enumerate(prints, 1):
+        system_layout = ET.Element("system-layout")
+        if element.get("new-page") == "yes":
+            tag, distance = "top-system-distance", _top_distance(layout, index)
+        else:
+            tag, distance = "system-distance", _system_distance(layout, index)
+        ET.SubElement(system_layout, tag).text = _number(distance)
+        element.insert(0, system_layout)
 
 
 def _append_defaults(root: ET.Element, layout: Layout) -> None:
@@ -260,20 +300,17 @@ def _append_defaults(root: ET.Element, layout: Layout) -> None:
             for side, edge in (("left", left), ("right", right), ("top", top), ("bottom", bottom)):
                 ET.SubElement(margins, f"{side}-margin").text = _number(edge * per_paper)
     if layout.systems:
-        reduction = (page.percent if page else 100) / 100
         system_layout = ET.SubElement(defaults, "system-layout")
         first = layout.systems[0]
         margins = ET.SubElement(system_layout, "system-margins")
         ET.SubElement(margins, "left-margin").text = _number(first.left * unit)
         ET.SubElement(margins, "right-margin").text = _number(first.right * unit)
-        if len(layout.systems) > 1:
-            later = layout.systems[1]
-            distance = (later.top + later.above) * reduction * per_paper
-            if distance:
-                ET.SubElement(system_layout, "system-distance").text = _number(distance)
-        first_distance = (first.top + first.above) * reduction * per_paper
-        if first_distance:
-            ET.SubElement(system_layout, "top-system-distance").text = _number(first_distance)
+        between = [_system_distance(layout, n) for n in range(1, len(layout.systems))]
+        if between:
+            # Most systems' distance: MuseScore reads only this one, not the ones of `<print>`.
+            distance = statistics.median_low(between)
+            ET.SubElement(system_layout, "system-distance").text = _number(distance)
+        ET.SubElement(system_layout, "top-system-distance").text = _number(_top_distance(layout, 0))
     if layout.staff_gap:
         staff_layout = ET.SubElement(defaults, "staff-layout")
         ET.SubElement(staff_layout, "staff-distance").text = _number(layout.staff_gap * unit)
