@@ -281,6 +281,28 @@ def test_repeats_inside_a_section_share_the_passes() -> None:
     assert (repeats.get(2).passes, repeats.get(3).passes) == (2, 2)
 
 
-def test_an_unset_ending_after_one_that_is_not_for_the_first_pass_stays() -> None:
+def test_an_unset_coda_is_for_the_pass_the_repeat_ends_on() -> None:
+    """MuseScore reaches the coda on pass 4 and would leave it out with the 1 it has in the file."""
     repeats = repeats_for(two_endings(texted(2, "2,3,4"), texted(3, "Coda"), pass_list(3, 1)))
-    assert repeats.get(3).endings[0].numbers == (1,)
+    assert repeats.get(3).endings[0].numbers == (4,)
+
+
+def test_an_unset_ending_some_bars_behind_a_repeat_is_for_its_last_pass() -> None:
+    def numbers(*lines: str) -> tuple[int, ...]:
+        found = repeats_for(
+            document(
+                measure(1, "forRepBar"),
+                measure(2, "barEnding", *lines),
+                measure(3, "barEnding"),
+                measure(4),
+                measure(5, "barEnding"),
+                texted(2, "1."),
+                texted(3, "2."),
+                texted(5, "Coda"),
+                pass_list(5, 1),
+            )
+        )
+        return found.get(5).endings[0].numbers
+
+    assert numbers("bacRepBar") == (2,)
+    assert numbers() == (1,)  # nothing repeats, so it is reached on the first pass

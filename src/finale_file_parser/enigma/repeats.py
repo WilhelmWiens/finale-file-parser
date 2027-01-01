@@ -178,6 +178,10 @@ def _numbered(
                 numbers = (max(before) + 1,)
             elif before and end == start - 1 and not text.strip() and not _repeats(flags, end, end):
                 numbers = before
+            elif begin <= end < start - 1 or (end == start - 1 and text.strip()):
+                # Reached by playing on, a coda for instance: with the pass the repeat ended on.
+                if before and begin <= end and _repeats(flags, begin, end):
+                    numbers = (max(before),)
         out.append((start, stop, numbers))
     return out
 

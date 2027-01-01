@@ -613,7 +613,7 @@ text font NotePad writes the letters as words, not as an articulation. Character
 | 249 | accent and staccato | 34 |
 | 178 / 179 | up-bow / down-bow | 4,553 / 4,410 |
 | 85 `U`, 117 `u` | fermata, upright / inverted | 3,857, 110 |
-| 40 `(`, 41 `)` | parentheses at the note, no MusicXML element; NotePad writes them as words, 144 of 148 (25 files) |
+| 40 `(`, 41 `)` | parentheses at the note: both on one note are its notehead's parentheses; NotePad writes them as words, 144 of 148 (25 files) |
 | 163 | small 3 at the note, words `3` in NotePad (5 files) |
 | 33 `!`, 64 `@`, 190 | tremolo, 1 / 2 / 3 strokes | 1,081, 665, 635 |
 | 103 `g` | arpeggio (on every note of the chord) | 874 |
@@ -1121,6 +1121,7 @@ What NotePad plays at a text repeat (1,300 placements, all versions):
 - Automatic action or 0x10 with target 0: nothing for words; the segno or coda sign (`%`, `Þ` in a
   music font) gets the label `segno` or `coda` = its own measure number (520 placements, no
   other label).
+- The pass counts every time the bar was played, in repeats and after jumps alike.
 - A jump to measure 1 is `dacapo`, to an earlier or the same measure `dalsegno`, to a later one
   `tocoda`. In 17 placements with the trigger "always" a jump ahead is written `dalsegno`.
 - Stop on pass 2 or later is `fine`; with pass 0 or 1 nothing.
