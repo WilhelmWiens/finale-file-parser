@@ -58,7 +58,7 @@ place of a mark without them; spec 7.11 lists those found. Also found with the g
 
 `mus-features.json` lists the 218 features: meaning, cause in the bytes, how many of 7,397 real files have
 it, in which releases, and the cases that contain it (`most`: ten or more). Without a case are only
-features no real file has (big-endian, other key modes, clefs 8 to 11), staff styles (`style.any`) and
+features no real file has (big-endian, other key modes, clefs 8 to 11) and
 files without any note (`file.no-notes`: the converter refuses blank scores on purpose).
 
 A case says what the music is. Where a switch or a record only changes the look (locked systems, a
