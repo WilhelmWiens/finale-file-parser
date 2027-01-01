@@ -10,6 +10,18 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2027-01-01 — DECIDED: endings, barlines, registers and rehearsal marks that are drawings
+
+- **Endings** (spec 7.4.6): a bracket drawn by hand is an `<ending>` only as one of a pair around a backward repeat, never from
+  its place alone. 15 files; 9 more have a stored ending prolonged by a drawn line. Four files stay as they were.
+- **`times`** is written at these repeats, because MuseScore 4.7.5 ignores endings when it counts the passes. Stored endings
+  with more than two passes still go without it (**OPEN**: the same would help them).
+- **Double barline inside a measure** (7.4.4): `<barline location="middle">` before the next note.
+- **Registers** (7.4.5): `<symbol>` with the SMuFL name, without `<accordion-registration>`, which MuseScore drops and which would
+  double the sign elsewhere.
+- **Framed numbers as articulations** (7.4.7) are rehearsal marks, like those drawn by expressions.
+- **Cyrillic letters in an articulation's shape** are read as letters. This replaces the `0` of 2026-12-26, which copied NotePad.
+
 ## 2027-01-01 — DECIDED: signs drawn with lines are read by their lines
 
 Breath marks, pick strokes, accents and strong accents that somebody drew instead of taking them from a font (spec 7.4.4), about 1,000
