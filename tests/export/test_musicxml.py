@@ -1328,6 +1328,19 @@ def test_distances_are_left_out_where_the_breaks_are_not_the_files_systems() -> 
     assert root.find("part/measure/print/system-layout") is None
 
 
+def test_offsets_stand_on_a_time_step_of_musescore() -> None:
+    from finale_file_parser.export.musicxml import _round_offsets
+
+    part = ET.fromstring(
+        "<part><measure><attributes><divisions>1024</divisions></attributes>"
+        "<direction><offset>178</offset></direction><direction><offset>-5</offset></direction>"
+        "</measure><measure><attributes><divisions>12</divisions></attributes>"
+        "<direction><offset>7</offset></direction></measure></part>"
+    )
+    _round_offsets(part)
+    assert [offset.text for offset in part.iter("offset")] == ["192", "0", "7"]
+
+
 def test_the_shortest_notes_have_their_value() -> None:
     """Without it MuseScore 4.7.5 takes them for whole bars and its saved score does not open."""
     for length, name in ((512, "512th"), (1024, "1024th")):

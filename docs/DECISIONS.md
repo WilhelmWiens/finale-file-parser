@@ -3226,3 +3226,9 @@ system's first staff, in EVPU, and the stored signs:
 
 - Hidden notes of these lengths were written without one (file 423). MuseScore 4.7.5 took them for whole bars and merged them into chords
   tied to themselves: the saved score crashed on opening and its playback never ended. NotePad writes `512th` and `1024th`.
+
+## 2027-01-01 — DECIDED: offsets stand on MuseScore's time steps
+
+- `<offset>` is rounded to a 480th of a quarter note where the divisions allow finer places (1/64 of a quarter at most is lost). MuseScore
+  4.7.5 rounds the place of a hairpin but not that of a text; with both between two steps the saved bar did not add up and the score was
+  "damaged" when opened again (file 590). NotePad has the text at the start of the bar.

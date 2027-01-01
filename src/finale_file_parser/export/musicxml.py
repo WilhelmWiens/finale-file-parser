@@ -1206,6 +1206,26 @@ def _append_part(
     if all(each.barlines_hidden for each in staves):
         _hide_barlines(element)
     _set_loudness(element)
+    _round_offsets(element)
+
+
+_TICKS = 480
+"""MuseScore's time steps in a quarter note."""
+
+
+def _round_offsets(part: ET.Element) -> None:
+    """Offsets on a time MuseScore has a step for (at most 1/64 of a quarter away).
+
+    It rounds the place of a hairpin but not that of a text. With both between two steps
+    its saved bar no longer adds up and the score is "damaged" (file 590).
+    """
+    step = 1
+    for measure in part.findall("measure"):
+        if divisions := measure.findtext("attributes/divisions"):
+            step = int(divisions) // math.gcd(int(divisions), _TICKS)
+        if step > 1:
+            for offset in measure.iterfind(".//offset"):
+                offset.text = str(round(int(offset.text or 0) / step) * step)
 
 
 _USUAL_VELOCITY = 64
