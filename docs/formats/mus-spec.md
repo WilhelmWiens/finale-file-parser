@@ -2303,7 +2303,7 @@ Kind layout, status partly. 7397 files. Record 12 bytes. Key: cmper = 65534 (doc
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
 | 0 | 2 | s16 | gracePercent | size of grace notes in percent (50 or 60) | NotePad `<defaults>`: 7,395 of 7,395 (NotePad writes it for cue notes as well), 7395 |
-| 8 | 2 | u16 | viewList | instrument list number of the view in use | record survey, 5167 |
+| 8 | 2 | u16 | viewList | instrument list number of the view in use | NotePad marks the staves that list leaves out as hidden (with the systems' own lists 2,496 of 2,540 marks in 802 files); 0 = the score's list, 65528 = special part extraction; not used where systems have lists, 5167 |
 
 2012 tag 37: layout changed, 3 word(s) followed by value (7368 files).
 
@@ -2952,7 +2952,7 @@ Kind layout, status partly. 1225 files. Record 10 bytes. Key: cmper1 = system nu
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | percent | size of the staff in percent | ETF spec; NotePad lyric height on such staves scales with it: 2,550 of 2,655 (control unscaled 61), 1225 |
+| 0 | 2 | u16 | percent | size of the staff in percent | ETF spec; NotePad lyric height on such staves scales with it: 2,550 of 2,655 (control unscaled 61); the distance to the next staff counts from the bottom line of the reduced staff, 1225 |
 
 A staff number can belong to a staff that is no longer in `IS`: extracted parts keep the records of the other staves. `SS` flag 0x0400 is set on every system with such records, and on 2 to 5 % of the others. 2012 tag 1040: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 1225 files).
 

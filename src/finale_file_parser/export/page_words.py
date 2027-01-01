@@ -49,8 +49,11 @@ def margins(page: PageGeometry, number: int) -> tuple[int, int, int, int]:
     return page.top, page.left, page.bottom, page.right
 
 
-def bar_starts(score: Score, lead: Callable[[int], float]) -> list[BarStart]:
+def bar_starts(score: Score, lead: Callable[[int], float], *, view: bool = False) -> list[BarStart]:
     """The bars of every staff on every page, by the systems the file stores.
+
+    With `view` only the staves the score's view shows. NotePad judges by the score's own list
+    whether a text stands over the music, and looks for its bar on the staves it shows.
 
     `lead(measure index)` is the room, in EVPU of the staff's own scale, that clef and signatures
     take at the start of a system. The room above a system shrinks with the page alone; its
@@ -74,7 +77,7 @@ def bar_starts(score: Score, lead: Callable[[int], float]) -> list[BarStart]:
         scale = reduction * system.percent / 100 * system.staff_height / _NOMINAL_STAFF
         end = firsts[index + 1] if index + 1 < len(firsts) else len(measures)
         bars = [i for i in range(start, end) if i not in folded]
-        tops = _staves(score, layout, system)
+        tops = _staves(score, layout, system, view=view)
         cursor -= (system.above_stored + system.top_stored) * reduction
         _, left, _, right = margins(page, number)
         x = left + system.left * scale
@@ -113,14 +116,13 @@ def _widths(bars: Sequence[Measure], line: float) -> list[float]:
     return [line / len(bars)] * len(bars)
 
 
-def _staves(score: Score, layout: Layout, system: SystemGeometry) -> list[tuple[int, int]]:
+def _staves(
+    score: Score, layout: Layout, system: SystemGeometry, *, view: bool
+) -> list[tuple[int, int]]:
     """`(part index, depth of its top line)` for each part the system shows."""
     index = {part.id: i for i, part in enumerate(score.parts)}
-    listed = [
-        (index[f"P{staff}"], top)
-        for staff, top in system.staff_tops or layout.staff_tops
-        if f"P{staff}" in index
-    ]
+    tops = layout.tops_of(system) if view else system.staff_tops or layout.staff_tops
+    listed = [(index[f"P{staff}"], top) for staff, top in tops if f"P{staff}" in index]
     if listed:
         return listed
     step = _NOMINAL_STAFF + (layout.staff_gap or _DEFAULT_GAP)

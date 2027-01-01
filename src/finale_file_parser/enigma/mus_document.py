@@ -2254,6 +2254,21 @@ def _listed_staves(rows: MusRows) -> list[int]:
     return []
 
 
+_VIEW_PREF = ("23", 65534)
+_VIEW_AT = 8
+
+
+def _view_tops(rows: MusRows, tag: str, slot: int) -> _Fields:
+    """`viewTops`: the instrument list the score's view shows, where that is not list 0. The word at
+    +8 of preference 23 names it; 65528 is Finale's special part extraction."""
+    pref = rows.others.get(_VIEW_PREF)
+    if pref is None or len(pref.payload) < _VIEW_AT + 2:
+        return {}
+    view = _u16(pref.payload, _VIEW_AT, rows.byte_order)
+    shown = rows.others.get((tag, view)) if view else None
+    return {"viewTops": _staff_tops(shown.payload, slot, rows.byte_order)} if shown else {}
+
+
 def _rows_others(
     rows: MusRows, frames: dict[int, tuple[int, int, int | None]], legacy_3x: bool = False
 ) -> list[Record]:
@@ -2340,10 +2355,11 @@ def _rows_others(
             gap = _staff_gap(record.payload, rows.byte_order)
             stack = _staff_stack(record.payload, rows.byte_order)
             if gap is not None or stack is not None:
-                gap_fields = {"gap": str(gap)} if gap is not None else {}
+                gap_fields: _Fields = {"gap": str(gap)} if gap is not None else {}
                 if stack is not None:
                     gap_fields["stack"] = str(stack)
                 gap_fields["tops"] = _staff_tops(record.payload, _IU_SLOT, rows.byte_order)
+                gap_fields |= _view_tops(rows, "Iu", _IU_SLOT)
                 out.append(Record(tag="staffGap", attrs=attrs, text="", fields=gap_fields))
             # List 0 is the score's own instrument list: the staves the score shows, in order.
             # The slot's first word is the staff, as in the 12-byte `IU` slots below. The order is
@@ -2541,7 +2557,8 @@ def _rows_others(
                                 "tops": _staff_tops(
                                     record.payload, _ROWS_INST_SLOT, rows.byte_order
                                 ),
-                            },
+                            }
+                            | _view_tops(rows, "IU", _ROWS_INST_SLOT),
                         )
                     )
             for inci in range(len(record.payload) // _ROWS_INST_SLOT):

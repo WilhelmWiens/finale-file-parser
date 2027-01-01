@@ -1338,6 +1338,17 @@ def test_a_reduced_system_keeps_its_distances_in_its_own_tenths() -> None:
     assert root.findtext("defaults/staff-layout/staff-distance") == "60"
 
 
+def test_a_reduced_last_staff_leaves_more_room_below() -> None:
+    def distance(percent: int) -> float:
+        first = SystemGeometry(first_measure=1, bottom_stored=-200, last_percent=percent)
+        root = _with_systems(
+            first, SystemGeometry(first_measure=2), SystemGeometry(first_measure=3)
+        )
+        return float(root.findtext("part/measure/print/system-layout/system-distance") or 0)
+
+    assert distance(75) - distance(100) == 10
+
+
 def test_systems_laid_out_anew_have_the_default_distances() -> None:
     root = _with_systems(
         SystemGeometry(first_measure=1, percent=50),

@@ -10,6 +10,20 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2027-01-01 — DECIDED: staves a system or the view leaves out are marked hidden (goal 3, round 24)
+
+- **Written:** `<staff-details print-object="no"/>` where a system starts that leaves a staff out, `"yes"` where it comes back.
+  The list is the system's own (`IU`/`Iu` n); where no system has one it is the list the view shows (preference 23, +8; 65528 is
+  the special part extraction). 2,496 of NotePad's 2,540 marks in 802 files are the same and 45 are extra, nearly all at systems
+  that are laid out anew. The staves and their music stay in the file, as the user decided on 2026-12-28.
+- **MuseScore 4.7.5** reads such a mark as "hide empty staves" for the whole score; staves with notes stay. The plugin sets each
+  system by itself.
+- **Distances:** the room between staves counts from the bottom line of the upper staff at its own size (`LP`), that between
+  systems from the last staff's. Staves of a view have the view's distances, all others the score's. Distances of shown staves
+  equal to NotePad's: 11,596 -> 12,273 of 14,352 in those files; systems 3,388 -> 3,456 of 4,220.
+- **No difference after all:** in 13 files (1869, 3323, 4692 and others) NotePad keeps the systems' reduction out of `<scaling>`
+  and writes it as staff sizes; on paper both are the same.
+
 ## 2027-01-01 — DECIDED: endings tell how often a repeat is played, and every ending has its pass
 
 Replaces the `times` rule of 2026-12-30 (jumps and endings) and widens the one of 2026-12-31 (printed numbers).

@@ -172,3 +172,11 @@ def test_a_positive_room_above_a_system_moves_it_up() -> None:
     score = _score(above_stored=77, top_stored=-62)
     first = bar_starts(score, lambda _: 0.0)[0]
     assert first.y == -15
+
+
+def test_a_view_shows_the_bars_of_its_staves_only() -> None:
+    score = _score()
+    assert score.layout is not None
+    score = replace(score, layout=replace(score.layout, view_tops=((2, 0),)))
+    assert {s.part for s in bar_starts(score, lambda _: 0)} == {0, 1}
+    assert {s.part for s in bar_starts(score, lambda _: 0, view=True)} == {1}

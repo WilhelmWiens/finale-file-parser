@@ -956,7 +956,11 @@ class Part:
 
     staff_gaps: tuple[tuple[int, int], ...] = ()
     """`(measure, EVPU)` for every system that shows the staff below another one: the room from the
-    bottom line of a full staff there to this staff, before any reduction."""
+    bottom line of that staff at its own size to this one, before any reduction of the system."""
+
+    staff_hidden: tuple[tuple[int, bool], ...] = ()
+    """`(measure, hidden)` wherever a system starts that shows the staff while the one before did
+    not, or the other way round; the first shows it unless it is listed."""
 
     clefs_hidden: bool = False
     barlines_hidden: bool = False
@@ -1075,6 +1079,9 @@ class SystemGeometry:
     """The staves this system shows, `(staff, EVPU of its top line below the system's origin)`,
     where the file lists them for this system; else `Layout.staff_tops` holds."""
 
+    last_percent: int = 100
+    """The size of the last staff this system shows, before the system's own reduction."""
+
     staff_height: int = 96
     """EVPU from the top line of a staff to its bottom line before any reduction (96 is the
     nominal staff; a file can set a smaller one, which shrinks everything drawn on it)."""
@@ -1161,6 +1168,14 @@ class Layout:
 
     staff_tops: tuple[tuple[int, int], ...] = ()
     """The same as `SystemGeometry.staff_tops` for every system without a list of its own."""
+
+    view_tops: tuple[tuple[int, int], ...] = ()
+    """The same for a score whose view shows a list of its own (Finale's special part extraction):
+    its staves are the ones printed. Empty where systems have lists, which then decide."""
+
+    def tops_of(self, system: SystemGeometry) -> tuple[tuple[int, int], ...]:
+        """The staves `system` shows and where they stand."""
+        return system.staff_tops or self.view_tops or self.staff_tops
 
     new_system: SystemGeometry | None = None
     """What the source gives a system it lays out anew."""
