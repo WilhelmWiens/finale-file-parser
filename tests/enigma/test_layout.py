@@ -422,6 +422,31 @@ def test_a_system_takes_its_top_and_its_bottom_margin() -> None:
     assert layout.page_starts == (8,)
 
 
+def test_a_negative_bottom_margin_gives_a_page_more_room() -> None:
+    # 400 a system: 3367 - 144 + 288 = 3511 holds 8, with the margin taken away it would be 7
+    systems = [
+        _rec(
+            "staffSystemSpec",
+            n,
+            firstMeasure=n,
+            nextMeasure=n + 1,
+            percent=100,
+            top=-100,
+            bottom=-300,
+        )
+        for n in range(1, 13)
+    ]
+    document = _document(
+        _page_record(top=-144, left=144, bottom=-288, right=-144),
+        _rec("pageSpec", 2, height=3367, width=2381, firstSystem=0, top=-144, bottom=-288),
+        _rec("staffGap", 0, stack=96),
+        *systems,
+    )
+    layout = read_layout(document)
+    assert layout is not None
+    assert layout.page_starts == (9,)
+
+
 def test_the_last_systems_stay_on_a_page_that_holds_their_stored_heights() -> None:
     # margins 10 and 300: 9 systems (2790) fit in 3079, 12 (3720) do not
     def starts(count: int) -> tuple[int, ...]:

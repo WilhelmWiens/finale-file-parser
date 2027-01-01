@@ -442,9 +442,12 @@ def _systems_per_page(
         # piece 3632, piece 5354): which staves it keeps is not stored, but NotePad puts one such
         # system on each page in every file whose systems Finale flows itself (14 of 14).
         return count or (1 if flowed else None)
-    # Each page is filled between its own margins, as they are stored for it.
-    top, _, bottom, _ = _margins(spec) if spec is not None else (page.top, 0, page.bottom, 0)
-    room = page.height - top - bottom
+    # Each page is filled between its own margins, as they are stored for it: the top one is
+    # negative, and a negative bottom one gives room below the page's text area.
+    if spec is not None:
+        room = page.height + _int(spec, "top") - _int(spec, "bottom")
+    else:
+        room = page.height - page.top - page.bottom
     used = 0.0
     count = 0
     for system in systems[first:]:

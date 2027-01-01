@@ -3236,9 +3236,12 @@ system's first staff, in EVPU, and the stored signs:
 ## 2027-01-01 — DECIDED: pages of 4.x and later files are filled by the spec's sum (7.8)
 
 - A page that leaves its first system to Finale takes systems while the sum of `- top - bottom - above + depth of the lowest staff`, each
-  times page percent, system percent and staff height / 96, fits between that page's own margins. Stored signs, no slack. This replaces the
+  times page percent, system percent and staff height / 96, fits between that page's own margins. Stored signs, no slack; a bottom margin
+  below zero gives more room (5115, 6919). This replaces the
   sum with "the larger of two gaps" and its slack of 1.0, and the special rule for the last systems, which the new sum contains.
-- **Evidence:** 822 files against NotePad: page starts right in 783 (773 before); 13 better, 3 worse (1134, 2257, 4829). A slack of 1.01 gives 779.
+- **Evidence:** 822 files against NotePad: page starts right in 784 (773 before). Over all files the breaks agree better in 111 and worse in 17, 14 after
+  the sign was kept. Not explained: 0655, 1132, 1134, 1135, 2257, 2270 (NotePad starts a page although one more line would fit),
+  4534, 5978, 6077 (it takes one line more than fits), 4829 and its copy 6888, 5532, 6956. A slack of 1.01 gives 779.
 
 ## 2027-01-01 — DECIDED: a triplet "in 2 dotted halves" of its value is a plain triplet
 
