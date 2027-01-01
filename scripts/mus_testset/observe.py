@@ -150,7 +150,8 @@ class _Part:
         side = element.get("location", "right")
         repeat = element.find("repeat")
         if repeat is not None:
-            self.once(f"m{measure} repeat {repeat.get('direction')}", "bar")
+            times = f" times {repeat.get('times')}" if repeat.get("times") else ""
+            self.once(f"m{measure} repeat {repeat.get('direction')}{times}", "bar")
         elif (style := element.findtext("bar-style") or "regular") != "regular":
             self.once(f"m{measure} {side} {style}", "bar")
         for ending in element.findall("ending"):

@@ -339,6 +339,9 @@ class Piece:
             "02": [-144, 144, 144, -144, 0, 0],
             "03": [0, 0, 18, 18, 0, 0],
             "04": [-72, -22, 1, 12, 0, 1],
+            # Word 1 to 3: the characters of the black, half and whole notehead. Without them
+            # NotePad writes no changed notehead.
+            "06": [1, 207, 250, 119, 87, 110],
             "09": [228, 197, 168, 244, 0 if number < 4 else 183, int(number > 5)],
             "13": [4, 1024, 75, -8, 0, 1],
             "14": [0, 3368, 85, 0, 12, 0],
@@ -362,6 +365,11 @@ class Piece:
         fonts = [0, 24, 0] * 4 + [1, 12, 0, 0, 18, 0, 1, 10, 0, 1, 10, 0]
         slots = 32 if number == 1 else 40 if number < 8 else 44
         options["24"] = (fonts + [1, 12, 0] * slots)[: slots * 3]
+        # The slots that hold signs of the music font, as real files have them; the noteheads
+        # are among them, and NotePad writes no changed notehead in a text font.
+        for slot in (*range(18, 28), 29, *range(34, 39)):
+            if slot < slots:
+                options["24"][3 * slot : 3 * slot + 3] = [0, 24, 0]
         if number > 1:
             options["79"] = [-72, 0, 1, 12, 0, 0]
             options["80"] = [-72, 0, 1, 12, 0, 0]
@@ -683,6 +691,8 @@ class Piece:
     def _entries(self) -> bytes:
         number = self.first_entry
         chain: list[tuple[Entry, int]] = []
+        links: dict[tuple[int, int], list[Entry]] = {}
+        """Finale links the entries of each layer of a staff into a list of its own."""
         holds: dict[tuple[int, int], dict[int, int]] = {}
         for frame, (place, entries) in enumerate(sorted(self.frames.items()), start=1):
             staff, measure, layer = place
@@ -692,9 +702,10 @@ class Piece:
                 chain.append((entry, measure))
                 for tag, words in entry.details.items():
                     self.detail(tag, entry.number >> 16, entry.number & 0xFFFF, *words)
+            links.setdefault((staff, layer), []).extend(entries)
             span = [*self.long(entries[0].number), *self.long(entries[-1].number), 0, 0]
             if start := self.frame_start[place]:
-                span = [*self.long(start), 0, 0, 0, 0, *span]
+                span = [*self.long(start), 0, 0, 0, 0x0800, *span]  # word 5 as in real files
             self.other("FR", frame, *span)
             holds.setdefault((staff, measure), {})[layer] = frame
         for entry in self.stale_entries:
@@ -702,10 +713,14 @@ class Piece:
             number += 1
             chain.append((entry, 1))
         self._holds(holds)
-        numbers = [0, *(entry.number for entry, _ in chain), 0]
+        links[0, 0] = self.stale_entries
+        around: dict[int, tuple[int, int]] = {}
+        for entries in links.values():
+            numbers = [0, *(entry.number for entry in entries), 0]
+            around.update((entry.number, (numbers[at], numbers[at + 2]))
+                          for at, entry in enumerate(entries))  # fmt: skip
         return b"".join(
-            self._slots(entry, numbers[at], numbers[at + 2], measure)
-            for at, (entry, measure) in enumerate(chain)
+            self._slots(entry, *around[entry.number], measure) for entry, measure in chain
         )
 
     def _holds(self, holds: dict[tuple[int, int], dict[int, int]]) -> None:
