@@ -586,7 +586,8 @@ class Piece:
             4096 + charset if font == 0 else charset,
             size,
         )
-        names = [n for bit, n in ((1, b"bold"), (2, b"italic")) if style & bit] or [b"plain"]
+        known = ((1, b"bold"), (2, b"italic"), (4, b"underline"))
+        names = [n for bit, n in known if style & bit] or [b"plain"]
         return opening + b"".join(b"^efx(%s)" % n for n in names)
 
     def block(

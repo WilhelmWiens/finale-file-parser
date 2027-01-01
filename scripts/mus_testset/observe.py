@@ -45,11 +45,12 @@ def _attributes(element: ET.Element, *names: str) -> str:
 
 
 def _style(element: ET.Element | None) -> str:
-    """`bold`, `italic`, both or nothing."""
+    """`bold`, `italic`, `underline`, several or nothing."""
     if element is None:
         return ""
     values = (element.get("font-weight"), element.get("font-style"))
-    return " ".join(v for v in values if v in ("bold", "italic"))
+    shown = [v for v in values if v in ("bold", "italic")]
+    return " ".join(shown + ["underline"] * bool(element.get("underline")))
 
 
 class _Part:
@@ -371,7 +372,8 @@ def observe(xml: bytes) -> Facts:
         words = _words(" ".join(w.text or "" for w in credit.findall("credit-words")))
         if words:
             facts["credit"].append(f"page {credit.get('page', '1')} {words}")
-            if style := _style(credit.find("credit-words")):
-                facts["style"].append(f"{words}: {style}")
+            for piece in credit.findall("credit-words"):
+                if style := _style(piece):
+                    facts["style"].append(f"{_words(piece.text)}: {style}")
     _breaks(root, facts)
     return {kind: sorted(lines) for kind, lines in facts.items() if lines}

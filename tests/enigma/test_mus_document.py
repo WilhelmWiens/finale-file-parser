@@ -1278,12 +1278,12 @@ def test_the_copyright_insert_is_an_empty_word_when_file_info_has_none() -> None
         fonts=1,
         raw="^\u2026\x01\x01\x01\x03^\u2039 Verlag Musterton",
     )
-    assert adapter._filled(block, {}) == "Verlag Musterton"
-    assert adapter._filled(block, {"copyright": "Mein Verlag"}) == "Mein Verlag Verlag Musterton"
+    assert adapter._filled(block, {})[0] == "Verlag Musterton"
+    assert adapter._filled(block, {"copyright": "Mein Verlag"})[0] == "Mein Verlag Verlag Musterton"
     alone = adapter._PageBlock(
         body="", literal=False, size=10, align=0x28, x=0, fonts=1, raw="^\u2039"
     )
-    assert adapter._filled(alone, {}) == ""
+    assert adapter._filled(alone, {})[0] == ""
 
 
 def test_cp1251_words_among_latin_words_are_cyrillic() -> None:

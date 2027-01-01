@@ -29,6 +29,7 @@ from finale_file_parser.ir import (
     Score,
     SlurEnd,
     SystemGeometry,
+    TextRun,
     TimeSignature,
     TupletMark,
     Voice,
@@ -768,6 +769,26 @@ def test_velocity_is_not_exported() -> None:
     assert root.find(".//sound") is None
 
 
+def test_words_that_change_their_style_are_several_words() -> None:
+    runs = (TextRun("Lento ", bold=True), TextRun("ma non ", size=9), TextRun("troppo", size=12))
+    mark = _expr(text="Lento ma non troppo", category="", marking=None, runs=runs)
+    kinds = _tree(_score(_note(), expressions=(mark,))).findall(
+        "part/measure/direction/direction-type"
+    )
+    assert [[(w.text, w.get("font-weight")) for w in kind] for kind in kinds] == [
+        [("Lento ", "bold"), ("ma non troppo", None)]
+    ]
+
+
+def test_words_changed_after_their_runs_were_read_have_one_style() -> None:
+    runs = (TextRun("Lento ", bold=True), TextRun("ma"))
+    mark = _expr(text="Lento", category="", marking=None, bold=True, underline=True, runs=runs)
+    (words,) = _tree(_score(_note(), expressions=(mark,))).findall(
+        "part/measure/direction/direction-type/words"
+    )
+    assert (words.text, words.attrib) == ("Lento", {"font-weight": "bold", "underline": "1"})
+
+
 def test_a_rehearsal_mark_is_not_words() -> None:
     """`<rehearsal>` and `<words>` are different elements and consumers treat
     them differently -- a rehearsal mark is a navigation target."""
@@ -1382,6 +1403,22 @@ def test_layout_on_repeats_a_later_page_block_with_its_page_number() -> None:
     # NotePad types a block with the page-number insert, and only that one
     types = [c.findtext("credit-type") for c in _tree(score).findall("./credit")]
     assert types == [None, "page number"]
+
+
+def test_page_text_states_the_size_of_every_piece() -> None:
+    score = _laid_out_score()
+    assert score.layout is not None
+    runs = (TextRun("Seite ", size=12, bold=True), TextRun("{page}", size=18, underline=True))
+    head = PageText(text="Seite {page}", x=0, y=10, size=12, align="left", bottom=True, runs=runs)
+    score = replace(score, layout=replace(score.layout, page_text=(head,)))
+    first, second = _tree(score).findall("./credit[@page='1']/credit-words")
+    assert (first.text, first.get("font-weight"), first.get("underline")) == (
+        "Seite ",
+        "bold",
+        None,
+    )
+    assert (second.text, second.get("underline"), second.get("default-x")) == ("1", "1", None)
+    assert float(second.get("font-size", "")) == 1.5 * float(first.get("font-size", ""))
 
 
 def _grand(*, one_part: bool = True) -> Score:

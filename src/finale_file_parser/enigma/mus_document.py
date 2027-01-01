@@ -113,10 +113,10 @@ from finale_file_parser.enigma.text_fonts import (
     read_run,
     remap_cyrillic_fonts,
 )
-from finale_file_parser.enigma.text_style import TextStyle, style_of_bits, text_style
+from finale_file_parser.enigma.text_style import TextStyle, style_of_bits, text_runs, text_style
 from finale_file_parser.enigma.timesig import TimeSignature
 from finale_file_parser.formats.dynamics import dynamic_for
-from finale_file_parser.ir import MetronomeMark
+from finale_file_parser.ir import MetronomeMark, TextRun
 from finale_file_parser.version import mus as mus_header
 
 __all__ = ["UNTRANSLATED", "read_mus_document"]
@@ -1492,11 +1492,12 @@ sits in a centred 10-point footer block (`^\u2026 ^\u2020 ^\u201e` set its font,
 ` Verlag Musterton` and NotePad's credit is that text, the empty insert as nothing."""
 
 
-def _filled(block: _PageBlock, info: dict[str, str]) -> str:
-    """The block's words, with the File Info inserts it holds replaced; "" if one is unknown."""
+def _filled(block: _PageBlock, info: dict[str, str]) -> tuple[str, str]:
+    """The block's words and markup, with the File Info inserts it holds replaced; no words if one
+    is unknown."""
     marked = [insert for insert in _INSERTS if insert in block.raw]
     if not marked:
-        return block.body
+        return block.body, block.raw
     raw = block.raw
     for insert in marked:
         if not info.get(_INSERTS[insert]):
@@ -1504,9 +1505,22 @@ def _filled(block: _PageBlock, info: dict[str, str]) -> str:
                 # An empty copyright is an empty insert: the block's other words stay.
                 raw = raw.replace(insert, "")
                 continue
-            return ""
+            return "", raw
         raw = raw.replace(insert, info[_INSERTS[insert]])
-    return " ".join(plain_text(raw).split())
+    return " ".join(plain_text(raw).split()), raw
+
+
+def _run_records(runs: tuple[TextRun, ...]) -> tuple[Record, ...]:
+    return tuple(
+        Record(
+            tag="textRun",
+            attrs={},
+            text=run.text,
+            fields={"size": str(run.size)}
+            | {name: "1" for name in TextStyle._fields if getattr(run, name)},
+        )
+        for run in runs
+    )
 
 
 def _credit_records(
@@ -1520,7 +1534,7 @@ def _credit_records(
     """
     out = []
     for index, block in enumerate(blocks):
-        text = _filled(block, info)
+        text, raw = _filled(block, info)
         if not text or "^" in text:
             continue
         out.append(
@@ -1545,7 +1559,12 @@ def _credit_records(
                     else {}
                 )
                 | ({"baseline": "1"} if block.baseline else {})
-                | {name: "1" for name, on in block.style._asdict().items() if on},
+                | {name: "1" for name, on in block.style._asdict().items() if on}
+                | (
+                    {"runs": _run_records(runs)}
+                    if (runs := text_runs(raw, text, size=block.size or _DEFAULT_CREDIT_SIZE))
+                    else {}
+                ),
             )
         )
     return out

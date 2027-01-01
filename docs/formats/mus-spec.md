@@ -1135,21 +1135,21 @@ Kind music, status partly. 7397 files. Record 36 to 72 (usually 36) bytes. Key: 
 | 4 | 2 | u16 | flags2 | a flag word, not a font: the high byte is 0 in 3.x, 0x07 in 2000, 0x67 in 2001-2003, 0x77 from 2004, 0x17 in a few; bits not known [not fully known] | values by release |
 | 6 | 2 | u16 | noteheadFont | FN number of the staff's own notehead font; used where offset 10 has 0x20 | names a font of the file wherever it is set: a percussion font on percussion staves, the music font on pitched ones |
 | 8 | 2 | u16 | flag | staff flags; bits not listed [not fully known] | ETF spec |
-| 10 | 2 | u16 | flag2 | 0x2000 percussion notation: the notes are unpitched, map in DS; 0x20 own notehead font (offset 6); 0x0200 tablature staff; other bits not known [not fully known] | NotePad: set on all 40 parts with unpitched notes and on none of about 19,800 others; 0x0200: seen in NotePad 2012 on made files (2001, 2005) |
+| 10 | 2 | u16 | flag2 | 0x2000 percussion notation: the notes are unpitched, map in DS; 0x20 own notehead font (offset 6); 0x0200 tablature staff (21 staves in 6 files, all unused: not in the staff list of the score); other bits not known [not fully known] | NotePad: set on all 40 parts with unpitched notes and on none of about 19,800 others; 0x0200: seen in NotePad 2012 on made files (2001, 2005) |
 | 12 | 1 | u8 | defaultClef | clef index in force before the first frame hold | converter |
 | 13 | 1 | u8 | clefAlt | second clef index, used with bit 15 of the transposition word | converter |
-| 14 | 2 | u16 | topLines | custom top staff lines [not fully known] | ETF spec; NotePad staff-lines |
-| 16 | 2 | u16 | botLines | number of staff lines (5 = normal) | ETF spec |
+| 14 | 2 | u16 | topLines | 0: botLines is the number of lines; 1: botLines is a mask of the lines drawn | NotePad 2012 on made files (2001): masks 0, 4, 10, 0x20, 0x404, 0x8000 and counts 0 to 6; no file has another value |
+| 16 | 2 | u16 | botLines | number of lines, drawn from the top line down (5 = normal), or with topLines 1 a mask, bit 0 the top line: 4 the middle line, 10 the second and fourth | as topLines; file 6772 has 10 and NotePad writes 2 lines |
 | 18 | 2 | s16 | topBarlineOffset | top barline offset | ETF spec |
 | 20 | 2 | u16 | transposition | bits 0-5 key alteration, bits 6-11 diatonic interval (both 6-bit signed), bit 15 = change to clef +13 [not fully known] | converter |
-| 22 | 2 | u16 | visibility | 0x0001 staff ignores the key signature (3.x); 0x0010 no time signature; 0x0020 no key signature; 0x0100 name not printed; 0x0200 text repeats not shown; 0x0800 marks placed on every staff not shown; 0x0400 no measure numbers; 0x4000 floating time; 0x8000 floating key; 0x0002 no chord symbols (no file has it); 0x0004 the staff is not drawn; 0x0008 no clefs; 0x0040 repeat barlines drawn as plain ones; 0x0080 no barlines but those of repeats; 0x1000, 0x2000 not known (335 and 820 staves): no effect on clef, signatures, notes, chords, lyrics, repeats, endings or marks [not fully known] | NotePad on 21,454 staves: key hidden 79 of 79 explained by 0x01 and 0x20; time shown on 0 of 61 staves with 0x10; name hidden on 2,530 of 2,794 with 0x0100; measure numbering none on 6,904 staves, all with 0x0400; copied unchanged into 2012 on 21,408 of 21,413; 0x0002 to 0x0080, 0x1000 and 0x2000: seen in NotePad 2012 on made files (2001, 2005) with one bit per staff, 7397 |
+| 22 | 2 | u16 | visibility | 0x0001 staff ignores the key signature: its notes count from C; 0x0010 no time signature; 0x0020 no key signature; 0x0100 name not printed; 0x0200 text repeats not shown; 0x0800 marks placed on every staff not shown; 0x0400 no measure numbers; 0x4000 floating time; 0x8000 floating key; 0x0002 no chord symbols (no file has it); 0x0004 the staff is not drawn; 0x0008 no clefs; 0x0040 repeat barlines drawn as plain ones; 0x0080 no barlines but those of repeats; 0x1000, 0x2000 not known (335 and 820 staves): no effect on clef, signatures, notes, chords, lyrics, repeats, endings or marks [not fully known] | NotePad on 21,454 staves: key hidden 79 of 79 explained by 0x01 and 0x20; time shown on 0 of 61 staves with 0x10; name hidden on 2,530 of 2,794 with 0x0100; measure numbering none on 6,904 staves, all with 0x0400; copied unchanged into 2012 on 21,408 of 21,413; 0x0002 to 0x0080, 0x1000 and 0x2000: seen in NotePad 2012 on made files (2001, 2005) with one bit per staff, 7397 |
 | 24 | 2 | u16 | dwRest | double-whole and whole rest position, two signed bytes, staff steps [not fully known] | ETF spec |
 | 26 | 2 | u16 | otherRest | other rest positions, two signed bytes, staff steps [not fully known] | ETF spec |
 | 28 | 2 | s16 | stemReversal | stem reversal line, staff steps from top line | ETF spec |
 | 30 | 2 | u16 | fullName | text block number of the full name; 0 none | converter; ETF spec, 197 |
 | 32 | 2 | u16 | abbrvName | text block number of the abbreviated name; 0 none | converter; ETF spec |
 
-36 bytes up to 2002, 72 bytes from 2003 on (bytes 36-71 not known; words 17 to 22 are mostly -517, 1536, 0, 0, 0, 9247, and with zeros NotePad drops beams and hides rests). botLines 4 with topLines 1 is a one-line staff (NotePad staff-lines 1: 76 of 77). 2012 tag 231: layout changed, 16 word(s) followed by value (7368 files).
+36 bytes up to 2002, 72 bytes from 2003 on (bytes 36-71 not known; words 17 to 22 are mostly -517, 1536, 0, 0, 0, 9247, and with zeros NotePad drops beams and hides rests). botLines 4 with topLines 1 is a one-line staff (NotePad staff-lines 1: 76 of 77), botLines 10 one of two lines (6772). 2012 tag 231: layout changed, 16 word(s) followed by value (7368 files).
 
 #### `MS` (others): measure spec
 
@@ -1269,7 +1269,7 @@ Kind music, status partly. 7361 files. Record 12 to 108 (usually 24) bytes. Key:
 | 0 | 1 | u8 | fontNumber | FN number (low byte of the word) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003] | exists in FN: 209,561 of 209,561 |
 | 1 | 1 | u8 | fontSize | point size (high byte of the word) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003] | NotePad font-size = this times the page reduction (12 to 10.2, 14 to 11.9, 16 to 13.6 on 85 % pages) |
 | 0 | 2 | u16 | text | number of the text block TX with the words [versions 2004, 2004b, 2005, 2006] | converter; 2012 copy |
-| 2 | 2 | u16 | style | bit 0 bold, bit 1 italic, inferred: bit 2 underline, 0x40 fixed size (`absolute` of the named form) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003; not fully known] | NotePad font-weight 21,128 of 21,155, font-style 21,155 of 21,155 |
+| 2 | 2 | u16 | style | bit 0 bold, bit 1 italic, bit 2 underline, inferred: 0x40 fixed size (`absolute` of the named form) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003; not fully known] | NotePad font-weight 21,128 of 21,155, font-style 21,155 of 21,155 |
 | 4 | 2 | u16 | value | playback value; meaning by the playback type. A text that is only `#` prints this number (2 files) | NotePad tempo 944 of 945, dynamics (value / 0.9) 7,330 of 7,449 |
 | 6 | 2 | u16 | aux | tempo: beat length in EDU (1024 = quarter) | NotePad tempo = value * aux / 1024: 944 of 945 |
 | 10 | 1 | u8 | playType | 0 none, 1 tempo, 2 key velocity, 3 transposition in semitones, 0xB0 controller, 0xC0 program change, 0xD0 channel pressure, 0xE0 pitch wheel; 4, 7 and 14 not known [not fully known] | NotePad tempo and dynamics as above; value 12 or -12 on octave signs, 45 / 48 on pizz. and arco |
@@ -1889,10 +1889,10 @@ Kind music, status partly. 277 files. Record 10 to 4710 (usually 20) bytes. Key:
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | position | place in the measure, EDU [repeats every 10] | order and range |
 | 4 | 2 | u16 | status | MIDI status: 0xB0 controller, 0xC0 program, 0xD0 pressure, 0xE0 pitch wheel; 0x80B0 in 8 files not known [repeats every 10; not fully known] | values only |
-| 6 | 2 | u16 | controller | controller number (7 volume, 64 pedal, 5, 6, 100, 101) [repeats every 10] | values only |
+| 6 | 2 | u16 | controller | controller number (7 volume, 64 pedal, 5, 6, 100, 101); with status 0xC0 the program, from 0 [repeats every 10] | values only |
 | 8 | 2 | u16 | value | 0 to 127 [repeats every 10] | range |
 
-NotePad writes none of it to MusicXML, so the meaning rests on the values (MIDI numbers) and on the ETF name. Contents: volume (controller 7) in 273 files, as curves in 172 and one value per staff in 101; pitch wheel off centre in 20; pedal (64) in 3; program changes in 14: at the start of measure 1 (11), in every measure (7185, 7186), inside the piece (5188). 2012 tag 1054: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 277 files).
+NotePad writes none of it to MusicXML, so the meaning rests on the values (MIDI numbers) and on the ETF name. Contents: volume (controller 7) in 273 files, as curves in 172 and one value per staff in 101; pitch wheel off centre in 20; pedal (64) in 3; program changes in 14: at the start of measure 1 (11), in every measure (7185, 7186), inside the piece (5188, the only ones exported). 2012 tag 1054: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 277 files).
 
 #### `io` (others): second staff list, parts
 
@@ -2817,7 +2817,7 @@ Kind layout, status decoded. 1186 files. Record 10 to 60 (usually 10) bytes. Key
 | 2 | 2 | s16 | x | offset from the measure left, EVPU [repeats every 10] | converter; ETF spec |
 | 4 | 2 | s16 | y | offset from the measure top, EVPU [repeats every 10] | converter; ETF spec |
 
-2012 tag 1056: layout changed, 6 word(s) followed by value (1185 files).
+The records count only where the measure has `MS` +10 bit 0x0100; the others (680 of 3,488 rows, 528 files) are left over and NotePad prints none. 2012 tag 1056: layout changed, 6 word(s) followed by value (1185 files).
 
 #### `XA` (details): baseline above the staff
 
@@ -3531,11 +3531,11 @@ only where an assignment names them. Entry counts include entries no frame reach
 
 | class | rows |
 |---|---|
-| exported | 194 |
-| exported in part | 19 |
-| (a) no MusicXML form, or only a link between records | 23 |
-| (b) meaning not known | 37 |
-| (c) playback detail MuseScore ignores | 25 |
+| exported | 196 |
+| exported in part | 18 |
+| (a) no MusicXML form, or only a link between records | 24 |
+| (b) meaning not known | 36 |
+| (c) playback detail MuseScore ignores | 24 |
 | (d) layout or look, goal 3 | 81 |
 | (e) MISSING | 0 |
 
@@ -3557,16 +3557,16 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `IS` (others) | noteheadFont (+6) | 47 | d | which heads a font has |
 | `IS` (others) | flag (+8), bits 0x2 (1), 0x100 (197), 0x200 (219), 0x400 (222), 0x800 (2398), 0x1000 (2188) | 2398 | b | staff flags |
 | `IS` (others) | flag2 (+10), bits 0x1 (11), 0x100 (98), 0x1000 (1), 0x4000 (6) | 98 | b | meaning not known |
-| `IS` (others) | flag2 (+10), bit 0x200 | 6 | b | tablature is not read |
+| `IS` (others) | flag2 (+10), bit 0x200 | 6 | a | tablature; 21 staves, none in the staff list, so nothing to export |
 | `IS` (others) | flag2 (+10), bit 0x20 | 42 | d | own notehead font |
 | `IS` (others) | flag2 (+10), bit 0x2000 | 127 | yes | percussion: `unpitched` |
 | `IS` (others) | defaultClef (+12) | 4423 | yes | `clef` |
 | `IS` (others) | clefAlt (+13) | 2049 | yes | `clef` |
-| `IS` (others) | topLines (+14) | 894 | part | one-line staff: `staff-lines` |
-| `IS` (others) | botLines (+16) | 899 | part | one-line staff: `staff-lines` |
+| `IS` (others) | topLines (+14) | 894 | yes | `staff-lines` |
+| `IS` (others) | botLines (+16) | 899 | yes | `staff-lines` |
 | `IS` (others) | topBarlineOffset (+18) | 889 | d | placement or look |
 | `IS` (others) | transposition (+20) | 3301 | yes | `transpose`, written pitch |
-| `IS` (others) | visibility (+22), bit 0x1 | 845 | yes | `key` (3.x) |
+| `IS` (others) | visibility (+22), bit 0x1 | 845 | yes | `key`, pitch |
 | `IS` (others) | visibility (+22), bits 0x1000 (568), 0x2000 (909) | 909 | b | no effect seen |
 | `IS` (others) | visibility (+22), bit 0x4 | 33 | d | the staff is not drawn; one exported staff has it |
 | `IS` (others) | visibility (+22), bit 0x8 | 795 | yes | `clef print-object="no"`; 25 files have it on an exported staff |
@@ -3639,7 +3639,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `DT` (others) | fontNumber (+0) | 4464 | part | decides words / dynamic / sign; the font itself is layout |
 | `DT` (others) | fontSize (+1) | 4492 | d | text size |
 | `DT` (others) | text (+0) | 896 | yes | `words`, `dynamics`, `rehearsal` |
-| `DT` (others) | style (+2) | 3612 | yes | `font-weight`, `font-style`; underline not |
+| `DT` (others) | style (+2) | 3612 | yes | `font-weight`, `font-style`, `underline` |
 | `DT` (others) | value (+4) | 3882 | part | `sound` for the playback types of 7.9 |
 | `DT` (others) | aux (+6) | 2873 | yes | `sound tempo` |
 | `DT` (others) | playType (+10) | 3524 | part | `sound`; controller, pressure, wheel not written (c) |
@@ -3840,7 +3840,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `ac` (details) | velocity (+8) | 264 | yes | `note dynamics`, `cue` |
 | `IO` (others) | staff (+0) | 1 | b | which marking uses the list |
 | `ME` (details) | position (+0) | 186 | c | continuous MIDI data |
-| `ME` (details) | status (+4) | 172 | c | continuous MIDI data |
+| `ME` (details) | status (+4) | 172 | part | program change inside the piece: `sound/midi-instrument`; the rest is playback MuseScore ignores |
 | `ME` (details) | controller (+6) | 191 | c | continuous MIDI data |
 | `ME` (details) | value (+8) | 203 | c | continuous MIDI data |
 | `io` (others) | staff (+0) | 9 | b | which marking uses the list |

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from finale_file_parser.enigma.document import EnigmaDocument, field_int
 from finale_file_parser.enigma.text import plain_text, text_block
-from finale_file_parser.enigma.text_style import text_style
+from finale_file_parser.enigma.text_style import text_runs, text_style
 from finale_file_parser.ir import Expression
 
 __all__ = ["measure_texts_by_staff"]
@@ -39,6 +39,11 @@ def measure_texts_by_staff(
         if text:
             style = text_style(markup or "")
             out.setdefault((staff, measure), []).append(
-                Expression(text=text, category=CATEGORY, bold=style.bold, italic=style.italic)
+                Expression(
+                    text=text,
+                    category=CATEGORY,
+                    runs=text_runs(markup or "", text),
+                    **style._asdict(),
+                )
             )
     return {key: tuple(items) for key, items in out.items()}

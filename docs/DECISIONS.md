@@ -10,6 +10,28 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2027-01-01 — DECIDED: a text is written in the pieces it is styled in, and underlined
+
+`<words>` and `<credit-words>` become one element for each stretch of one style (bold, italic, underlined; in a credit also the size).
+MuseScore 4.7.5 reads both and `underline="1"`. Each piece of a credit states its size, as MuseScore carries the one before on. NotePad
+writes the same pieces in every file with a change of style but one (6652, whose text we do not show). Fonts are not written.
+
+## 2027-01-01 — DECIDED: left-overs in the records are not exported
+
+An `mt` row counts only where `MS` +10 has 0x0100 (680 of 3,488 lack it; 11 files show the difference, NotePad agrees in all). An entry
+whose `prev` is 0 though another entry's `next` leads to it is no head of a chain: it follows that entry (NotePad agrees in 7188, 0107).
+
+## 2027-01-01 — DECIDED: staves without the key, with any number of lines, and sound changes of the MIDI tool
+
+`IS` +22 bit 0 (the staff ignores the key) holds in all releases, not only 3.x. `topLines` 1 makes `botLines` a mask of the lines, 0 their
+number. A program event in `ME` after the first measure becomes `<sound><midi-instrument>`; MuseScore 4.7.5 ignores it.
+
+## 2027-01-01 — DECIDED: gaps looked at and left
+
+Tablature staves (21 in 6 files) are in no staff list and hold no music. NotePad splits a two-staff part into two in 11 files and joins one
+in 2; no byte explains it (only a hint: an upper staff with nothing but an abbreviated name, 5 of 6), and the notes are equal. A tie
+with both a start and an end bit across a rest (1749) is written as stored.
+
 ## 2027-01-01 — DECIDED: signs drawn with lines are read by their lines
 
 Breath marks, pick strokes, accents and strong accents that somebody drew instead of taking them from a font (spec 7.4.4), about 1,000

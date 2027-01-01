@@ -547,6 +547,21 @@ def text_styles(s: Sheet) -> None:
              "fett: bold", "schr\u00e4g: italic")  # fmt: skip
 
 
+@case(since=2, measures=2)
+def styles_inside_a_text(s: Sheet) -> None:
+    """Underlined words, and a text on the page whose style changes on the way."""
+    s.piece.expression(1, b"betont", style=4)
+    s.text_mark((1, 1, 0), 1)
+    plain, bold = s.piece.markup(1, 12), s.piece.markup(1, 12, style=1)
+    s.piece.block(1, b"Worte: " + bold + b"Erika " + plain + b"Muster")
+    s.piece.other("pT", 1, 1, 0, 0, 1, 1, 0x28, 0, 0, 0, 0, 0, 0)
+    s.play(1, 1, "C5:1")
+    s.play(1, 2, "D5:1")
+    s.expect("words", "m1.s1@0 betont")
+    s.expect("credit", "page 1 Worte: Erika Muster")
+    s.expect("style", "betont: underline", "Erika: bold")
+
+
 @case(measures=3)
 def rehearsal_marks(s: Sheet) -> None:
     """Letters and numbers in a frame (`De`), and framed words."""
