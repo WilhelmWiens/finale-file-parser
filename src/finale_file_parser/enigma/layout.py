@@ -20,6 +20,7 @@ __all__ = [
     "multi_rests",
     "read_layout",
     "staff_sizes",
+    "system_numbers",
     "system_ranges",
 ]
 
@@ -550,6 +551,17 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
         page_text=texts,
         staff_tops=_staff_tops(gaps[0]) if gaps else (),
     )
+
+
+def system_numbers(document: EnigmaDocument, layout: Layout) -> dict[int, int]:
+    """The number of the system each measure stands in, as far as the file fixes the systems."""
+    ranges = layout.flow or system_ranges(layout.systems, measure_spaces(document), layout.page)
+    last = max(measure_spaces(document), default=0)
+    out: dict[int, int] = {}
+    for number, (start, end) in enumerate(ranges, 1):
+        if start:
+            out.update(dict.fromkeys(range(start, end or last + 1), number))
+    return out
 
 
 def staff_sizes(

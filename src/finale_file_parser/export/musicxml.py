@@ -2556,6 +2556,10 @@ def _append_lyric(note: ET.Element, lyric: Lyric) -> None:
     element = ET.SubElement(note, "lyric", number=str(lyric.number))
     if lyric.hidden:
         element.set("print-object", "no")
+    if lyric.y is not None:
+        element.set("default-y", _number(lyric.y))
+        if lyric.y > 0:
+            element.set("placement", "above")
     if lyric.offset_x:
         element.set("relative-x", str(lyric.offset_x))
     if lyric.text:

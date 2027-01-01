@@ -102,6 +102,9 @@ class Lyric:
     line: int = 0
     """0 for the verse's own line; 1, 2 ... for further lines of the same verse under this note."""
 
+    track: tuple[str, int] = ("", 0)
+    """`kind` and `number` as stored, whatever number it is shown with."""
+
     style: TextStyle = TextStyle()
     """How the verse is set."""
 
@@ -227,6 +230,19 @@ def with_extension_ends(
     }
 
 
+def lyric_heights(document: EnigmaDocument) -> dict[tuple[tuple[str, int], int, int], int]:
+    """The stored heights by `Lyric.track`, system and staff; 0 stands for all of them."""
+    return {
+        (
+            (kind.value, field_int(record.attrs.get("inci")) or 0),
+            field_int(record.attrs.get("cmper1")) or 0,
+            field_int(record.attrs.get("cmper2")) or 0,
+        ): field_int(record.fields.get("y")) or 0
+        for kind in LyricKind
+        for record in document.details.of_tag(f"{kind.value}Height")
+    }
+
+
 _Verses = dict[tuple[LyricKind, int], tuple[tuple[tuple[str, bool], ...], TextStyle]]
 """The syllables of each verse and how it is set."""
 
@@ -264,6 +280,7 @@ def _resolve(
             field_int(record.fields.get("horzOff")) or 0,
             field_int(record.fields.get("vertOff")) or 0,
         ),
+        track=(kind.value, number),
         style=style,
     )
 

@@ -2627,6 +2627,23 @@ def _rows_others(
     return out
 
 
+_LYRIC_HEIGHTS = {"\x80": "verse", "\x90": "chorus", "\xa0": "section"}
+_LYRIC_HEIGHTS_35 = {"Bv": "verse", "Bc": "chorus", "Bs": "section"}
+_LYRIC_HEIGHT_SLOT = 10
+
+
+def _lyric_heights(tag: str, payload: bytes, order: ByteOrder) -> Iterator[tuple[str, int, int]]:
+    """The lines of lyrics a record gives a height, as kind, number and height: one
+    in the tags 0x80nn, 0x90nn
+    and 0xA0nn, all of a kind in `Bv`, `Bc` and `Bs` of 3.5."""
+    if tag in _LYRIC_HEIGHTS_35:
+        for slot in range(len(payload) // _LYRIC_HEIGHT_SLOT):
+            height = _i16(payload, slot * _LYRIC_HEIGHT_SLOT, order)
+            yield _LYRIC_HEIGHTS_35[tag], slot + 1, height
+    elif tag[0] in _LYRIC_HEIGHTS and len(payload) >= 2:  # noqa: PLR2004
+        yield _LYRIC_HEIGHTS[tag[0]], ord(tag[1]), _i16(payload, 0, order)
+
+
 def _rows_details(
     rows: MusRows,
     dropped: set[int],
@@ -2651,6 +2668,9 @@ def _rows_details(
             attrs = {"cmper1": str(cmper1), "cmper2": str(cmper2)}
             percent = str(_u16(record.payload, 0, rows.byte_order))
             out.append(Record(tag="staffSize", attrs=attrs, text="", fields={"percent": percent}))
+        for kind, number, height in _lyric_heights(tag, record.payload, rows.byte_order):
+            attrs = {"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(number)}
+            out.append(Record(tag=f"{kind}Height", attrs=attrs, text="", fields={"y": str(height)}))
         if tag != "GF":
             continue
         if measures and cmper2 not in measures:

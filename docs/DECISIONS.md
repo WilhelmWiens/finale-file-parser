@@ -3261,6 +3261,14 @@ system's first staff, in EVPU, and the stored signs:
   Equal in 56 of 66 such files of 400; the others change size on pages Finale had not laid out.
 - MuseScore ignores the element; the plugin sets the size on the staff.
 
+## 2027-01-01 — DECIDED: every syllable says its height (`default-y`)
+
+- The stored heights of its verse, chorus or section for the document, the staff and the staff in one system (0x80nn, 0x90nn, 0xA0nn; `Bv`,
+  `Bc`, `Bs` in 3.5) plus the syllable's own shift: (sum - 48) x staff percent / 240 tenths from the top line. Above
+  the staff with `placement="above"`, as NotePad. 400 files against NotePad:
+  19,667 of 20,355 syllables found in both, all others but 2 in files 3323 and 2235 (not explained).
+- MuseScore spaces verses by the height of the font, whatever the file says; the plugin sets its verse spacing from these heights.
+
 ## 2027-01-01 — DECIDED: an unnamed page starts at the first system that was not laid out
 
 - A page spec with first system 0 is a page Finale had not laid out yet. The systems of such pages store no first measure either, so the page

@@ -2632,9 +2632,9 @@ Kind layout, status partly. 6649 files. Record 10 bytes. Key: tag low byte = cho
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | s16 | y | baseline from the top staff line, EVPU, negative = below. The three levels add up; on a resized staff the sum shrinks with it | NotePad default-y, staves of normal size: 911 of 932 (section table 51), 6649 |
+| 0 | 2 | s16 | y | baseline, EVPU, negative = below. The three levels and the y of the syllable's own record add up; from the top staff line that is (sum - 48) x staff percent / 100 | NotePad default-y, staves of normal size: 911 of 932 (section table 51), 6649 |
 
-Height above the middle staff line = (sum - 48) x staff percent / 100: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bc`. 2012 tag 1014: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
+Height above the top staff line = (sum - 48) x staff percent / 100; with the syllable's own y equal to NotePad on all but 2 of 400 files: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bc`. 2012 tag 1014: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
 
 #### `#s` (details): section lyric baseline
 
@@ -2644,9 +2644,9 @@ Kind layout, status partly. 6649 files. Record 10 bytes. Key: tag low byte = sec
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | s16 | y | baseline from the top staff line, EVPU, negative = below. The three levels add up; on a resized staff the sum shrinks with it | NotePad default-y, staves of normal size: 412 of 418 (verse table 10), 6649 |
+| 0 | 2 | s16 | y | baseline, EVPU, negative = below. The three levels and the y of the syllable's own record add up; from the top staff line that is (sum - 48) x staff percent / 100 | NotePad default-y, staves of normal size: 412 of 418 (verse table 10), 6649 |
 
-Height above the middle staff line = (sum - 48) x staff percent / 100: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bs`. 2012 tag 1015: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
+Height above the top staff line = (sum - 48) x staff percent / 100; with the syllable's own y equal to NotePad on all but 2 of 400 files: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bs`. 2012 tag 1015: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
 
 #### `#v` (details): verse lyric baseline
 
@@ -2656,9 +2656,9 @@ Kind layout, status partly. 6649 files. Record 10 bytes. Key: tag low byte = ver
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | s16 | y | baseline from the top staff line, EVPU, negative = below. The three levels add up; on a resized staff the sum shrinks with it | NotePad default-y, staves of normal size: 22,191 of 23,038 (wrong table 5 to 48 %), 6649 |
+| 0 | 2 | s16 | y | baseline, EVPU, negative = below. The three levels and the y of the syllable's own record add up; from the top staff line that is (sum - 48) x staff percent / 100 | NotePad default-y, staves of normal size: 22,191 of 23,038 (wrong table 5 to 48 %), 6649 |
 
-Height above the middle staff line = (sum - 48) x staff percent / 100: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bv`. 2012 tag 1016: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
+Height above the top staff line = (sum - 48) x staff percent / 100; with the syllable's own y equal to NotePad on all but 2 of 400 files: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bv`. 2012 tag 1016: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
 
 #### `77` (others): page format for parts (inferred)
 

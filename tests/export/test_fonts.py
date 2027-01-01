@@ -113,3 +113,13 @@ def test_a_staff_size_is_written_where_it_changes() -> None:
     ]
     bare = _tree(replace(score, parts=(part,)), layout=False)
     assert bare.find(".//staff-size") is None
+
+
+def test_a_lyric_says_its_height() -> None:
+    root = _tree(
+        _score(lyrics=(Lyric(number=1, text="la", y=-80.0), Lyric(number=2, text="lo", y=42.5)))
+    )
+    assert [(e.get("default-y"), e.get("placement")) for e in root.iter("lyric")] == [
+        ("-80", None),
+        ("42.5", "above"),
+    ]

@@ -168,6 +168,17 @@ class Lyric:
     bold: bool = False
     italic: bool = False
 
+    track: tuple[str, int] = ("", 0)
+    """Which of the source's text lines it is from: `verse`, `chorus` or `section`, and its number
+    there (`number` can be another one)."""
+
+    lift: int = 0
+    """How much higher than its line the syllable stands, in the source's unit (negative = lower);
+    `y` includes it."""
+
+    y: float | None = None
+    """Tenths of its baseline above the staff's top line (negative = below)."""
+
     hidden: bool = False
     """Not printed: a placeholder that ends an extension line in a reader which ignores
     `<extend type="stop">` (MuseScore ends a line only where the verse's next lyric begins)."""
