@@ -3183,3 +3183,26 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - Only `bold` and `italic` are written, never `normal`: MuseScore 4.7.5 sets a text without them plain, tempo words too.
 - Checked on 619 files with NotePad, text by text: every style NotePad writes is there and none is added.
 - Not written: underline (23 files), the font and its size (layout, goal 3), the style of dynamics letters.
+
+## 2027-01-01 — DECIDED: an ending reached by playing on has the pass the repeat ended on
+
+- An ending whose pass list nobody filled in and whose text is no number ("Coda", "3. Str.") kept the 1 Finale puts into every new one.
+  MuseScore 4.7.5 then never plays it, because it arrives there on a later pass. It now has the last pass of the endings before it. Where
+  nothing repeats, a new section began, or a repeat stands right before or inside it, it stays 1 (2234 and 4816 lost bars otherwise).
+- NotePad 2012 writes 1, so the `repeats` column falls in these files. The printed text does not change.
+
+## 2027-01-01 — FOUND: MuseScore does not play D.C., D.S., Fine and To Coda from MusicXML
+
+- MuseScore 4.7.5 (`importmusicxmlpass2.cpp`, `handleRepeats`) makes jumps and markers only with the import preference "infer text type",
+  which is off by default. Without it they are plain texts, however `<sound>` is written. With it, `<sound dacapo>` is a plain D.C. that
+  plays to the end, past the Fine.
+- Our `<sound>` attributes are right for other readers and stay. The plugin reads them back and adds MuseScore's own marks.
+- **Pass of a Fine or To Coda:** Finale counts every time the bar was played, in repeats and after jumps alike. A coda of pass 4 inside a
+  section played three times is the one taken after the D.S. (files 2037, 2252, 2471).
+
+## 2027-01-01 — FOUND: two listed gaps are none
+
+- **`Lx`/`Sx` of type 39 (word extensions):** the 289 that end on a later note and have a syllable are read already. Two end on their own
+  note, 59 have no syllable of their verse (left-overs), and all others have no length.
+- **Characters 40 and 41 at a note:** `(` and `)` on one note are written as `<notehead parentheses="yes">`, and MuseScore shows them. Where
+  they stand on different notes they stay words, as in NotePad.

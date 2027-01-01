@@ -284,3 +284,24 @@ def test_repeats_inside_a_section_share_the_passes() -> None:
 def test_an_unset_ending_after_one_that_is_not_for_the_first_pass_stays() -> None:
     repeats = repeats_for(two_endings(texted(2, "2,3,4"), texted(3, "Coda"), pass_list(3, 1)))
     assert repeats.get(3).endings[0].numbers == (1,)
+
+
+def test_an_unset_ending_some_bars_behind_a_repeat_is_for_its_last_pass() -> None:
+    def numbers(*lines: str) -> tuple[int, ...]:
+        found = repeats_for(
+            document(
+                measure(1, "forRepBar"),
+                measure(2, "barEnding", *lines),
+                measure(3, "barEnding"),
+                measure(4),
+                measure(5, "barEnding"),
+                texted(2, "1."),
+                texted(3, "2."),
+                texted(5, "Coda"),
+                pass_list(5, 1),
+            )
+        )
+        return found.get(5).endings[0].numbers
+
+    assert numbers("bacRepBar") == (2,)
+    assert numbers() == (1,)  # nothing repeats, so it is reached on the first pass
