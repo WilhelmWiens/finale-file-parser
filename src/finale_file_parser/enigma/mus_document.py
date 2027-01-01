@@ -3410,6 +3410,7 @@ def _rows_articulations(rows: MusRows) -> list[Record]:
 
 
 _ROWS_TUPLET_FIELDS = (("lastEntry", 8), ("flags", 18))
+_ROWS_TUPLET = 30
 
 
 def _rows_tuplets(rows: MusRows) -> list[Record]:
@@ -3423,20 +3424,26 @@ def _rows_tuplets(rows: MusRows) -> list[Record]:
     """
     out: list[Record] = []
     for (tag, cmper1, cmper2), record in rows.details.items():
-        if tag != "TP" or len(record.payload) < 8:
+        if tag != "TP":
             continue
-        out.append(
-            Record(
-                tag="tupletDef",
-                attrs={"entnum": str((cmper1 << 16) | cmper2)},
-                text="",
-                fields={
-                    name: str(_u16(record.payload, offset, rows.byte_order))
-                    for name, offset in (*_TUPLET_FIELDS, *_ROWS_TUPLET_FIELDS)
-                    if len(record.payload) >= offset + 2
-                },
+        # A note that starts two tuplets has two of them in one record, 30 bytes each.
+        for base in range(0, len(record.payload) - 7, _ROWS_TUPLET):
+            payload = record.payload[base : base + _ROWS_TUPLET]
+            if base and not _u16(payload, 0, rows.byte_order):
+                continue
+            out.append(
+                Record(
+                    tag="tupletDef",
+                    attrs={"entnum": str((cmper1 << 16) | cmper2)}
+                    | ({"inci": str(base // _ROWS_TUPLET)} if base else {}),
+                    text="",
+                    fields={
+                        name: str(_u16(payload, offset, rows.byte_order))
+                        for name, offset in (*_TUPLET_FIELDS, *_ROWS_TUPLET_FIELDS)
+                        if len(payload) >= offset + 2
+                    },
+                )
             )
-        )
     return out
 
 

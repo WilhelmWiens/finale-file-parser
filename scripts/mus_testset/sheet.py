@@ -245,13 +245,21 @@ class Sheet:
         self.piece.add("DY", measure, number, at, -60, 0, 0, self.piece.pair(staff, 0x30))
 
     def sign(
-        self, entry: Entry, number: int, char: int, *, y: int = 48, play: int = 0, font: int = 0
+        self,
+        entry: Entry,
+        number: int,
+        char: int,
+        *,
+        y: int = 48,
+        play: int = 0,
+        font: int = 0,
+        shape: int = 0,
     ) -> None:
-        """Articulation `number`, drawn as a font character."""
+        """Articulation `number`, drawn as a font character or (`play` 6) as the `shape`."""
         if ("IX", number) not in self.piece.others:
             size = font | 24 << 8
             self.piece.other("IX", number, char, size, 0, 0, 0, 0x5018, char, size, 0, 0, 16, play,
-                             *[0] * 12)  # fmt: skip
+                             0, 0, 0, 0, shape, shape, *[0] * 6)  # fmt: skip
         entry.detail("IM", number, 0, 0, y, 0)
 
     def framed_sign(self, entry: Entry, number: int, text: str) -> None:
@@ -306,6 +314,22 @@ class Sheet:
 
         def link() -> None:
             """The entries get their numbers only when the file is written."""
+            words[5:7] = self.piece.long(start[1].number)
+            words[20:22] = self.piece.long(end[1].number)
+            self.piece.other("Sx", number, *words)
+
+        self.piece.late.append(link)
+
+    def lyric_line(self, kind: int, start: tuple[Spot, Entry], end: tuple[Spot, Entry]) -> None:
+        """A hyphen (38) or word extension (39) between two syllables, from 2004 on (`Lx`)."""
+        size = 48
+        words = [0] * size
+        words[:5] = [kind, 0x8200, 0x6000, start[0][0], start[0][1]]
+        words[18:20] = [end[0][0], end[0][1]]
+        number = self._shape(words, start[0][1], end[0][1])
+        start[1].detail("Lx", number, 0, 0, 0, 0)
+
+        def link() -> None:
             words[5:7] = self.piece.long(start[1].number)
             words[20:22] = self.piece.long(end[1].number)
             self.piece.other("Sx", number, *words)
@@ -367,7 +391,9 @@ class Sheet:
                     facts["notes"].append(rest + "r:1")
         if self.final and not any(f.startswith(f"m{self.piece.measures} ") for f in facts["bar"]):
             facts["bar"].append(f"m{self.piece.measures} right light-heavy")
-        facts["break"] += [f"m{first} system" for first in self.piece.system_starts[1:]]
+        for system, first in enumerate(self.piece.system_starts[1:], start=2):
+            kind = "page" if system in self.piece.page_systems else "system"
+            facts["break"].append(f"m{first} {kind}")
         facts["measures"] = [str(self.piece.measures)]
         facts["staves"] = [str(self.piece.staves)]
         facts["parts"] = [str(len(self.parts))]

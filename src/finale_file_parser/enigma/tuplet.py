@@ -240,7 +240,10 @@ def place_tuplets(
         active: list[tuple[Tuplet, int, int]] = []  # (tuplet, position of its last entry, level)
         for at, entnum in enumerate(run):
             if entnum not in chain.grace_notes:
-                for tuplet in tuplets.get(entnum, ()):
+                # Of two that start here the longer one is the outer, however they are stored.
+                for tuplet in sorted(
+                    tuplets.get(entnum, ()), key=lambda t: -_tuplet_end(run, at, t, chain)
+                ):
                     level = min(set(range(1, len(active) + 2)) - {each[2] for each in active})
                     active.append((tuplet, _tuplet_end(run, at, tuplet, chain), level))
                     placed.starts.setdefault(entnum, []).append((level, tuplet))

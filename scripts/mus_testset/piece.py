@@ -85,6 +85,7 @@ _DETAIL_FLAGS = {
     "BL": (STEMDTAIL, 0),
     "ED": (0, X_EXPRESSION),
     "Ex": (0, X_SHAPE),
+    "Lx": (TEXTDTAIL, 0),
 }
 
 
@@ -339,6 +340,9 @@ class Piece:
             "02": [-144, 144, 144, -144, 0, 0],
             "03": [0, 0, 18, 18, 0, 0],
             "04": [-72, -22, 1, 12, 0, 1],
+            # Word 1 to 3: the characters of the black, half and whole notehead. Without them
+            # NotePad writes no changed notehead.
+            "06": [1, 207, 250, 119, 87, 110],
             "09": [228, 197, 168, 244, 0 if number < 4 else 183, int(number > 5)],
             "13": [4, 1024, 75, -8, 0, 1],
             "14": [0, 3368, 85, 0, 12, 0],
@@ -362,6 +366,11 @@ class Piece:
         fonts = [0, 24, 0] * 4 + [1, 12, 0, 0, 18, 0, 1, 10, 0, 1, 10, 0]
         slots = 32 if number == 1 else 40 if number < 8 else 44
         options["24"] = (fonts + [1, 12, 0] * slots)[: slots * 3]
+        # The slots that hold signs of the music font, as real files have them; the noteheads
+        # are among them, and NotePad writes no changed notehead in a text font.
+        for slot in (*range(18, 28), 29, *range(34, 39)):
+            if slot < slots:
+                options["24"][3 * slot : 3 * slot + 3] = [0, 24, 0]
         if number > 1:
             options["79"] = [-72, 0, 1, 12, 0, 0]
             options["80"] = [-72, 0, 1, 12, 0, 0]
@@ -451,6 +460,7 @@ class Piece:
     def systems(self, spans: Sequence[tuple[int, int]]) -> None:
         """The stored systems as (first measure, first measure of the next one)."""
         r = self.release
+        self.page_systems: list[int] = []
         self.system_starts = [first for first, _ in spans]
         for key in [k for k in self.others if k[0] in ("SS", "FS", "fS")]:
             del self.others[key]
@@ -464,6 +474,13 @@ class Piece:
                 self.other("FS", number, after, first, 142, 100, 0, 0)
             else:
                 self.other("fS", number, first, after, 142, 10000, 0, 0)
+
+    def pages(self, *firsts: int) -> None:
+        """Further pages: each begins with the system of that number; `page_systems` keeps them."""
+        for page, system in enumerate(firsts, start=2):
+            record = self.others["PS", 1]
+            self.others["PS", page] = record[:8] + self.pack([system]) + record[10:]
+            self.page_systems.append(system)
 
     # ---- music
 
@@ -479,15 +496,16 @@ class Piece:
         """
         entries: list[Entry] = []
         place = Fraction(start)
-        ratios: list[tuple[int, int, int]] = []
+        ratios: list[list[int]] = []
+        """Open tuplets: played, normal, first entry and the written time inside it."""
         for token in music.split():
             if token.startswith("["):
                 played, normal = map(int, token[1:].split(":"))
-                ratios.append((played, normal, len(entries)))
+                ratios.append([played, normal, len(entries), 0])
                 continue
             if token == "]":
-                played, normal, first = ratios.pop()
-                self._tuplet(entries, first, played, normal)
+                played, normal, first, written = ratios.pop()
+                self._tuplet(entries, first, played, normal, written // played)
                 continue
             entry = self._token(token)
             entry.at = place
@@ -497,8 +515,9 @@ class Piece:
             elif entries and not entries[-1].pitches:
                 entry.flag(BEATBIT)
             step = Fraction(0 if grace else entry.dura)
-            for played, normal, _ in ratios:
-                step = step * normal / played
+            for level in reversed(ratios):
+                level[3] += int(step)
+                step = step * level[1] / level[0]
             place += step
             entries.append(entry)
         self.frames[staff, measure, layer] = entries
@@ -530,9 +549,11 @@ class Piece:
             entry.flag(GRACENOTE)
         return entry
 
-    def _tuplet(self, entries: list[Entry], first: int, played: int, normal: int) -> None:
-        """`TP` on the first note; 2005 and 2006 leave out the last entry's number."""
-        unit = sum(entry.dura for entry in entries[first:]) // played
+    def _tuplet(
+        self, entries: list[Entry], first: int, played: int, normal: int, unit: int
+    ) -> None:
+        """`TP` on the first note, the inner one first; 2005 and 2006 leave out the last entry's
+        number."""
         last = 0 if self.release.number > 10 else len(entries) - 1
         depth = 24 if self.release.is_3x else 16
         hook = -30 if self.release.is_3x else -12
@@ -672,6 +693,8 @@ class Piece:
     def _entries(self) -> bytes:
         number = self.first_entry
         chain: list[tuple[Entry, int]] = []
+        links: dict[tuple[int, int], list[Entry]] = {}
+        """Finale links the entries of each layer of a staff into a list of its own."""
         holds: dict[tuple[int, int], dict[int, int]] = {}
         for frame, (place, entries) in enumerate(sorted(self.frames.items()), start=1):
             staff, measure, layer = place
@@ -681,9 +704,10 @@ class Piece:
                 chain.append((entry, measure))
                 for tag, words in entry.details.items():
                     self.detail(tag, entry.number >> 16, entry.number & 0xFFFF, *words)
+            links.setdefault((staff, layer), []).extend(entries)
             span = [*self.long(entries[0].number), *self.long(entries[-1].number), 0, 0]
             if start := self.frame_start[place]:
-                span = [*self.long(start), 0, 0, 0, 0, *span]
+                span = [*self.long(start), 0, 0, 0, 0x0800, *span]  # word 5 as in real files
             self.other("FR", frame, *span)
             holds.setdefault((staff, measure), {})[layer] = frame
         for entry in self.stale_entries:
@@ -691,10 +715,14 @@ class Piece:
             number += 1
             chain.append((entry, 1))
         self._holds(holds)
-        numbers = [0, *(entry.number for entry, _ in chain), 0]
+        links[0, 0] = self.stale_entries
+        around: dict[int, tuple[int, int]] = {}
+        for entries in links.values():
+            numbers = [0, *(entry.number for entry in entries), 0]
+            around.update((entry.number, (numbers[at], numbers[at + 2]))
+                          for at, entry in enumerate(entries))  # fmt: skip
         return b"".join(
-            self._slots(entry, numbers[at], numbers[at + 2], measure)
-            for at, (entry, measure) in enumerate(chain)
+            self._slots(entry, *around[entry.number], measure) for entry, measure in chain
         )
 
     def _holds(self, holds: dict[tuple[int, int], dict[int, int]]) -> None:
