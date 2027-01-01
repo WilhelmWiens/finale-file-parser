@@ -445,7 +445,7 @@ command is one the converter reads):
 |---|---|
 | `^font(name,N)` | font. The low byte of N is the Windows character set (204 = Cyrillic) |
 | `^size(n)` | point size |
-| `^efx(style)` | style effects (`^nfx(n)` also occurs; probably the numeric equivalent, inferred) |
+| `^efx(style)` | style: `plain`, `bold`, `italic`, `underline`, `absolute` (fixed size, inferred); several add up, `plain` ends them. `^nfx(n)` is the same by number (bits as `DT` style) |
 | `^baseline(n)`, `^superscript(n)` | shift the baseline, EVPU |
 | `^tracking(n)` | letter spacing |
 | `^title()`, `^composer()`, `^copyright()`, `^description()` | insert the File Info text |
@@ -462,7 +462,7 @@ argument bytes. In a four-byte argument each byte is one hex digit plus 1 (bytes
 |---|---|---|
 | 0x85 | 4 | font number (see `FN`) |
 | 0x86 | 4 | point size |
-| 0x84 | 4 | not read; probably the style, as it occurs with font and size (inferred) |
+| 0x84 | 4 | style, bits as `DT` style (7.4) |
 | 0x81 | 8 | also a font command (247 files); arguments not decoded |
 | 0x95 | 4 | page number |
 | 0x99 | 0 | title insert |
@@ -760,15 +760,103 @@ that number of strokes on all 53 such pairs (5 files).
 
 #### 7.4.3 Drawn numbers and words
 
-A drawing with `dc` instructions writes characters (low byte of the number, in the font `sf` names).
+A drawing with `dc` instructions writes characters (low byte of the number, in the font `sf` names:
+font number, point size, style bits as `DT` style).
 
 - **In a frame** (`re`, or at least four drawn lines, or `el`) one or two of them are a rehearsal mark,
   as with a framed text (`De`): 1,228 marks, nearly all numbers, in 232 files. In 184 of 186 files with
   three or more the numbers rise from the start of the piece to its end.
 - **Without a frame** a word of three or more characters is words: `cresc.`, 43 marks in 18 files.
 
-NotePad 2012 exports none of them. The other drawings (about 1,600 marks: single lines, two lines that
-are no hairpin, ellipses, filled curves, music signs) have no certain meaning and are left out.
+Characters of a font with the Cyrillic character set are read as such (`1` + `0xEA` in a circle: verse 1).
+NotePad 2012 exports none of them.
+
+#### 7.4.4 Signs drawn with lines
+
+All seen in NotePad 2012, which draws them and exports none. Sizes in EVPU after the scale.
+
+| lines | as | meaning | evidence |
+|---|---|---|---|
+| one, steep to the right or upright, 24 to 45 high | expression | breath mark | 163 marks in 17 files, only choir parts, on the last long note of a phrase |
+| `V` and `^`: two of 10 x 28 | expression | strokes of the pick, down and up | mandolin parts; `V` on the beat 37 of 39, `^` after it 28 of 29 |
+| the same | articulation | strong accent up / down | the definition's own characters are `^` |
+| two of 32 x 8, with a level line of 33 | articulation | accent with tenuto | the definition's own character is `>`; 242 marks in 29 files |
+| two upright, 90 to 97 high, 8 to 20 apart | expression | double barline inside the measure, before the next note | 50 marks in 11 files, each in front of an upbeat on the last quarter |
+
+MuseScore 4.7.5 reads `<barline location="middle">` with `light-light` and draws it there.
+
+**Vibrato.** A level line of 144 whose right end bends down, 23 x -20. It is shape 18 (expression 15) of the library Finale puts into
+nearly every file (7,048), next to the same line mirrored and one with an upright end; it has no playback and no name. 33 files of
+four pieces use it, 120 marks; each part file keeps the marks of its score, and only the accordion shows them (16 marks). It
+stands over the start of a phrase, with no text. The owner of these files reads it as vibrato or something like it; nothing in the file says so, and no
+published list of accordion signs seen has it. Exported as a `<bracket>` with a hook down and the word "vibr.", from the widths of the
+measures like a hairpin. Not as `<wavy-line>`: MuseScore 4.7.5 makes a trill of that and plays it.
+
+Not exported: two or three parallel lines 88 x 25 between the systems (dividers, layout); one upright line as
+high as the staff (2 files, not known).
+
+#### 7.4.5 Accordion registers
+
+A circle (`el`, 72 to 132 EVPU) with two level lines, or a rectangle whose upper and lower edge are
+the lines, and small circles as dots. Ellipses of scale 0 draw nothing. The fields are the ranks of reeds: above the lines 4',
+between them 8', below them 16'. SMuFL names all 20 combinations (`accdnRH3Ranks...`, U+E8A0 to
+U+E8B3); which one it is follows from the dots above, between (left, centre, right) and below.
+
+| seen | marks | files |
+|---|---:|---:|
+| above (Piccolo) | 20 | 3 |
+| below (Bassoon) | 10 | 9 |
+| one between (Clarinet) | 9 | 6 |
+| left and right between (TwoChoirs) | 11 | 8 |
+| above and one between (Oboe) | 4 | 3 |
+| all but the centre (Master) | 2 | 2 |
+
+As expressions and as articulations. MuseScore 4.7.5 drops `<accordion-registration>`. It keeps
+`<symbol>` with the SMuFL name as a staff text above the notes; `<other-direction smufl="...">` is larger but
+lies on the beams. Exported: `<symbol>` alone, since both in one direction would mean two signs.
+A circle with one line (2 files) is not read.
+
+#### 7.4.6 Endings drawn by hand
+
+A level line of 297 to 572 EVPU with an upright line down at its left end, often at the right end too;
+the number beside it is a text expression or missing. The ends follow as for a hairpin (7.4.2), but the
+line was placed by hand: it starts up to 0.36 measures before the barline and ends up to a quarter behind the next one.
+Its middle always lies in the measure it stands for. Read as `<ending>` only if
+
+- two such lines stand over neighbouring measures,
+- a backward repeat stands between them and none behind the second,
+- a number, where there is one, says 1 for the first and 2 for the second,
+- there is no stored ending.
+
+That holds in 15 files. Without numbers the count of the repeat (`BR`) says how
+often the first ending is played: 3 times gives `1,2` and `3`. The numbers are no longer words. Left as they were:
+two files where both lines have the number 1 and a repeat of their own, one pair without a repeat, one
+single line with `1,3`.
+
+**Prolonged endings.** In 9 files a level line of 508 without the upright end lies over the last measure
+before the next stored ending, and the stored ending before it is flagged for its first
+measure only. NotePad 2012 draws that bracket up to the same place. The line moves the stop there.
+
+MuseScore 4.7.5 plays a repeat twice unless it has `times`, whatever its endings say, so these
+repeats get the number of the last pass.
+
+#### 7.4.7 Shapes of articulations
+
+`IX` +32 and +34 name a shape where `playFlags` has 0x2 or 0x4. Words in a text font: section 8, `IX`. Also read:
+
+- a number in a frame is a rehearsal mark at the note (7.4.3): 281 marks in 29 files, rising from
+  the start of the piece to its end; parts of one piece that lack one have it as an expression. `a2` in a frame is framed words (20, 3 files).
+- one character of a music font is that character: `0xD9`, a trill (6 in 3 files; NotePad exports
+  a trill for all 6).
+- registers (7.4.5) and signs drawn with lines (7.4.4).
+
+A letter above 0x7F in a font with the Cyrillic character set is that letter (`0xE0` + `2` is `а2`, 21 marks in 3 files);
+NotePad shows `02`.
+
+A flag with shape number 0 draws nothing, and nothing is exported for it. Of 571 notes with such a sign on the side
+that counts, 555 have the same signs in NotePad's export as here. On 9 NotePad has a fermata or a bow
+more, on 7 this converter a staccato more; 3 of these are a definition with a dot on one side and
+an empty shape on the other (NotePad writes the dot in 4 of 7 such places, in one of two sister files).
 
 ### 7.5 Barlines, repeats, shapes
 
@@ -1048,8 +1136,13 @@ its right end is at the barline (offset 18 below 30).
 
 **Pass numbers of endings.** `EE` holds 1 in every ending whose passes nobody set: of the about
 1,550 endings whose text is a number other than what `EE` says, about 1,520 have `EE` 1 (1,074 of them print "2.", in 883 files).
-NotePad writes the 1. Read the text (`ET`) where it is nothing but numbers and `EE` is 1 or
-missing: a player that follows `EE` never reaches such a second ending.
+NotePad writes the 1. Read the text (`ET`) where it is nothing but numbers, also where `EE` has others (2310, 2442, 2860, 4944: only the
+text fits the repeats), unless `EE` has the same and more. With 1 in `EE` and no number in the text, an ending behind a repeat is the
+next pass, and one that touches the ending before it goes on with that.
+
+**Number of passes.** `BR` holds 2 in most repeats, also where endings for three or four passes follow. Where it was filled in it is one
+more than the passes of the ending (`1,2` has 3, `1,2,3` has 4). A player needs the pass of the next ending, less the other
+backward repeats of the section.
 
 ### 7.11 Values a reader does not need and NotePad does
 
@@ -1068,6 +1161,39 @@ little about music, yet a file is only like Finale's with them.
 | header 0x6C, 0x92 (4 bytes each) | version of the program | "Enigma error", the file is refused (together with the creator tags) |
 
 NotePad does not check the checksums of the pools.
+
+### 7.12 Staff styles and ossias
+
+**Staff styles** (2000 on) change the settings of a staff for a run of bars. `SY(n)` defines one: words 0 to 16
+as in `IS`, two mask words that say which settings it sets, and a name. `Sy(staff)` places styles, 24 bytes each.
+5,438 files hold Finale's library of definitions, 17 use one (42 placements, all of whole bars). The names of the library
+say what the values mean, and NotePad 2012 followed each of them on made files (2000, 2001, 2005; the cases of
+`staff_styles` in all eight releases):
+
+| setting | mask | value | NotePad exports |
+|---|---|---|---|
+| look: `SY` word 2, low 4 bits | second word 0x1000 | 1 slashes, 2 rhythm | `<measure-style><slash>` |
+| | | 3, 4 repeat of one, two bars | `<measure-repeat>`, and the notes |
+| | | 5, 6 blank | the notes with `print-object="no"` |
+| layer: word 2, bits 4 and 5 | | layer less one | only this layer changes |
+| other layers: word 2, 0x0200 | | clear: the other layers are not drawn either | as above |
+| 0x0100 | | clear: articulations and lyrics of the blank notes are not drawn | left out |
+| transposition: word 10, clef byte 13 | first word 0x0100 | as in `IS` | a new key and `<transpose>` |
+| staff lines: words 7 and 8 | first word 0x0080 | as in `IS` | `<staff-details>` |
+| staff not drawn: word 11, 0x0004 | second word 0x0100 | as in `IS` | `<staff-details print-object="no">` |
+
+The masks stand at words 18 and 19 (96 bytes, up to 2002) or 36 and 37 (132 bytes). Without its mask bit a value does
+nothing. Where two styles meet, the later one in the record counts for what it sets. A bar without a frame hold under
+a blank style has a hidden rest (34 of 34); one with an empty hold a visible one (14 of 14).
+
+We read the blank look and, where one style covers the whole staff, the transposition. MuseScore 4.7.5 passes over a
+`<transpose>` in the middle of a part and plays the written notes, so there the staff keeps its own: two real
+files, in one bar each; the only staff whose transposition would change rests in it. Slashes occur in no file. A bar repeat occurs in one, on the first bar, where nothing can be repeated; MuseScore would put the sign in place
+of the notes.
+
+**Ossias** are small extra staves that show a bar of the same file: `AH(n)` has their signatures, `AM(n)` the staff, the
+bar and the size, `PM(page)` the place. 108 files have definitions, three place one. NotePad draws it and exports nothing.
+In two of the three the bar shown is blank at its own place through a staff style.
 
 ## 8. Tags
 
@@ -1118,21 +1244,21 @@ Kind music, status partly. 7397 files. Record 36 to 72 (usually 36) bytes. Key: 
 | 4 | 2 | u16 | flags2 | a flag word, not a font: the high byte is 0 in 3.x, 0x07 in 2000, 0x67 in 2001-2003, 0x77 from 2004, 0x17 in a few; bits not known [not fully known] | values by release |
 | 6 | 2 | u16 | noteheadFont | FN number of the staff's own notehead font; used where offset 10 has 0x20 | names a font of the file wherever it is set: a percussion font on percussion staves, the music font on pitched ones |
 | 8 | 2 | u16 | flag | staff flags; bits not listed [not fully known] | ETF spec |
-| 10 | 2 | u16 | flag2 | 0x2000 percussion notation: the notes are unpitched, map in DS; 0x20 own notehead font (offset 6); other bits not known [not fully known] | NotePad: set on all 40 parts with unpitched notes and on none of about 19,800 others |
+| 10 | 2 | u16 | flag2 | 0x2000 percussion notation: the notes are unpitched, map in DS; 0x20 own notehead font (offset 6); 0x0200 tablature staff (21 staves in 6 files, all unused: not in the staff list of the score); 0x1000 (2006) the staff has styles (`Sy`); other bits not known [not fully known] | NotePad: set on all 40 parts with unpitched notes and on none of about 19,800 others; 0x0200: seen in NotePad 2012 on made files (2001, 2005) |
 | 12 | 1 | u8 | defaultClef | clef index in force before the first frame hold | converter |
 | 13 | 1 | u8 | clefAlt | second clef index, used with bit 15 of the transposition word | converter |
-| 14 | 2 | u16 | topLines | custom top staff lines [not fully known] | ETF spec; NotePad staff-lines |
-| 16 | 2 | u16 | botLines | number of staff lines (5 = normal) | ETF spec |
+| 14 | 2 | u16 | topLines | 0: botLines is the number of lines; 1: botLines is a mask of the lines drawn | NotePad 2012 on made files (2001): masks 0, 4, 10, 0x20, 0x404, 0x8000 and counts 0 to 6; no file has another value |
+| 16 | 2 | u16 | botLines | number of lines, drawn from the top line down (5 = normal), or with topLines 1 a mask, bit 0 the top line: 4 the middle line, 10 the second and fourth | as topLines; file 6772 has 10 and NotePad writes 2 lines |
 | 18 | 2 | s16 | topBarlineOffset | top barline offset | ETF spec |
 | 20 | 2 | u16 | transposition | bits 0-5 key alteration, bits 6-11 diatonic interval (both 6-bit signed), bit 15 = change to clef +13 [not fully known] | converter |
-| 22 | 2 | u16 | visibility | 0x0001 staff ignores the key signature (3.x); 0x0010 no time signature; 0x0020 no key signature; 0x0100 name not printed; 0x0200 text repeats not shown; 0x0800 marks placed on every staff not shown; 0x0400 no measure numbers; 0x4000 floating time; 0x8000 floating key; 0x0080 probably barlines hidden (correlation); 0x0008 probably clef hidden (guess: NotePad exports nothing for it); 0x0040, 0x1000, 0x2000 not known (20, 335 and 820 staves) [not fully known] | NotePad on 21,454 staves: key hidden 79 of 79 explained by 0x01 and 0x20; time shown on 0 of 61 staves with 0x10; name hidden on 2,530 of 2,794 with 0x0100; measure numbering none on 6,904 staves, all with 0x0400; copied unchanged into 2012 on 21,408 of 21,413, 7397 |
+| 22 | 2 | u16 | visibility | 0x0001 staff ignores the key signature: its notes count from C; 0x0010 no time signature; 0x0020 no key signature; 0x0100 name not printed; 0x0200 text repeats not shown; 0x0800 marks placed on every staff not shown; 0x0400 no measure numbers; 0x4000 floating time; 0x8000 floating key; 0x0002 no chord symbols (no file has it); 0x0004 the staff is not drawn; 0x0008 no clefs; 0x0040 repeat barlines drawn as plain ones; 0x0080 no barlines but those of repeats; 0x1000, 0x2000 not known (335 and 820 staves): no effect on clef, signatures, notes, chords, lyrics, repeats, endings or marks [not fully known] | NotePad on 21,454 staves: key hidden 79 of 79 explained by 0x01 and 0x20; time shown on 0 of 61 staves with 0x10; name hidden on 2,530 of 2,794 with 0x0100; measure numbering none on 6,904 staves, all with 0x0400; copied unchanged into 2012 on 21,408 of 21,413; 0x0002 to 0x0080, 0x1000 and 0x2000: seen in NotePad 2012 on made files (2001, 2005) with one bit per staff, 7397 |
 | 24 | 2 | u16 | dwRest | double-whole and whole rest position, two signed bytes, staff steps [not fully known] | ETF spec |
 | 26 | 2 | u16 | otherRest | other rest positions, two signed bytes, staff steps [not fully known] | ETF spec |
 | 28 | 2 | s16 | stemReversal | stem reversal line, staff steps from top line | ETF spec |
 | 30 | 2 | u16 | fullName | text block number of the full name; 0 none | converter; ETF spec, 197 |
 | 32 | 2 | u16 | abbrvName | text block number of the abbreviated name; 0 none | converter; ETF spec |
 
-36 bytes up to 2002, 72 bytes from 2003 on (bytes 36-71 not known; words 17 to 22 are mostly -517, 1536, 0, 0, 0, 9247, and with zeros NotePad drops beams and hides rests). botLines 4 with topLines 1 is a one-line staff (NotePad staff-lines 1: 76 of 77). 2012 tag 231: layout changed, 16 word(s) followed by value (7368 files).
+36 bytes up to 2002, 72 bytes from 2003 on (bytes 36-71 not known; words 17 to 22 are mostly -517, 1536, 0, 0, 0, 9247, and with zeros NotePad drops beams and hides rests). botLines 4 with topLines 1 is a one-line staff (NotePad staff-lines 1: 76 of 77), botLines 10 one of two lines (6772). 2012 tag 231: layout changed, 16 word(s) followed by value (7368 files).
 
 #### `MS` (others): measure spec
 
@@ -1252,7 +1378,7 @@ Kind music, status partly. 7361 files. Record 12 to 108 (usually 24) bytes. Key:
 | 0 | 1 | u8 | fontNumber | FN number (low byte of the word) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003] | exists in FN: 209,561 of 209,561 |
 | 1 | 1 | u8 | fontSize | point size (high byte of the word) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003] | NotePad font-size = this times the page reduction (12 to 10.2, 14 to 11.9, 16 to 13.6 on 85 % pages) |
 | 0 | 2 | u16 | text | number of the text block TX with the words [versions 2004, 2004b, 2005, 2006] | converter; 2012 copy |
-| 2 | 2 | u16 | style | bit 0 bold, bit 1 italic; 0x40 not known [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003; not fully known] | NotePad font-weight 21,128 of 21,155, font-style 21,155 of 21,155 |
+| 2 | 2 | u16 | style | bit 0 bold, bit 1 italic, bit 2 underline, inferred: 0x40 fixed size (`absolute` of the named form) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003; not fully known] | NotePad font-weight 21,128 of 21,155, font-style 21,155 of 21,155 |
 | 4 | 2 | u16 | value | playback value; meaning by the playback type. A text that is only `#` prints this number (2 files) | NotePad tempo 944 of 945, dynamics (value / 0.9) 7,330 of 7,449 |
 | 6 | 2 | u16 | aux | tempo: beat length in EDU (1024 = quarter) | NotePad tempo = value * aux / 1024: 944 of 945 |
 | 10 | 1 | u8 | playType | 0 none, 1 tempo, 2 key velocity, 3 transposition in semitones, 0xB0 controller, 0xC0 program change, 0xD0 channel pressure, 0xE0 pitch wheel; 4, 7 and 14 not known [not fully known] | NotePad tempo and dynamics as above; value 12 or -12 on octave signs, 45 / 48 on pizz. and arco |
@@ -1280,7 +1406,7 @@ Kind music, status partly. 7323 files. Record 36 to 48 (usually 48) bytes. Key: 
 | 22 | 2 | u16 | playFlags | 0x40 changes playback; 0x20 durations are percent; 0x08 velocities are percent, else added; 0x02 / 0x04 main / alt is a shape; 0x01 not known (set for staccato, tenuto, fingerings) [not fully known] | the duration, velocity and start words are non-zero only with 0x40 (18,261 definitions, none without); shape words agree with 0x02/0x04 in 99 %, 3051 |
 | 28 | 2 | s16 | xAlt | horizontal shift of the alternative sign, EVPU | as xMain: alt on 1,193 of 1,310 downstem notes, 71 |
 | 30 | 2 | s16 | yAlt | vertical shift of the alternative sign, EVPU [not fully known] | place beside xAlt |
-| 32 | 2 | u16 | shape | SD number drawn instead of charMain (playFlags 0x02); some draw a word | converter; values, 3024 |
+| 32 | 2 | u16 | shape | SD number drawn instead of charMain (playFlags 0x02); 0 draws nothing; spec 7.4.7 | converter; values, 3024 |
 | 34 | 2 | u16 | shapeAlt | SD number drawn instead of charAlt (playFlags 0x04) | values, 3024 |
 | 36 | 2 | s16 | startTop | start shift of the top note, EDU; percent with playFlags 0x10 [records of 48 bytes; not fully known] | values; all but 8 are 0 |
 | 38 | 2 | s16 | startBottom | start shift of the bottom note, EDU: -256 for the arpeggio [records of 48 bytes; not fully known] | values: only the arpeggio sign has it, 3039 |
@@ -1409,6 +1535,24 @@ Kind music, status partly. 6650 files. Record 12 to 264 (usually 264) bytes. Key
 | 2 | 2 | u16 | bank | MIDI bank, high byte CC0, low byte CC32; stored only where the high byte of the program word is not 0 [repeats every 4; versions 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006; not fully known] | NotePad midi-bank = CC0 * 128 + CC32 + 1: 1 for 0, 513 for 0x0400 |
 
 A channel past the end of the record has program 0. 2012 tag 185: merged with OC there, proven by value.
+
+#### `SY` (others): staff style
+
+A named variant of the staff settings. Words 0 to 17 have the layout of `IS`, then more flags and the name in text.
+
+Kind music, status partly. 5438 files. Record 96 to 132 (usually 96) bytes. Key: cmper = staff style number. Versions: 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 232.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 4 | 2 | u16 | look | low 4 bits: 0 normal, 1 slashes, 2 rhythm, 3 repeat of one bar, 4 of two bars, 5 and 6 blank; bits 4-5: layer less one; 0x0200 the other layers are drawn; 0x0100 their articulations and lyrics | names of the library styles; NotePad on made files (2000, 2001, 2005) |
+| 16 | 2 | s16 | botLines | number of staff lines, as in `IS` [not fully known] | same place as in `IS`; values |
+| 20 | 2 | s16 | transposition | as in `IS` [not fully known] | as botLines |
+| 36 | 4 | u16[2] | mask | 2000 to 2002 (96 bytes): which settings the style sets. First word 0x0100 transposition, 0x0080 staff lines; second word 0x1000 look, 0x0100 staff not drawn [records of 96 bytes; not fully known] | names of the library styles; NotePad on made files (2000, 2001, 2005) |
+| 48 | 48 | text | name | name of the style [records of 96 bytes] | readable |
+| 72 | 4 | u16[2] | mask | 2003 to 2006 (132 bytes): the same [records of 132 bytes; not fully known] | names of the library styles; NotePad on made files (2000, 2001, 2005) |
+| 84 | 48 | text | name | name of the style [records of 132 bytes] | readable |
+
+Placed by `Sy`; used in 17 files, while 5,438 hold the library. Masks and look: 7.12. 2012 tag 232: layout changed, 13 word(s) followed by value (5407 files).
 
 #### `DY` (others): score expression placement
 
@@ -1722,14 +1866,14 @@ Read only for staves with percussion notation (IS offset 10, 0x2000); a record c
 
 #### `Ch` (details): chord symbol
 
-Chord symbols on a note; 20 bytes each. (3.x to 2000)
+Chord symbols on a note; 20 bytes each. (2000 on)
 
 Kind music, status partly. 758 files. Record 20 to 60 (usually 20) bytes. Key: cmper1:cmper2 = entry number (high word, low word). Versions: 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 1104.
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | root | bits 0-4 scale degree of the root modulo 7, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x8000 minor if there is no suffix; 0x80 and the other bits not known [repeats every 20; not fully known] | ETF spec; NotePad root 10,529 of 10,529, 328 |
-| 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set [repeats every 20; not fully known] | ETF spec; NotePad bass 244 of 244, none without 0x40 (10,285), 56 |
+| 0 | 2 | u16 | root | bits 0-4 scale degree of the root modulo 7, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x2000 the suffix is printed (never set in 3.5, which prints it always); 0x8000 drawn as a small letter, and minor if there is no suffix; 0x80, 0x1000 and 0x4000 change nothing in the picture; 0xF000 all set is the sign of a lowered root [repeats every 20; not fully known] | ETF spec; NotePad root 10,529 of 10,529; drawing bits seen in NotePad 2012 on made files of 3.5 to 2005 with one bit per staff, 328 |
+| 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set; 0x80 stands under a line below the root, 0x4000 at a slant, 0x8000 small letter [repeats every 20; not fully known] | ETF spec; NotePad bass 244 of 244, none without 0x40 (10,285); drawing bits seen in NotePad 2012 on made files of 3.5 to 2005 with one bit per staff, 56 |
 | 4 | 2 | u16 | suffix | IV/IK number; 0 none [repeats every 20] | converter; ETF spec |
 | 6 | 2 | s16 | x | horizontal offset, EVPU [repeats every 20] | ETF spec; NotePad gives a relative-x only now and then, not equal to it |
 | 8 | 2 | s16 | y | vertical offset, EVPU, positive upwards [repeats every 20] | NotePad default-y between chords of one measure: 148 of 148 (control 19), 22 |
@@ -1792,14 +1936,14 @@ Without a record NotePad writes volume 80 and pan 0 (468 of 468 instruments). Fi
 
 #### `CH` (details): chord symbol
 
-Chord symbols on a note; 10 bytes each. (2001 on)
+Chord symbols on a note; 10 bytes each. (3.5 to 98)
 
 Kind music, status partly. 401 files. Record 10 to 20 (usually 10) bytes. Key: cmper1:cmper2 = entry number (high word, low word). Versions: 3.5, 3.7, 97, 98. 2012 tag 1104.
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | u16 | root | bits 0-4 scale degree of the root modulo 7, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x8000 minor if there is no suffix; 0x80 and the other bits not known [repeats every 10; not fully known] | ETF spec; NotePad root 5,855 of 5,858, and root-step text "" exactly as often as 0x40 is clear in 945 of 945 files, 164 |
-| 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set [repeats every 10; not fully known] | ETF spec; NotePad bass 135 of 135, none without 0x40 (5,723), 24 |
+| 0 | 2 | u16 | root | bits 0-4 scale degree of the root modulo 7, 0 = tonic (of the minor key in minor); bits 8-11 alteration, signed; 0x40 the letter is drawn (without it the chord is still there); 0x20 played (ETF); 0x2000 the suffix is printed (never set in 3.5, which prints it always); 0x8000 drawn as a small letter, and minor if there is no suffix; 0x80, 0x1000 and 0x4000 change nothing in the picture; 0xF000 all set is the sign of a lowered root [repeats every 10; not fully known] | ETF spec; NotePad root 5,855 of 5,858, and root-step text "" exactly as often as 0x40 is clear in 945 of 945 files; drawing bits seen in NotePad 2012 on made files of 3.5 to 2005 with one bit per staff, 164 |
+| 2 | 2 | u16 | bass | alternate bass, coded like root; written only if 0x40 is set; 0x80 stands under a line below the root, 0x4000 at a slant, 0x8000 small letter [repeats every 10; not fully known] | ETF spec; NotePad bass 135 of 135, none without 0x40 (5,723); drawing bits seen in NotePad 2012 on made files of 3.5 to 2005 with one bit per staff, 24 |
 | 4 | 2 | u16 | suffix | IV/IK number; 0 none [repeats every 10] | converter; ETF spec |
 | 6 | 2 | s16 | x | horizontal offset, EVPU [repeats every 10] | ETF spec; NotePad relative-x is it plus 12 |
 | 8 | 2 | s16 | y | vertical offset, EVPU, positive upwards [repeats every 10] | NotePad default-y between chords of one measure: 63 of 65 (control 8), 26 |
@@ -1846,7 +1990,7 @@ Kind music, status decoded. 301 files. Record 10 to 60 (usually 10) bytes. Key: 
 | 2 | 2 | s16 | startDelta | start shift, EDU [repeats every 10] | ETF spec; at most half the note length in 53,971 of 53,976 (values only), 135 |
 | 4 | 2 | s16 | endDelta | end shift, EDU [repeats every 10] | ETF spec; values |
 | 6 | 2 | s16 | keyDelta | MIDI note number change [repeats every 10] | ETF spec; values: 0, or -126 together with velocity -128, which must silence the note, 114 |
-| 8 | 2 | s16 | velocity | change of MIDI velocity, signed (the ETF text says it is added) [repeats every 10] | ETF spec; values from -128 up, 24 % negative, 135 |
+| 8 | 2 | s16 | velocity | change of MIDI velocity, signed, added to the marking in force; -120 and less turns the note off [repeats every 10] | ETF spec; values from -128 up, 24 % negative, 135 |
 
 Entry flag PRFMDATA is set on every record. NotePad does not export it. 2012 tag 1060: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 301 files).
 
@@ -1872,10 +2016,10 @@ Kind music, status partly. 277 files. Record 10 to 4710 (usually 20) bytes. Key:
 |---|---|---|---|---|---|
 | 0 | 2 | u16 | position | place in the measure, EDU [repeats every 10] | order and range |
 | 4 | 2 | u16 | status | MIDI status: 0xB0 controller, 0xC0 program, 0xD0 pressure, 0xE0 pitch wheel; 0x80B0 in 8 files not known [repeats every 10; not fully known] | values only |
-| 6 | 2 | u16 | controller | controller number (7 volume, 64 pedal, 5, 6, 100, 101) [repeats every 10] | values only |
+| 6 | 2 | u16 | controller | controller number (7 volume, 64 pedal, 5, 6, 100, 101); with status 0xC0 the program, from 0 [repeats every 10] | values only |
 | 8 | 2 | u16 | value | 0 to 127 [repeats every 10] | range |
 
-NotePad writes none of it to MusicXML, so the meaning rests on the values (MIDI numbers) and on the ETF name. Contents: volume (controller 7) in 273 files, as curves in 172 and one value per staff in 101; pitch wheel off centre in 20; pedal (64) in 3; program changes in 14: at the start of measure 1 (11), in every measure (7185, 7186), inside the piece (5188). 2012 tag 1054: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 277 files).
+NotePad writes none of it to MusicXML, so the meaning rests on the values (MIDI numbers) and on the ETF name. Contents: volume (controller 7) in 273 files, as curves in 172 and one value per staff in 101; pitch wheel off centre in 20; pedal (64) in 3; program changes in 14: at the start of measure 1 (11), in every measure (7185, 7186), inside the piece (5188, the only ones exported). 2012 tag 1054: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 277 files).
 
 #### `io` (others): second staff list, parts
 
@@ -2001,6 +2145,22 @@ Kind music, status partly. 40 files. Record 10 to 150 (usually 20) bytes. Key: c
 | 0 | 2 | u16 | shape | Sx number. Sx type 38 is a hyphen line, 39 a word extension [repeats every 10] | 3,701 of 3,701 name an Sx of type 38 or 39; type 38 starts at syllables begin/middle (91 of 91), 39 at single/end (263 of 263), 15 |
 
 Kind of the line proven by NotePad syllabic on notes with one lyric. 2012 tag 1064: payload copied unchanged (95 % of the records that differ from their neighbour, shifted control 0 %; 36 files).
+
+#### `Sy` (others): staff style placement
+
+Puts a staff style on a run of bars of a staff; 24 bytes each. Where two set the same thing, the later one counts.
+
+Kind music, status decoded. 17 files. Record 24 to 96 (usually 24) bytes. Key: cmper = staff number. Versions: 2000, 2001, 2006.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | style | staff style number (`SY`) [repeats every 24] | link: 42 of 42, shifted control 13; NotePad, 42 |
+| 12 | 2 | u16 | startMeasure | first bar [repeats every 24] | NotePad: real and made files, 42 |
+| 14 | 4 | u32 | startTime | time in the first bar, EDU, low word first; always 0 [repeats every 24] | NotePad on made files, 42 |
+| 18 | 2 | u16 | endMeasure | last bar [repeats every 24] | as startMeasure; not above the number of bars in 42 of 42, 42 |
+| 20 | 4 | u32 | endTime | time in the last bar; always 0x7FFFFFFF, the end of the bar [repeats every 24] | as startTime, 42 |
+
+What the styles do: 7.12. In 2006 `IS` offset 10 bit 0x1000 says that the staff has styles; NotePad passes the record over without it. Bytes 2 to 11 are 0.
 
 #### `CL` (details): chord baseline
 
@@ -2642,18 +2802,22 @@ Kind layout, status partly. 5881 files. Record 24 to 576 (usually 48) bytes. Key
 
 For list 0 the converter orders staves by the position, not the slot. The second half of a slot is constant in most files (1, 0, 0, 32767, -1, 32767: probably the measure range). 2012 tag 159: layout changed, 9 word(s) followed by value (5853 files).
 
-#### `SY` (others): staff style
+#### `ls` (others): line style
 
-A named variant of the staff settings. Words 0 to 17 have the layout of `IS`, then more flags and the name in text.
+How a line of the glissando kind is drawn: a row of characters, a solid or a dashed line, its ends, and the text blocks along it. A library that comes with the template.
 
-Kind layout, status partly. 5438 files. Record 96 to 132 (usually 96) bytes. Key: cmper = staff style number. Versions: 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 232.
+Kind layout, status partly. 5881 files. Record 72 bytes. Key: cmper = line style number. Versions: 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 222.
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 16 | 2 | s16 | botLines | number of staff lines, as in `IS` [not fully known] | same place as in `IS`; values |
-| 20 | 2 | s16 | transposition | as in `IS` [not fully known] | as botLines |
+| 0 | 2 | u16 | kind | 0 solid, 1 dashed, 2 made of a character | values: a width follows for 0 and 1 (dash and gap equal in 8,749 of 8,754), character, font and size for 2 |
+| 2 | 2 | u16 | what | line width in 1/64 EVPU, or the character (126 = wavy) | values |
+| 4 | 4 | u16[2] | detail | dash and gap in 1/64 EVPU, or font and size in the second word of the pair [not fully known] | values |
+| 14 | 4 | u16[2] | ends | start and end: 0 plain, 2 a drawing, 3 a hook, 1 an arrow from a list (probably) [not fully known] | a number in `SD` follows 2 in 24,444 of 24,444; a length 3 |
+| 18 | 8 | u16[4] | endDetail | shape number or hook length [not fully known] | values |
+| 28 | 10 | u16[5] | texts | `^smartshape(N)` texts at start, continuation, end, middle, middle short [not fully known] | the texts read in three files: style 1 names `Glissando` and `Gliss.` in the last two; which place is which from the values |
 
-A definition only; which measures use it was not found (part of the staff style work). 2012 tag 232: layout changed, 13 word(s) followed by value (5407 files).
+Only the glissando (`Sx` type 25: style 1) and the slide (26: style 2) use it: 35 lines in 21 files. No file has a line of the custom kind, so the other styles are never drawn. NotePad writes the text `Glissando` of style 1 into `<glissando>`; we write the line without the word. 2012 tag 222: layout changed, 23 word(s) followed by value (5858 files).
 
 #### `FM` (others): locked system
 
@@ -2800,7 +2964,7 @@ Kind layout, status decoded. 1186 files. Record 10 to 60 (usually 10) bytes. Key
 | 2 | 2 | s16 | x | offset from the measure left, EVPU [repeats every 10] | converter; ETF spec |
 | 4 | 2 | s16 | y | offset from the measure top, EVPU [repeats every 10] | converter; ETF spec |
 
-2012 tag 1056: layout changed, 6 word(s) followed by value (1185 files).
+The records count only where the measure has `MS` +10 bit 0x0100; the others (680 of 3,488 rows, 528 files) are left over and NotePad prints none. 2012 tag 1056: layout changed, 6 word(s) followed by value (1185 files).
 
 #### `XA` (details): baseline above the staff
 
@@ -2841,6 +3005,38 @@ Kind layout, status partly. 1055 files. Record 10 to 20 (usually 10) bytes. Key:
 
 Entry flag SPECIALALTS is set on 83 %. 2012 tag 1037: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 1048 files).
 
+#### `MI` (details): measure number placement
+
+A measure number moved, shown or hidden by hand on one staff in one bar.
+
+Kind layout, status partly. 1004 files. Record 30 to 60 (usually 30) bytes. Key: cmper1 = staff number, cmper2 = measure number (91,306 of 91,375). Versions: 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 1055.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | region | measure number region (`MN`) | link: 91,254 of 91,329, shifted control 167, 91254 |
+| 2 | 2 | s16 | x | shift to the side, EVPU [not fully known] | values; the same numbers as in the 3.5 record of another edition of a piece |
+| 4 | 2 | s16 | y | shift in height, EVPU [not fully known] | as x |
+| 8 | 2 | u16 | show | 0 with a shift; mostly 2, also 1 and 4: shown or hidden by hand, not known which is which [not fully known] | values |
+
+Bytes 22 to 29 are leftovers. 2012 tag 1055: layout changed, 12 word(s) followed by value (1004 files).
+
+#### `Cx` (details): smart shape piece adjustment
+
+Hand adjustment of a smart shape in one of the systems it crosses.
+
+Kind layout, status partly. 903 files. Record 30 bytes. Key: cmper1 = `Sx` number (10,285 of 11,861; control 0), cmper2 = piece, from 1. Versions: 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 1030.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 4 | s16[2] | start | shift of the start, x and y; mostly on lines (5,111 of 5,439), hardly on slurs [not fully known] | values by shape type |
+| 4 | 2 | u16 | startFlag | 0x4000 where the start is set [not fully known] | values |
+| 6 | 4 | s16[2] | end | shift of the end [not fully known] | as start |
+| 10 | 2 | u16 | endFlag | 0x4000 where the end is set [not fully known] | values |
+| 12 | 8 | s16[4] | curve | slur: two control points, mirrored (word 0 = minus word 2 on 4,012 of 4,012); hairpin: opening [not fully known] | values by shape type |
+| 20 | 2 | u16 | curveFlag | 0x4000 set, with 0x0200 above, 0x0100 below [not fully known] | sign of the height |
+
+Layout only: where the shape begins and ends is in `Sx`. 2012 tag 1030: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 903 files).
+
 #### `HS` (others): page text placement (3.x)
 
 3.5: where the page text blocks sit; 12 bytes per block.
@@ -2852,7 +3048,8 @@ Kind layout, status partly. 750 files. Record 12 to 144 (usually 12) bytes. Key:
 | 0 | 2 | s16 | x | x from the left, centre or right margin, EVPU [repeats every 12] | converter, 105 |
 | 2 | 2 | s16 | y | baseline: down from top margin or up from bottom [repeats every 12] | converter, 105 |
 | 4 | 1 | u8 | font | font number [repeats every 12; not fully known] | converter |
-| 6 | 2 | u16 | size | point size [repeats every 12] | converter |
+| 5 | 1 | u8 | size | point size [repeats every 12] | converter |
+| 6 | 2 | u16 | style | font style bits as in DT [repeats every 12] | NotePad font-weight and font-style: 69 of 69 with a bit set, 405 of 411 without; found on a third of the files |
 | 10 | 1 | u8 | align | 0x80 from the top margin else bottom; low bits 0 left, 1 right, 2 centre [repeats every 12; not fully known] | converter, 105 |
 | 11 | 1 | u8 | pages | 0x40 pages after the first only [repeats every 12; not fully known] | converter, 105 |
 
@@ -3034,6 +3231,18 @@ Kind layout, status partly. 307 files. Record 10 to 40 (usually 20) bytes. Key: 
 
 Entry flag STEMDTAIL is set on over 99 %. A record for the direction not in use changed nothing in 76 of 76 beams (22 files). -1 at 2 in the second slot is usual. 2012 tag 1026: payload copied unchanged (99 % of the records that differ from their neighbour, shifted control 0 %; 307 files).
 
+#### `SM` (others): split bar
+
+Where a bar is cut that begins in one system and ends in the next: distance from its start, EVPU.
+
+Kind layout, status decoded. 302 files. Record 12 bytes. Key: cmper = measure number (551 of 551). Versions: 3.5, 97, 98, 2000, 2001, 2002, 2003, 2004b, 2006. 2012 tag 221.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | at | place of the cut, EVPU from the start of the bar | the same number stands in `Fs`: 705 of 705, with the bar shifted by one 0, 705 |
+
+NotePad exports one whole bar, and so do we. 2012 tag 221: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 302 files).
+
 #### `Ah` (details): accidental alteration
 
 Per-note size and shift of the accidental (2001 on); 10 bytes per note.
@@ -3076,6 +3285,22 @@ Kind layout, status partly. 221 files. Record 12 to 180 (usually 36) bytes. Key:
 | 10 | 2 | s16 | y2 | second offset, EVPU [repeats every 12; not fully known] | as x1 |
 
 A staff number can belong to a staff that is no longer in `IS`: extracted parts keep the records of the other staves. 2012 tag 210: layout changed, 23 word(s) followed by value (221 files).
+
+#### `Fs` (others): system with a split bar
+
+The part of a split bar at the end or start of a system.
+
+Kind layout, status decoded. 209 files. Record 12 bytes. Key: cmper = system number. Versions: 3.5, 98, 2000, 2001, 2002, 2004b, 2006. 2012 tag 152.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | endMeasure | bar cut at the end of this system; 0 none | link: `SM` 389 of 389; the bar after the system in `SS` for 232 of 237, 389 |
+| 2 | 2 | u16 | endAt | the cut, as in `SM` | equal in 389 of 389, 389 |
+| 4 | 2 | u16 | startMeasure | bar whose rest begins this system; 0 none | link: `SM` 316 of 316; first bar of the system in 224 of 227, 316 |
+| 6 | 2 | u16 | startAt | the cut, as in `SM` | equal in 316 of 316, 316 |
+| 8 | 2 | u16 | width | width of the rest of the bar, EVPU | width in `MS` less the cut: 187 of 187, 187 |
+
+All 209 files also have `SM`. 2012 tag 152: layout changed, 5 word(s) followed by value (64 files).
 
 #### `LI` (others): ending placement on one staff
 
@@ -3121,6 +3346,21 @@ Kind layout, status partly. 173 files. Record 10 bytes. Key: cmper1:cmper2 = ent
 
 NotePad exports nothing that follows it. 2012 tag 1051: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 173 files).
 
+#### `MI` (others): measure number placement (3.5)
+
+A measure number moved by hand on one staff; 12 bytes per staff.
+
+Kind layout, status partly. 169 files. Record 12 to 108 (usually 12) bytes. Key: cmper = measure number (2,100 of 2,100). Versions: 3.5.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | staff | staff number [repeats every 12] | link: 2,100 of 2,100, shifted control 622, 2100 |
+| 2 | 2 | u16 | measure | the key once more [repeats every 12] | equal in 2,053 of 2,100 |
+| 4 | 2 | s16 | x | shift to the side, EVPU [repeats every 12; not fully known] | values |
+| 6 | 2 | s16 | y | shift in height, EVPU [repeats every 12; not fully known] | values |
+
+3.5 only; from 3.7 on the detail `MI` holds the same per staff and bar. No file has both.
+
 #### `PP` (others): page reduction
 
 3.x: page reduction.
@@ -3163,6 +3403,36 @@ Kind layout, status partly. 110 files. Record 12 to 60 (usually 36) bytes. Key: 
 | 10 | 2 | s16 | y2 | second offset, EVPU [repeats every 12; not fully known] | as x1 |
 
 A staff number can belong to a staff that is no longer in `IS`: extracted parts keep the records of the other staves. 2012 tag 209: layout changed, 12 word(s) followed by value (110 files).
+
+#### `AH` (others): ossia header
+
+Signatures with which an ossia (a small extra staff beside the music) is drawn. Same place as in `MS`: key, beats, beat length.
+
+Kind layout, status partly. 108 files. Record 12 bytes. Key: cmper = ossia number, from 1. Versions: 3.5, 3.7, 97, 2000, 2001, 2002, 2004b, 2005, 2006. 2012 tag 119.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 2 | 2 | u16 | key | key word as in `MS` | values; equals the key of the bar shown in 129 of 257 |
+| 4 | 2 | u16 | beats | beats | as key; 156 of 257 have the time of the bar shown |
+| 6 | 2 | u16 | beatLength | length of a beat, EDU | as beats |
+| 10 | 2 | u16 | flags | 0, 16, 64, 80 or 96; not known [not fully known] | values |
+
+Always together with `AM` and `AB` (108 of 108 files). The bars shown are bars of the same file and are exported at their own place; MusicXML has no word for an ossia. Not exported. 2012 tag 119: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 108 files).
+
+#### `AM` (others): ossia music
+
+Which bar an ossia shows, and how large.
+
+Kind layout, status partly. 108 files. Record 12 bytes. Key: cmper = ossia number, from 1. Versions: 3.5, 3.7, 97, 2000, 2001, 2002, 2004b, 2005, 2006. 2012 tag 120.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | percent | size in percent; 0 on some [not fully known] | values 30 to 100; NotePad draws 50 and 70 smaller |
+| 6 | 2 | u16 | staff | staff whose bar is shown | link: `IS` has it for 240 of 257, shifted control 88 |
+| 8 | 2 | u16 | measure | the bar shown | link: `MS` has it for 257 of 257, shifted control 87 |
+| 10 | 2 | u16 | flags | 0x00A0 always; the others say what is drawn; not known [not fully known] | values |
+
+The bars shown are bars of the same file and are exported at their own place; MusicXML has no word for an ossia. Not exported. 2012 tag 120: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 108 files).
 
 #### `cn` (details): notehead alteration
 
@@ -3219,6 +3489,56 @@ Kind layout, status partly. 7 files. Record 10 bytes. Key: cmper1:cmper2 = entry
 
 Entry flag STEMDTAIL is set on all 11; all are upstems (2 files). 2012 tag 1068: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 7 files).
 
+#### `mg` (details): graphic in a measure
+
+As `sg`, hung on a bar.
+
+Kind layout, status partly. 6 files. Record 40 bytes. Key: cmper1 = staff number, cmper2 = measure number (by the values, 4 and 55). Versions: 2001.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 4 | 2 | s16 | x | place [not fully known] | values |
+| 6 | 4 | u16[2] | size | width and height as drawn [not fully known] | values, as in `sg` |
+
+The same six files as `sg`.
+
+#### `sg` (others): graphic on a page
+
+A picture linked with `Fd` and `Fp`: its place and size. The picture is not in the file.
+
+Kind layout, status partly. 6 files. Record 36 bytes. Key: cmper = page number (by its value, 1). Versions: 2001.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 4 | 2 | s16 | x | place [not fully known] | values |
+| 6 | 4 | u16[2] | size | width and height as drawn; the same two numbers stand at byte 24, where `mg` has them too: the original size [not fully known] | values |
+
+Six files, one payload. NotePad draws nothing: the linked file is missing.
+
+#### `sl` (details): custom downstem
+
+As `SU`, for downstems: replaces the stem by a drawing.
+
+Kind layout, status partly. 5 files. Record 10 bytes. Key: cmper1:cmper2 = entry number (by the values seen). Versions: 2001, 2002.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | shape | shape number (`SD`); 0 on 20 of 25 | link: 5 of 5; the files also have `SU`, 5 |
+| 4 | 4 | s16[2] | shift | shift, EVPU [not fully known] | values |
+
+#### `bH` (details): secondary beam position, upstem
+
+As `BH`, for one of the inner beams.
+
+Kind layout, status partly. 4 files. Record 20 bytes. Key: cmper1:cmper2 = entry number (by the values seen). Versions: 2001.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 2 | 2 | s16 | height | shift in height, EVPU [not fully known] | values, as in `BH` |
+| 8 | 2 | u16 | length | 256: the beam of the sixteenths [not fully known] | values: 8 of 8 |
+
+Read from the values and the place beside `BH`.
+
 #### `Te` (details): tie end alteration
 
 Manual shape of the tie that ends at a note; 30 bytes per note.
@@ -3230,6 +3550,59 @@ Kind layout, status partly. 3 files. Record 30 to 60 (usually 30) bytes. Key: cm
 | 0 | 2 | u16 | noteId | note ID [repeats every 30] | is an ID of the entry in 1 of 1, 1 |
 
 Entry flag SPECIALALTS is set on all. The other words (end x, control points, flags 0x5000/0x6000) are not known. One record in the compared files.
+
+#### `PM` (others): ossia placement on a page
+
+Puts an ossia at a place of a page.
+
+Kind layout, status partly. 3 files. Record 12 bytes. Key: cmper = page number. Versions: 97, 2000, 2001.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | ossia | ossia number (`AH`, `AM`) | exists in 3 of 3 |
+| 2 | 4 | s32 | y | height on the page, EVPU, low word first; negative downwards [not fully known] | NotePad 2012 draws it there |
+| 6 | 4 | s32 | x | distance from the left, EVPU, low word first [not fully known] | as y |
+| 10 | 2 | u16 | width | probably the width [not fully known] | values |
+
+Three files, one ossia each: the only ossias that are placed anywhere. NotePad 2012 draws it and does not export it. The other 105 files with `AH` hold definitions left over. `PS` flag 0x01 is set in 10 files, all with `AH`. The bars shown are bars of the same file and are exported at their own place; MusicXML has no word for an ossia. Not exported.
+
+#### `bL` (details): secondary beam position, downstem
+
+As `BL`, for one of the inner beams.
+
+Kind layout, status partly. 2 files. Record 20 bytes. Key: cmper1:cmper2 = entry number (by the values seen). Versions: 2001.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 2 | 2 | s16 | height | shift in height, EVPU [not fully known] | values, as in `BL` |
+| 8 | 2 | u16 | length | 256: the beam of the sixteenths [not fully known] | values: 4 of 4 |
+
+Read from the values and the place beside `BL`.
+
+#### `ts` (details): tie start alteration, short form
+
+A small record beside `Ts` on the same note: note number and a shift.
+
+Kind layout, status partly. 2 files. Record 10 to 20 (usually 10) bytes. Key: cmper1:cmper2 = entry number (by the values seen). Versions: 3.5, 3.7.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | note | note of the chord, from 1 [not fully known] | values 1 and 2 |
+| 2 | 2 | s16 | shift | a shift, EVPU [not fully known] | values |
+
+Each of its 148 notes has a `Ts` as well.
+
+#### `te` (details): tie end alteration, short form
+
+As `ts`, for the end of a tie.
+
+Kind layout, status partly. 1 files. Record 10 bytes. Key: cmper1:cmper2 = entry number (by the values seen). Versions: 3.5.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | note | note of the chord [not fully known] | one record |
+
+One record.
 
 #### `13` (others): beat of the starting tempo
 
@@ -3255,6 +3628,19 @@ Kind setting, status partly. 4254 files. Record 160 bytes. Key: cmper1 = MIDI no
 
 Each 10-byte slot: a number, then MIDI notes, one per byte. For root 60: 1 = 60 64 67, 2 = 60 63 67, 3 = 60 64 68, 4 = 60 64 67 70, 5 = 60 64 67 71. For other roots the notes do not start at the root (144 of 192 slots). One set in all 1,906 files looked at. 2012 tag 1034: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 4234 files).
 
+#### `KF` (others): key format
+
+Steps and letters of an octave: 24 and 7 in the stock formats 3 and 5 (a quarter-tone scale); 1, 2 and 4 hold zeros and a 1.
+
+Kind setting, status setting. 2349 files. Record 12 bytes. Key: cmper = number of the key format, 1 to 5. Versions: 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003, 2004, 2004b, 2005, 2006. 2012 tag 160.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 2 | u16 | steps | steps of the octave: 24 | values |
+| 2 | 2 | u16 | letters | note names of the octave: 7 | values |
+
+Part of the stock quarter-tone key format; one constant set in every file that has it. No measure of any file has a key of another kind than major or minor in the high byte of its `MS` key word, so it is never used. 2012 tag 160: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 2348 files).
+
 #### `fb` (details): fretboard diagram
 
 Library of guitar chord diagrams. The same few sets are in every file, so it is a program library, not music.
@@ -3268,6 +3654,22 @@ Kind setting, status partly. 2172 files. Record 10 to 50 (usually 40) bytes. Key
 | 8 | 2 | u16 | barres | number of barre pairs after the dots [not fully known] | equals the pairs without a string number, in every diagram, 958 |
 
 From offset 10 rows of two pairs (position, type) and an empty word. Position: string number times 8 in the high byte, fret in the low byte; type 1 finger dot, 2 open string, 4 probably unplayed string. So `4 2 1 5 0 / 2002 1, 1802 1 / 1002 1, 2800 2 / 0800 2` is x02220. 2012 tag 1043: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 2172 files).
+
+#### `VS` (others): last cursor position
+
+Entry, note, staff, bar and time (EDU) of a cursor in the last view; probably of the Simple Entry tool, new in 2004.
+
+Kind setting, status setting. 642 files. Record 48 bytes. Key: cmper = 0 or 1. Versions: 2004, 2004b, 2005, 2006. 2012 tag 247.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 4 | u32 | entry | entry number [not fully known] | exists in 18 of 61 sampled, shifted control 0; the others are leftovers of the template |
+| 4 | 2 | u16 | note | note of the chord [not fully known] | values |
+| 8 | 2 | u16 | staff | staff [not fully known] | link: 395 of 911, shifted control 212 |
+| 10 | 2 | u16 | measure | bar [not fully known] | within the piece on 754 of 911 |
+| 24 | 2 | u16 | time | time in the bar, EDU [not fully known] | never beyond the bar: 754 of 754 |
+
+No music. 2012 tag 247: payload copied unchanged (97 % of the records that differ from their neighbour, shifted control 0 %; 641 files).
 
 #### `hC` (details): learned chord
 
@@ -3283,6 +3685,32 @@ Kind setting, status partly. 90 files. Record 10 to 40 (usually 20) bytes. Key: 
 | 6 | 2 | u16 | intervals | bit set of the half steps above the root [repeats every 10] | ETF spec |
 
 2012 tag 1047: layout changed, 5 word(s) followed by value (90 files).
+
+#### `BK` (others): bookmark
+
+A named view: zoom, page or bar.
+
+Kind setting, status setting. 43 files. Record 72 bytes. Key: cmper = 32768 and up. Versions: 3.5, 97, 2000, 2001. 2012 tag 123.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 48 | text | name | name of the bookmark | readable |
+| 50 | 2 | u16 | zoom | size of the view in percent | values 75 and 100 |
+| 62 | 2 | u16 | place | bar or page [not fully known] | values |
+
+No music. 2012 tag 123: layout changed, 5 word(s) followed by value (43 files).
+
+#### `Fp` (others): path of a graphic file
+
+The path of a linked file, `:<` or `<` before the first folder. Mostly instrument sets of the template.
+
+Kind setting, status setting. 34 files. Record 36 to 48 (usually 48) bytes. Key: cmper = number of the file, as `Fd`. Versions: 97, 2001, 2002, 2003, 2004b, 2005, 2006. 2012 tag 139.
+
+| offset | size | type | name | meaning | evidence (files) |
+|---|---|---|---|---|---|
+| 0 | 48 | text | path | the path, Windows-1252 | readable |
+
+No music. 2012 tag 139: payload copied unchanged (100 % of the records that differ from their neighbour, shifted control 0 %; 34 files).
 
 ### 8.2 Tags with no known field
 
@@ -3350,87 +3778,66 @@ Notes on single tags are in `mus-tags.json`.
 | `90` | others | document option | setting | setting | 5881 | 108 | 104 |
 | `91` | others | document option | setting | setting | 5881 | 12 | 105 |
 | `92` | others | document option | setting | setting | 5881 | 12 | 106 |
-| `ls` | others | line style | layout | unknown | 5881 | 72 | 222 |
 | `93` | others | document option | setting | setting | 5859 | 12 | 107 |
 | `94` | others | document option | setting | setting | 5859 | 36 | 108 |
-| `&a` | others |  | unclear | unknown | 5782 | 12 | 165 |
-| `&d` | others |  | unclear | unknown | 4350 | 12 | 168 |
+| `&a` | others | metatool a | setting | setting | 5782 | 12 | 165 |
+| `&d` | others | metatool d | setting | setting | 4350 | 12 | 168 |
 | `FB` | others | fretboard list | setting | setting | 4254 | 12 |  |
-| `pd` | others |  | unclear | unknown | 4174 | 12 | 190 |
-| `FY` | others |  | unclear | unknown | 4141 | 24 |  |
-| `&s` | others |  | unclear | unknown | 4110 | 12 | 172 |
-| `&f` | others |  | unclear | unknown | 3593 | 12 | 167 |
+| `pd` | others |  | setting | setting | 4174 | 12 | 190 |
+| `FY` | others |  | setting | setting | 4141 | 24 |  |
+| `&s` | others | metatool s | setting | setting | 4110 | 12 | 172 |
+| `&f` | others | metatool f | setting | setting | 3593 | 12 | 167 |
 | `fI` | others | fretted instrument | setting | setting | 3593 | 72 to 84 (usually 72) | 149 |
 | `ft` | others | fretboard style | setting | setting | 3593 | 156 | 151 |
 | `96` | others | document option | setting | setting | 3483 | 12 | 110 |
 | `97` | others | document option | setting | setting | 3341 | 12 to 24 (usually 12) | 111 |
-| `KA` | others |  | unclear | unknown | 2659 | 12 to 216 (usually 12) | 162 |
-| `KF` | others |  | unclear | unknown | 2349 | 12 | 160 |
-| `Op` | others |  | unclear | unknown | 2347 | 24 | 117 |
-| `On` | others |  | unclear | unknown | 2346 | 24 | 116 |
-| `KM` | others |  | unclear | unknown | 2345 | 96 | 161 |
-| `Tn` | others |  | unclear | unknown | 2345 | 24 | 154 |
-| `Tp` | others |  | unclear | unknown | 2345 | 24 | 155 |
-| `KS` | details |  | setting | setting | 2344 | 10 | 1046 |
-| `Ap` | others |  | unclear | unknown | 2334 | 24 | 115 |
-| `An` | others |  | unclear | unknown | 2333 | 24 | 114 |
-| `&r` | others |  | unclear | unknown | 2191 | 12 | 170 |
+| `KA` | others | key attributes | setting | setting | 2659 | 12 to 216 (usually 12) | 162 |
+| `Op` | others | order of sharps | setting | setting | 2347 | 24 | 117 |
+| `On` | others | order of flats | setting | setting | 2346 | 24 | 116 |
+| `KM` | others | key map | setting | setting | 2345 | 96 | 161 |
+| `Tn` | others | tonal centres, flat keys | setting | setting | 2345 | 24 | 154 |
+| `Tp` | others | tonal centres, sharp keys | setting | setting | 2345 | 24 | 155 |
+| `KS` | details | accidental characters of a key format | setting | setting | 2344 | 10 | 1046 |
+| `Ap` | others | size of a sharp in the key | setting | setting | 2334 | 24 | 115 |
+| `An` | others | size of a flat in the key | setting | setting | 2333 | 24 | 114 |
+| `&r` | others | metatool r | setting | setting | 2191 | 12 | 170 |
 | `fg` | others | fretboard group | setting | setting | 2172 | 60 to 420 (usually 120) |  |
 | `HY` | details | shape-note heads | setting | setting | 2002 | 210 | 1063 |
-| `&k` | others |  | unclear | unknown | 1918 | 12 | 169 |
-| `&c` | others |  | unclear | unknown | 1656 | 12 to 24 (usually 12) | 166 |
-| `GU` | others |  | unclear | unknown | 1632 | 12 to 24 (usually 12) | 156 |
+| `&k` | others | metatool k | setting | setting | 1918 | 12 | 169 |
+| `&c` | others | metatool c | setting | setting | 1656 | 12 to 24 (usually 12) | 166 |
+| `GU` | others |  | setting | setting | 1632 | 12 to 24 (usually 12) | 156 |
 | `HI` | details | shape-note heads | setting | setting | 1616 | 20 to 210 (usually 210) | 1062 |
-| `CS` | others |  | unclear | unknown | 1516 | 12 | 158 |
+| `CS` | others |  | setting | setting | 1516 | 12 | 158 |
 | `98` | others | document option | setting | setting | 1243 | 48 | 112 |
 | `55` | others | document option | setting | setting | 1179 | 60 | 69 |
 | `57` | others | document option | setting | setting | 1179 | 12 | 71 |
-| `hp` | others |  | unclear | unknown | 1179 | 36 | 158 |
-| `MI` | details | measure number placement | layout | unknown | 1004 | 30 to 60 (usually 30) | 1055 |
-| `Cx` | details | smart shape piece adjustment | layout | unknown | 903 | 30 | 1030 |
+| `hp` | others | Human Playback settings (guess) | setting | setting | 1179 | 36 | 158 |
 | `GP` | others | document option | setting | setting | 750 | 12 |  |
-| `TD` | others |  | unclear | unknown | 750 | 12 |  |
+| `TD` | others |  | setting | setting | 750 | 12 |  |
 | `47` | others | document option | setting | setting | 747 | 12 | 61 |
-| `VS` | others |  | unclear | unknown | 642 | 48 | 247 |
-| `&h` | others |  | unclear | unknown | 388 | 12 | 171 |
-| `&t` | others |  | unclear | unknown | 367 | 12 | 173 |
-| `SM` | others | (per measure width) | layout | unknown | 302 | 12 | 221 |
-| `Fs` | others |  | unclear | unknown | 209 | 12 | 152 |
-| `MI` | others | measure number placement (others) | layout | unknown | 169 | 12 to 108 (usually 12) |  |
-| `VI` | others |  | unclear | unknown | 150 | 12 |  |
-| `VP` | others |  | unclear | unknown | 143 | 2280 |  |
-| `Vi` | others |  | unclear | unknown | 143 | 540 |  |
-| `AB` | others |  | unclear | unknown | 108 | 12 |  |
-| `AH` | others |  | unclear | unknown | 108 | 12 | 119 |
-| `AM` | others |  | unclear | unknown | 108 | 12 | 120 |
-| `PT` | others |  | unclear | unknown | 51 | 12 |  |
-| `BK` | others |  | unclear | unknown | 43 | 72 | 123 |
-| `Fd` | others |  | unclear | unknown | 34 | 12 |  |
-| `Fp` | others |  | unclear | unknown | 34 | 36 to 48 (usually 48) | 139 |
-| `EB` | others |  | unclear | unknown | 25 | 12 |  |
+| `&h` | others | metatool h | setting | setting | 388 | 12 | 171 |
+| `&t` | others | metatool t | setting | setting | 367 | 12 | 173 |
+| `VI` | others | VST instruments | setting | setting | 150 | 12 |  |
+| `VP` | others | VST effect settings | setting | setting | 143 | 2280 |  |
+| `Vi` | others | VST effect | setting | setting | 143 | 540 |  |
+| `AB` | others | ossia, third record | layout | unknown | 108 | 12 |  |
+| `PT` | others | text block number (3.5) | layout | unknown | 51 | 12 |  |
+| `Fd` | others | graphic file | setting | setting | 34 | 12 |  |
+| `EB` | others | (empty) | setting | setting | 25 | 12 |  |
 | `89` | others | document option | setting | setting | 23 | 36 | 103 |
-| `ZM` | others |  | unclear | unknown | 18 | 12 |  |
-| `hex:00b8` | others |  | unclear | unknown | 18 | 12 |  |
-| `Sy` | others |  | unclear | unknown | 17 | 24 to 96 (usually 24) |  |
-| `hex:2020` | others |  | unclear | unknown | 13 | 384 |  |
+| `ZM` | others | (view setting) | setting | setting | 18 | 12 |  |
+| `hex:00b8` | others | (2 numbers) | setting | setting | 18 | 12 |  |
+| `hex:2020` | others | filler | setting | setting | 13 | 384 |  |
 | `sB` | details | secondary beam break | layout | partly | 12 | 10 |  |
-| `St` | details |  | unclear | unknown | 11 | 10 to 30 (usually 20) |  |
-| `mg` | details |  | unclear | unknown | 6 | 40 |  |
-| `sg` | others |  | unclear | unknown | 6 | 36 |  |
-| `sl` | details |  | unclear | unknown | 5 | 10 |  |
-| `FA` | others |  | unclear | unknown | 5 | 12 |  |
-| `Rx` | others |  | unclear | unknown | 5 | 12 |  |
-| `bH` | details |  | unclear | unknown | 4 | 20 |  |
-| `PM` | others |  | unclear | unknown | 3 | 12 |  |
-| `bL` | details |  | unclear | unknown | 2 | 20 |  |
-| `ts` | details |  | unclear | unknown | 2 | 10 to 20 (usually 10) |  |
-| `XL` | others |  | unclear | unknown | 2 | 12 |  |
-| `Cn` | details |  | unclear | unknown | 1 | 20 |  |
-| `Cp` | details |  | unclear | unknown | 1 | 20 |  |
-| `te` | details |  | unclear | unknown | 1 | 10 |  |
-| `KS` | others |  | unclear | unknown | 1 | 276 |  |
-| `Me` | others |  | unclear | unknown | 1 | 12 |  |
-| `Pd` | others |  | unclear | unknown | 1 | 12 |  |
+| `St` | details | (stem detail) | layout | unknown | 11 | 10 to 30 (usually 20) |  |
+| `FA` | others | (empty) | unclear | unknown | 5 | 12 |  |
+| `Rx` | others | (mark at a bar) | unclear | unknown | 5 | 12 |  |
+| `XL` | others | (one number) | unclear | unknown | 2 | 12 |  |
+| `Cn` | details | octave of the flats per clef | layout | partly | 1 | 20 |  |
+| `Cp` | details | octave of the sharps per clef | layout | partly | 1 | 20 |  |
+| `KS` | others | accidental characters (others) | setting | setting | 1 | 276 |  |
+| `Me` | others | (mark at a bar) | unclear | unknown | 1 | 12 |  |
+| `Pd` | others | (empty) | unclear | unknown | 1 | 12 |  |
 
 <!-- tags:end -->
 
@@ -3440,19 +3847,19 @@ Notes on single tags are in `mus-tags.json`.
 
 | kind | decoded | partly | unknown | setting | total |
 |---|---|---|---|---|---|
-| music | 18 | 41 | 0 | 1 | 60 |
-| layout | 7 | 79 | 5 | 0 | 91 |
-| setting | 0 | 3 | 0 | 78 | 81 |
-| unclear | 0 | 0 | 58 | 0 | 58 |
-| all | 25 | 123 | 63 | 79 | 290 |
+| music | 19 | 42 | 0 | 1 | 62 |
+| layout | 9 | 94 | 3 | 0 | 106 |
+| setting | 0 | 3 | 0 | 114 | 117 |
+| unclear | 0 | 0 | 5 | 0 | 5 |
+| all | 28 | 139 | 8 | 115 | 290 |
 
 **music, unknown** (pool o/d, files): none.
 
-**music, partly** (pool o/d, files): `09` o (7397), `IS` o (7397), `MS` o (7397), `OC` o (7397), `PL` o (7397), `GF` d (7390), `FR` o (7384), `DT` o (7361), `IX` o (7323), `DO` o (7256), `XS` o (7247), `IV` o (7222), `MP` o (6650), `DY` o (5298), `Mx` o (5218), `Sx` o (5218), `DC` o (4362), `De` o (3922), `dc` o (3773), `95` o (3593), `IM` d (3373), `BR` o (2438), `ES` o (1579), `TP` d (1512), `ED` d (1271), `LL` d (1203), `PD` o (1178), `Ch` d (758), `RU` o (654), `CP` o (505), `CH` d (401), `TU` o (389), `IO` o (283), `ME` d (277), `io` o (223), `AC` o (185), `CE` o (149), `FL` d (81), `ms` o (59), `TL` o (41), `Lx` d (40).
+**music, partly** (pool o/d, files): `09` o (7397), `IS` o (7397), `MS` o (7397), `OC` o (7397), `PL` o (7397), `GF` d (7390), `FR` o (7384), `DT` o (7361), `IX` o (7323), `DO` o (7256), `XS` o (7247), `IV` o (7222), `MP` o (6650), `SY` o (5438), `DY` o (5298), `Mx` o (5218), `Sx` o (5218), `DC` o (4362), `De` o (3922), `dc` o (3773), `95` o (3593), `IM` d (3373), `BR` o (2438), `ES` o (1579), `TP` d (1512), `ED` d (1271), `LL` d (1203), `PD` o (1178), `Ch` d (758), `RU` o (654), `CP` o (505), `CH` d (401), `TU` o (389), `IO` o (283), `ME` d (277), `io` o (223), `AC` o (185), `CE` o (149), `FL` d (81), `ms` o (59), `TL` o (41), `Lx` d (40).
 
-**layout, unknown** (pool o/d, files): `ls` o (5881), `MI` d (1004), `Cx` d (903), `SM` o (302), `MI` o (169).
+**layout, unknown** (pool o/d, files): `AB` o (108), `PT` o (51), `St` d (11).
 
-**layout, partly** (pool o/d, files): `CL` d (7397), `01` o (7397), `02` o (7397), `03` o (7397), `04` o (7397), `14` o (7397), `15` o (7397), `16` o (7397), `17` o (7397), `23` o (7397), `24` o (7397), `27` o (7397), `39` o (7397), `58` o (7397), `59` o (7397), `62` o (7397), `64` o (7397), `66` o (7397), `67` o (7397), `69` o (7397), `72` o (7397), `FN` o (7397), `SD` o (7397), `sL` o (7397), `sb` o (7397), `LA` o (7395), `PS` o (7363), `SS` o (7363), `BC` o (7235), `RS` o (7224), `MN` o (7162), `#c` d (6649), `#s` d (6649), `#v` d (6649), `77` o (6647), `79` o (6647), `80` o (6647), `pT` o (6636), `TX` o (6629), `ns` o (6419), `NS` o (6415), `Iu` o (5881), `SY` o (5438), `FM` o (4310), `NG` d (3017), `NY` o (2620), `Ny` o (2620), `XI` o (2343), `GL` d (1756), `LP` d (1225), `XA` d (1179), `XB` d (1179), `do` d (1055), `HS` o (750), `Bc` d (747), `Bs` d (747), `Bv` d (747), `FS` o (717), `GS` o (635), `RI` o (487), `ST` d (415), `BL` d (324), `CN` d (318), `BH` d (307), `Ah` d (284), `SP` o (279), `EI` o (221), `LI` o (187), `fS` o (185), `LE` d (173), `PP` o (156), `Ts` d (117), `BI` o (110), `cn` d (58), `UE` d (43), `DE` d (37), `sB` d (12), `SU` d (7), `Te` d (3).
+**layout, partly** (pool o/d, files): `CL` d (7397), `01` o (7397), `02` o (7397), `03` o (7397), `04` o (7397), `14` o (7397), `15` o (7397), `16` o (7397), `17` o (7397), `23` o (7397), `24` o (7397), `27` o (7397), `39` o (7397), `58` o (7397), `59` o (7397), `62` o (7397), `64` o (7397), `66` o (7397), `67` o (7397), `69` o (7397), `72` o (7397), `FN` o (7397), `SD` o (7397), `sL` o (7397), `sb` o (7397), `LA` o (7395), `PS` o (7363), `SS` o (7363), `BC` o (7235), `RS` o (7224), `MN` o (7162), `#c` d (6649), `#s` d (6649), `#v` d (6649), `77` o (6647), `79` o (6647), `80` o (6647), `pT` o (6636), `TX` o (6629), `ns` o (6419), `NS` o (6415), `Iu` o (5881), `ls` o (5881), `FM` o (4310), `NG` d (3017), `NY` o (2620), `Ny` o (2620), `XI` o (2343), `GL` d (1756), `LP` d (1225), `XA` d (1179), `XB` d (1179), `do` d (1055), `MI` d (1004), `Cx` d (903), `HS` o (750), `Bc` d (747), `Bs` d (747), `Bv` d (747), `FS` o (717), `GS` o (635), `RI` o (487), `ST` d (415), `BL` d (324), `CN` d (318), `BH` d (307), `Ah` d (284), `SP` o (279), `EI` o (221), `LI` o (187), `fS` o (185), `LE` d (173), `MI` o (169), `PP` o (156), `Ts` d (117), `BI` o (110), `AH` o (108), `AM` o (108), `cn` d (58), `UE` d (43), `DE` d (37), `sB` d (12), `SU` d (7), `mg` d (6), `sg` o (6), `sl` d (5), `bH` d (4), `Te` d (3), `PM` o (3), `bL` d (2), `ts` d (2), `Cn` d (1), `Cp` d (1), `te` d (1).
 
 <!-- status:end -->
 
@@ -3462,7 +3869,7 @@ Notes on single tags are in `mus-tags.json`.
 - **Entries:** entry flags 0x08000000 and 0x02000000, extended flag 0x0200, note flags
   0x00200000 and 0x00000080 have no meaning yet; six more rest on a correlation (5.2,
   5.3). Hidden layers that seem to play the ornaments were not followed up.
-- **Entry details:** rare `sl`, `St`, `bH`, `bL`, `ts`, `te` (1 to 11 files); most words
+- **Entry details:** rare `St` (11 files); the exact words of `sl`, `bH`, `bL`, `ts`, `te`; most words
   of `Ts`; which byte of `sB` stands for which beam; the ends of `UE`, `DE`; `LE`; the second half of
   `Ch` and flag 0x80 and bits 12-15 of the chord root. NotePad does not export these.
 - **Articulations:** flags 0x80 and 0x200 and play flag 0x01 of `IX`. The playback words
@@ -3487,7 +3894,7 @@ Notes on single tags are in `mus-tags.json`.
   does not follow `BC`.
 - **Baselines:** `CL`, `XA`, `XB`, `GL` are named from their values only.
 - **Staff names:** which of `ns` / `NS`, and of options 04, 66, 79 and 80, is which.
-- **Staff flags:** `IS` visibility bits 0x0040, 0x1000 and 0x2000.
+- **Staff flags:** `IS` visibility bits 0x1000 and 0x2000.
 - **Placements on one staff:** `MI`, `Cx`, `ls` are not decoded.
 - **Macintosh (big-endian) files:** none of the 7,397 files is one. Repeat, group and smart
   shape records are 16- and 32-bit words and are read in the file's byte order, but only
@@ -3513,12 +3920,12 @@ only where an assignment names them. Entry counts include entries no frame reach
 
 | class | rows |
 |---|---|
-| exported | 183 |
+| exported | 199 |
 | exported in part | 23 |
-| (a) no MusicXML form, or only a link between records | 23 |
-| (b) meaning not known | 40 |
-| (c) playback detail MuseScore ignores | 27 |
-| (d) layout or look, goal 3 | 78 |
+| (a) no MusicXML form, or only a link between records | 28 |
+| (b) meaning not known | 36 |
+| (c) playback detail MuseScore ignores | 24 |
+| (d) layout or look, goal 3 | 82 |
 | (e) MISSING | 0 |
 
 ### Missing, by number of files
@@ -3538,17 +3945,23 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `IS` (others) | flags2 (+4), bits 0x100 (1521), 0x200 (1521), 0x400 (1521), 0x1000 (540), 0x2000 (3339), 0x4000 (3339) | 3339 | b | meaning not known |
 | `IS` (others) | noteheadFont (+6) | 47 | d | which heads a font has |
 | `IS` (others) | flag (+8), bits 0x2 (1), 0x100 (197), 0x200 (219), 0x400 (222), 0x800 (2398), 0x1000 (2188) | 2398 | b | staff flags |
-| `IS` (others) | flag2 (+10), bits 0x1 (11), 0x100 (98), 0x200 (6), 0x1000 (1), 0x4000 (6) | 98 | b | meaning not known |
+| `IS` (others) | flag2 (+10), bits 0x1 (11), 0x100 (98), 0x4000 (6) | 98 | b | meaning not known |
+| `IS` (others) | flag2 (+10), bit 0x1000 | 1 | yes | styles are read from `Sy` |
+| `IS` (others) | flag2 (+10), bit 0x200 | 6 | a | tablature; 21 staves, none in the staff list, so nothing to export |
 | `IS` (others) | flag2 (+10), bit 0x20 | 42 | d | own notehead font |
 | `IS` (others) | flag2 (+10), bit 0x2000 | 127 | yes | percussion: `unpitched` |
 | `IS` (others) | defaultClef (+12) | 4423 | yes | `clef` |
 | `IS` (others) | clefAlt (+13) | 2049 | yes | `clef` |
-| `IS` (others) | topLines (+14) | 894 | part | one-line staff: `staff-lines` |
-| `IS` (others) | botLines (+16) | 899 | part | one-line staff: `staff-lines` |
+| `IS` (others) | topLines (+14) | 894 | yes | `staff-lines` |
+| `IS` (others) | botLines (+16) | 899 | yes | `staff-lines` |
 | `IS` (others) | topBarlineOffset (+18) | 889 | d | placement or look |
 | `IS` (others) | transposition (+20) | 3301 | yes | `transpose`, written pitch |
-| `IS` (others) | visibility (+22), bit 0x1 | 845 | yes | `key` (3.x) |
-| `IS` (others) | visibility (+22), bits 0x4 (33), 0x8 (795), 0x40 (759), 0x80 (18), 0x1000 (568), 0x2000 (909) | 909 | b | 0x8 and 0x80 are guesses: hidden clef, hidden barlines |
+| `IS` (others) | visibility (+22), bit 0x1 | 845 | yes | `key`, pitch |
+| `IS` (others) | visibility (+22), bits 0x1000 (568), 0x2000 (909) | 909 | b | no effect seen |
+| `IS` (others) | visibility (+22), bit 0x4 | 33 | d | the staff is not drawn; one exported staff has it |
+| `IS` (others) | visibility (+22), bit 0x8 | 795 | yes | `clef print-object="no"`; 25 files have it on an exported staff |
+| `IS` (others) | visibility (+22), bit 0x40 | 759 | d | MusicXML has no hidden repeat; 10 files have it on an exported staff |
+| `IS` (others) | visibility (+22), bit 0x80 | 18 | yes | `bar-style` none |
 | `IS` (others) | visibility (+22), bit 0x10 | 44 | yes | no `time` |
 | `IS` (others) | visibility (+22), bit 0x20 | 884 | yes | `key print-object="no"`; only 19 files have it on a staff that holds music and a key |
 | `IS` (others) | visibility (+22), bit 0x100 | 2635 | yes | `part-name print-object="no"` |
@@ -3616,7 +4029,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `DT` (others) | fontNumber (+0) | 4464 | part | decides words / dynamic / sign; the font itself is layout |
 | `DT` (others) | fontSize (+1) | 4492 | d | text size |
 | `DT` (others) | text (+0) | 896 | yes | `words`, `dynamics`, `rehearsal` |
-| `DT` (others) | style (+2) | 3612 | d | bold, italic |
+| `DT` (others) | style (+2) | 3612 | yes | `font-weight`, `font-style`, `underline` |
 | `DT` (others) | value (+4) | 3882 | part | `sound` for the playback types of 7.9 |
 | `DT` (others) | aux (+6) | 2873 | yes | `sound tempo` |
 | `DT` (others) | playType (+10) | 3524 | part | `sound`; controller, pressure, wheel not written (c) |
@@ -3639,7 +4052,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `IX` (others) | playFlags (+22), bits 0x8 (463), 0x10 (11), 0x20 (1329), 0x40 (1866) | 1866 | c | what the other playback words mean |
 | `IX` (others) | xAlt (+28) | 355 | d | placement or look |
 | `IX` (others) | yAlt (+30) | 1316 | d | placement or look |
-| `IX` (others) | shape (+32) | 235 | part | shapes that draw a word; other drawings have no element |
+| `IX` (others) | shape (+32) | 235 | part | words, framed numbers, accordion registers, one music-font character, signs drawn with lines (spec 7.4.7) |
 | `IX` (others) | shapeAlt (+34) | 241 | part | as shape |
 | `IX` (others) | startTop (+36) | 18 | c | playback detail |
 | `IX` (others) | startBottom (+38) | 262 | c | playback detail |
@@ -3669,6 +4082,13 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `MP` (others) | program (+0) | 6305 | yes | `midi-program` |
 | `MP` (others) | program (+0) | 6305 | yes | `midi-program` |
 | `MP` (others) | bank (+2) | 1 | yes | `midi-bank` |
+| `SY` (others) | look (+4) | 14 | part | blank: `print-object="no"`; slashes and bar repeats are not written |
+| `SY` (others) | botLines (+16) | 0 | d | staff lines of a style: placement or look |
+| `SY` (others) | transposition (+20) | 3 | part | `transpose` where the style covers the staff |
+| `SY` (others) | mask (+36) | 17 | part | look and transposition are read |
+| `SY` (others) | name (+48) | 0 | a | a name of the library |
+| `SY` (others) | mask (+72) | 1 | part | look and transposition are read |
+| `SY` (others) | name (+84) | 0 | a | a name of the library |
 | `DY` (others) | expression (+0) | 5256 | yes | `direction` |
 | `DY` (others) | position (+2) | 5233 | yes | `direction/offset` |
 | `DY` (others) | y (+4) | 5268 | d | placement or look |
@@ -3770,13 +4190,13 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `Ch` (details) | root (+0), bits 0x1 (740), 0x2 (716), 0x4 (745), 0x8 (1), 0x100 (121), 0x200 (45), 0x400 (45), 0x800 (45) | 745 | yes | `root`, `bass` step and alter |
 | `Ch` (details) | root (+0), bit 0x20 | 95 | c | played |
 | `Ch` (details) | root (+0), bit 0x40 | 13 | yes | shown |
-| `Ch` (details) | root (+0), bit 0x80 | 100 | b | meaning not known |
-| `Ch` (details) | root (+0), bits 0x1000 (2), 0x2000 (405), 0x4000 (29), 0x8000 (72) | 405 | part | suffix bits that change `kind`; others not known |
+| `Ch` (details) | root (+0), bit 0x80 | 100 | d | no effect seen |
+| `Ch` (details) | root (+0), bits 0x1000 (2), 0x2000 (405), 0x4000 (29), 0x8000 (72) | 405 | yes | `kind text`, `root-step text`, `kind` |
 | `Ch` (details) | bass (+2), bits 0x1 (90), 0x2 (104), 0x4 (130), 0x100 (139), 0x200 (131), 0x400 (131), 0x800 (131) | 139 | yes | `root`, `bass` step and alter |
 | `Ch` (details) | bass (+2), bit 0x20 | 43 | c | played |
 | `Ch` (details) | bass (+2), bit 0x40 | 119 | yes | shown |
-| `Ch` (details) | bass (+2), bit 0x80 | 27 | b | meaning not known |
-| `Ch` (details) | bass (+2), bits 0x4000 (1), 0x8000 (6) | 6 | part | suffix bits that change `kind`; others not known |
+| `Ch` (details) | bass (+2), bit 0x80 | 27 | yes | `bass arrangement` |
+| `Ch` (details) | bass (+2), bits 0x4000 (1), 0x8000 (6) | 6 | yes | `bass-step text`, `bass arrangement` |
 | `Ch` (details) | suffix (+4) | 662 | yes | `harmony/kind` |
 | `Ch` (details) | x (+6) | 458 | d | placement or look |
 | `Ch` (details) | y (+8) | 155 | d | placement or look |
@@ -3794,13 +4214,13 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `CH` (details) | root (+0), bits 0x1 (393), 0x2 (382), 0x4 (396), 0x8 (2), 0x10 (1), 0x100 (56), 0x200 (14), 0x400 (14), 0x800 (14) | 396 | yes | `root`, `bass` step and alter |
 | `CH` (details) | root (+0), bit 0x20 | 26 | c | played |
 | `CH` (details) | root (+0), bit 0x40 | 7 | yes | shown |
-| `CH` (details) | root (+0), bit 0x80 | 24 | b | meaning not known |
-| `CH` (details) | root (+0), bits 0x1000 (7), 0x2000 (118), 0x4000 (7), 0x8000 (21) | 118 | part | suffix bits that change `kind`; others not known |
+| `CH` (details) | root (+0), bit 0x80 | 24 | d | no effect seen |
+| `CH` (details) | root (+0), bits 0x1000 (7), 0x2000 (118), 0x4000 (7), 0x8000 (21) | 118 | yes | `kind text`, `root-step text`, `kind` |
 | `CH` (details) | bass (+2), bits 0x1 (32), 0x2 (38), 0x4 (54), 0x100 (19), 0x200 (16), 0x400 (16), 0x800 (16) | 54 | yes | `root`, `bass` step and alter |
 | `CH` (details) | bass (+2), bit 0x20 | 17 | c | played |
 | `CH` (details) | bass (+2), bit 0x40 | 75 | yes | shown |
-| `CH` (details) | bass (+2), bit 0x80 | 61 | b | meaning not known |
-| `CH` (details) | bass (+2), bits 0x1000 (1), 0x2000 (1), 0x4000 (1), 0x8000 (1) | 1 | part | suffix bits that change `kind`; others not known |
+| `CH` (details) | bass (+2), bit 0x80 | 61 | yes | `bass arrangement` |
+| `CH` (details) | bass (+2), bits 0x1000 (1), 0x2000 (1), 0x4000 (1), 0x8000 (1) | 1 | yes | `bass-step text`, `bass arrangement` |
 | `CH` (details) | suffix (+4) | 377 | yes | `harmony/kind` |
 | `CH` (details) | x (+6) | 160 | d | placement or look |
 | `CH` (details) | y (+8) | 144 | d | placement or look |
@@ -3810,14 +4230,14 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `ch` (details) | x (+4) | 60 | d | placement or look |
 | `ch` (details) | y (+6) | 31 | d | placement or look |
 | `ch` (details) | wext (+8) | 59 | yes | `lyric/extend` |
-| `ac` (details) | noteId (+0) | 161 | c | performance data |
+| `ac` (details) | noteId (+0) | 161 | yes | which note |
 | `ac` (details) | startDelta (+2) | 129 | c | performance data |
 | `ac` (details) | endDelta (+4) | 256 | c | performance data |
 | `ac` (details) | keyDelta (+6) | 101 | c | performance data |
-| `ac` (details) | velocity (+8) | 264 | c | performance data |
+| `ac` (details) | velocity (+8) | 264 | yes | `note dynamics`, `cue` |
 | `IO` (others) | staff (+0) | 1 | b | which marking uses the list |
 | `ME` (details) | position (+0) | 186 | c | continuous MIDI data |
-| `ME` (details) | status (+4) | 172 | c | continuous MIDI data |
+| `ME` (details) | status (+4) | 172 | part | program change inside the piece: `sound/midi-instrument`; the rest is playback MuseScore ignores |
 | `ME` (details) | controller (+6) | 191 | c | continuous MIDI data |
 | `ME` (details) | value (+8) | 203 | c | continuous MIDI data |
 | `io` (others) | staff (+0) | 9 | b | which marking uses the list |
@@ -3847,6 +4267,11 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `TL` (others) | unit (+0) | 26 | yes | composite `time` |
 | `TL` (others) | one (+2) | 0 | b | always 1 |
 | `Lx` (details) | shape (+0) | 38 | a | link; the `Sx` record is what is read |
+| `Sy` (others) | style (+0) | 17 | part | blank notation: `print-object="no"`; the transposition of a whole staff: `transpose` |
+| `Sy` (others) | startMeasure (+12) | 17 | yes | where the style begins |
+| `Sy` (others) | startTime (+14) | 0 | a | a bar covered in part is left as it is |
+| `Sy` (others) | endMeasure (+18) | 17 | yes | where the style ends |
+| `Sy` (others) | endTime (+20) | 0 | a | a bar covered in part is left as it is |
 | entry | duration | 7352 | yes | `duration`, `type`, `dot` |
 | entry | manual position (+16) | 4117 | d | placement or look |
 | entry flag | SETBIT | 0 | a | slot is valid |

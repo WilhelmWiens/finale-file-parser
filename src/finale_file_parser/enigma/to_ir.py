@@ -26,8 +26,10 @@ from finale_file_parser.enigma.clef import (
     mid_measure_clefs,
 )
 from finale_file_parser.enigma.cross_staff import cross_staff_by_entry
-from finale_file_parser.enigma.document import EnigmaDocument, Record
+from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
+from finale_file_parser.enigma.drawn_endings import with_drawn_endings
 from finale_file_parser.enigma.drawn_hairpins import with_drawn_hairpins
+from finale_file_parser.enigma.drawn_signs import with_drawn_signs
 from finale_file_parser.enigma.drum_staves import DrumStaff, drum_staves
 from finale_file_parser.enigma.expressions import (
     EVERY_STAFF,
@@ -71,6 +73,7 @@ from finale_file_parser.enigma.repeats import Repeats, repeats_for
 from finale_file_parser.enigma.sizes import NoteSizes, carried_sizes, rest_size, sized
 from finale_file_parser.enigma.slurs import slides_by_entry, slurs_by_entry
 from finale_file_parser.enigma.staff_measures import staff_keys, staff_times
+from finale_file_parser.enigma.staff_styles import undrawn_layers
 from finale_file_parser.enigma.stem_sides import (
     LAYER_FIXES_STEMS,
     LAYER_UP,
@@ -223,10 +226,9 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         for r in document.details.of_tag("looseBeams")
     }
 
-    undrawn = {
-        (int(r.attrs["cmper1"]), int(r.attrs["cmper2"]))
-        for r in document.details.of_tag("gfhold")
-        if "hidesLayer1" in r.fields
+    undrawn = undrawn_layers(document)
+    held = {
+        (int(r.attrs["cmper1"]), int(r.attrs["cmper2"])) for r in document.details.of_tag("gfhold")
     }
 
     # One pass, in chain order, so a measure's notes come out in playing order
@@ -314,7 +316,7 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     ),
                 )
             )
-            if here.layer == 1 and (here.staff, here.measure) in undrawn:
+            if slot in undrawn:
                 events = cell.events_by_layer[target]
                 events[-1] = replace(events[-1], hidden=True)
 
@@ -455,6 +457,9 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
                     transposition=transpositions.get(staff, _NO_TRANSPOSITION),
                     clef_octave=octaves.get((staff, number), 0),
                     v2_numbers=_second_voice_numbers(cells, staff),
+                    # NotePad 2012 hides the rest of an empty bar under a blank style where the
+                    # bar has no frame hold (34 of 34), and shows it where it has one (14 of 14).
+                    rest_hidden=(staff, number, 1) in undrawn and (staff, number) not in held,
                 )
                 for index, number in enumerate(numbers)
             ),
@@ -462,18 +467,25 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         for staff in staves
     ]
     parts = with_instruments(parts, staves, document, drums)
-    one_line = {
-        int(r.attrs["cmper"])
+    looks = {
+        int(r.attrs["cmper"]): r.fields
         for r in document.others.of_tag("staffSpec")
-        if "part" not in r.attrs and "oneLine" in r.fields
+        if "part" not in r.attrs
     }
     parts = [
-        replace(part, staff_lines=1) if staff in one_line else part
+        replace(
+            part,
+            staff_lines=_line_count(looks.get(staff, {}), part.staff_lines),
+            clefs_hidden="hideClefs" in looks.get(staff, {}),
+            barlines_hidden="hideBarlines" in looks.get(staff, {}),
+        )
         for staff, part in zip(staves, parts, strict=True)
     ]
     layout = read_layout(document)
     parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]
-    parts = [with_drawn_hairpins(part, measure_spaces(document)) for part in parts]
+    spaces = measure_spaces(document)
+    parts = [with_drawn_signs(with_drawn_hairpins(part, spaces)) for part in parts]
+    parts = with_drawn_endings(parts, spaces)
     if layout is not None:
         parts = _fold_rest_runs(parts, document)
     return Score(
@@ -1141,6 +1153,12 @@ def _tremolo_pair(first: Event, second: Event) -> tuple[Event, Event] | None:
     return pair[0], pair[1]
 
 
+def _line_count(look: Mapping[str, object], known: int | None) -> int | None:
+    """The lines a `staffSpec` states where they are not five, else `known`."""
+    count = field_int(look.get("lineCount"))
+    return known if count is None else count
+
+
 def _join_ties(cells: dict[tuple[int, int], _Cell], after_repeat: set[int] | None = None) -> None:
     """End a tie where the note before, in the same line, starts one on the same pitch.
 
@@ -1675,6 +1693,7 @@ def _measure(
     transposition: StaffTransposition = _NO_TRANSPOSITION,
     clef_octave: int = 0,
     v2_numbers: dict[int, int] | None = None,
+    rest_hidden: bool = False,
 ) -> Measure:
     cell = cells.get((staff, number))
 
@@ -1695,6 +1714,7 @@ def _measure(
     marks = (expressions or {}).get((staff, number), ())
     # Left here by `_move_fermatas` where the staff has no entries: the measure's rest has them.
     fermatas = tuple(e.fermata for e in marks if e.fermata)
+    bar_rest = replace(_measure_rest(signature), fermatas=fermatas, hidden=rest_hidden)
 
     return Measure(
         number=number,
@@ -1710,7 +1730,7 @@ def _measure(
                 )
             )
             if cell is not None
-            else (Voice(number=1, events=(replace(_measure_rest(signature), fermatas=fermatas),)),)
+            else (Voice(number=1, events=(bar_rest,)),)
         ),
         # Emit an attribute only where it changes: that is what MusicXML expects,
         # and it keeps the output readable.

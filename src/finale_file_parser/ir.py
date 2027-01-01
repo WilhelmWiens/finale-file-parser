@@ -21,6 +21,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 __all__ = [
+    "DrawnBracket",
     "DrawnHairpin",
     "MetronomeMark",
     "Beam",
@@ -88,6 +89,9 @@ class Pitch:
 
     silent: bool = False
     """The note is written but not played."""
+
+    velocity_change: int = 0
+    """How much louder or softer (MIDI velocity) it was played than the marking in force says."""
 
     stem: str = ""
     """`up` or `down` where this note of a chord has a stem of its own (a split stem)."""
@@ -205,6 +209,17 @@ class Harmony:
     root_shown: bool = True
     """False when the root's letter is not drawn (the chord still stands there and sounds)."""
 
+    suffix_shown: bool = True
+    """False when the suffix is not drawn: a minor chord that reads ``D``."""
+
+    root_small: bool = False
+    """The root is drawn as a small letter: ``d``."""
+
+    bass_small: bool = False
+
+    bass_placed: str | None = None
+    """``vertical`` (under a line below the root) or ``diagonal``; None beside it, as usual."""
+
 
 @dataclass(frozen=True)
 class TupletMark:
@@ -236,7 +251,8 @@ class Sign:
 
     kind: str
     """`articulation`, `technical`, `ornament`, `fermata`, `arpeggiate` or `dynamic`: the
-    MusicXML `<notations>` group; `words` for a sign that is only text (`(`, `)`, a small `3`)."""
+    MusicXML `<notations>` group; `words` for a sign that is only text (`(`, `)`, a small `3`),
+    `rehearsal` for a number in a frame, `register` for an accordion register."""
 
     name: str
     """The MusicXML element (`staccato`, `up-bow`, `tremolo`, `mf`, ...)."""
@@ -246,10 +262,10 @@ class Sign:
 
     type: str = ""
     """`upright`/`inverted` of a fermata, `up`/`down` of a strong accent, `start`/`stop` of a
-    tremolo between two notes."""
+    tremolo between two notes, the frame of framed words (`rectangle`, `circle`)."""
 
     text: str = ""
-    """A fingering's digit, a tremolo's number of strokes."""
+    """A fingering's digit, a tremolo's number of strokes, the words, a register's SMuFL name."""
 
 
 class SlurEnd(NamedTuple):
@@ -450,6 +466,18 @@ class Ending:
 
 
 @dataclass(frozen=True)
+class TextRun:
+    """A piece of a text in one style."""
+
+    text: str
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    size: int = 0
+    """Points; 0 where nothing is said."""
+
+
+@dataclass(frozen=True)
 class Jump:
     """One text repeat of a measure: "Fine", "D.C. al Coda", the segno or coda sign."""
 
@@ -464,6 +492,10 @@ class Jump:
 
     at_end: bool = False
     """It stands at the end of the measure rather than at its start."""
+
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
 
 
 _BEAT_QUARTERS = {"whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5, "16th": 0.25}
@@ -492,11 +524,24 @@ class DrawnHairpin:
     """A hairpin that is a drawing. Its ends are lengths on the page from where it is attached."""
 
     kind: str
-    """``crescendo`` or ``diminuendo``."""
+    """``crescendo`` or ``diminuendo``; ``vibrato`` for a level line whose right end bends down."""
 
     left: int
     right: int
     """How far it reaches from its place, in EVPU (288 to an inch); `left` is mostly negative."""
+
+
+@dataclass(frozen=True)
+class DrawnBracket:
+    """A level line that is a drawing, perhaps an ending bracket."""
+
+    left: int
+    right: int
+    """How far it reaches from its place, in EVPU; `left` is mostly negative."""
+
+    opens: bool = False
+    closes: bool = False
+    """An upright line goes down from its left or right end."""
 
 
 @dataclass(frozen=True)
@@ -553,6 +598,14 @@ class Expression:
     """A tempo mark set in a music font (`q = 112`), which Finale NotePad 2012 exports as a
     `<metronome>` and not as words (`enigma.metronome`)."""
 
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    """How `text` is set, by its first character (`enigma.text_style`)."""
+
+    runs: tuple[TextRun, ...] = ()
+    """The pieces of `text` where its style changes on the way; empty where it does not."""
+
     is_rehearsal: bool = False
     """A rehearsal mark, whose `text` this project computed rather than read.
 
@@ -601,6 +654,17 @@ class Expression:
     hairpin: DrawnHairpin | None = None
     """A drawn hairpin. `enigma.drawn_hairpins` turns it into `Measure.wedges`, so a finished score
     has none."""
+
+    drawn_sign: str = ""
+    """A sign drawn with lines, by its name in `enigma.drawn_signs`, which puts it on its note; a
+    finished score has none."""
+
+    bracket: DrawnBracket | None = None
+    """A drawn bracket. `enigma.drawn_endings` turns it into `Measure.endings` where it is one, so a
+    finished score has none."""
+
+    register: str = ""
+    """A drawn accordion register by its SMuFL name (`enigma.drawn_registers`)."""
 
     score_wide: bool = False
     """The file attached this to a **staff list** rather than to one staff.
@@ -652,6 +716,9 @@ class LineEnd:
     above: bool = True
     """Whether the line stands over the staff's middle line."""
 
+    text: str = ""
+    """Words at the start of the line."""
+
 
 @dataclass(frozen=True)
 class OctaveShift:
@@ -689,6 +756,16 @@ class MidClef:
     sign: str
     line: int | None = None
     octave: int = 0
+
+
+class MidBarline(NamedTuple):
+    """A barline inside a measure."""
+
+    offset: Fraction
+    """Where in the measure, as a fraction of a whole note: a note or rest starts there."""
+
+    style: str
+    """MusicXML `bar-style`."""
 
 
 @dataclass(frozen=True)
@@ -758,6 +835,9 @@ class Measure:
     """MusicXML `bar-style` for this measure's right barline -- `light-light`
     for a double bar, `light-heavy` for a final one. None for an ordinary
     barline, which needs no element at all."""
+
+    mid_barlines: tuple[MidBarline, ...] = ()
+    """Barlines inside the measure, in order."""
 
     repeat_forward: bool = False
     """A forward repeat barline on the left of this measure."""
@@ -840,6 +920,10 @@ class Part:
 
     staff_lines: int | None = None
     """Lines of the staff, where they are not five."""
+
+    clefs_hidden: bool = False
+    barlines_hidden: bool = False
+    """The staff prints no clefs, or no barlines but those of repeats."""
 
 
 @dataclass(frozen=True)
@@ -999,6 +1083,14 @@ class PageText:
 
     baseline: bool = False
     """`y` places the text's baseline, not its top (a 3.x block)."""
+
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    """How the text is set, by its first character."""
+
+    runs: tuple[TextRun, ...] = ()
+    """The pieces of `text` where its style or size changes on the way."""
 
 
 @dataclass(frozen=True)

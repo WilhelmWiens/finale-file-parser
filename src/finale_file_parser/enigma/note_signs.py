@@ -6,7 +6,8 @@ Finale has one object for staccato dots, bows, fermatas, tremolo strokes, trills
 note dynamics: the *articulation*. Which sign it is, is a character of the music font
 (`charMain`; `charAlt` is its form for the other side). The side rule is the low three bits of the
 flag word at `IX` +10: 0 notehead side, 1 stem side, 2 always above, 3 always below (spec 7.3,
-`IX`). A sign drawn as a shape instead of a character (play flags 0x02 / 0x04) has no name here.
+`IX`). A sign drawn as a shape instead of a character (play flags 0x02 / 0x04) is named by
+its lines (`enigma.drawn_signs`), if at all.
 
 `enigma.articulations` and `enigma.fingerings` read a narrower table and no side; this module is
 what `to_ir` uses.
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
+from finale_file_parser.enigma.drawn_signs import ACCENT, ACCENT_TENUTO, POINT_DOWN, POINT_UP
 from finale_file_parser.ir import Sign
 
 __all__ = ["SIGN_CHARACTERS", "note_signs_by_entry", "sign_names"]
@@ -112,6 +114,8 @@ class _Definition:
     flags: int
     play: int
     text_font: bool
+    drawings: tuple[str, str] = ("", "")
+    """The signs drawn with lines instead of the two characters (`enigma.drawn_signs`)."""
 
 
 @dataclass(frozen=True)
@@ -187,6 +191,11 @@ def _signs(definition: _Definition, stem: _Stem, offset: int) -> list[Sign]:
     )
     main_shape = bool(definition.play & _MAIN_IS_SHAPE)
     alt_shape = bool(definition.play & _ALT_IS_SHAPE)
+    drawing = definition.drawings[alternative]
+    if drawing and (alt_shape if alternative else main_shape):
+        found = _drawn_signs(drawing, placement)
+        if found:
+            return found
     drawn = definition.alt if alternative else definition.main
     if main_shape:
         # Only the other form of the same sign stands in for it (marcato down for up).
@@ -210,6 +219,34 @@ def _signs(definition: _Definition, stem: _Stem, offset: int) -> list[Sign]:
         side = "" if kind in ("fermata", "arpeggiate") else placement
         out.append(Sign(kind=kind, name=name, placement=side, type=form, text=text))
     return out
+
+
+def _drawn_signs(drawing: str, placement: str) -> list[Sign]:
+    """The signs of a shape (`mus_document._artic_drawing`), none where it has no name."""
+    if drawing in _DRAWINGS:
+        return [Sign("articulation", name, placement, form) for name, form in _DRAWINGS[drawing]]
+    kind, _, text = drawing.partition(":")
+    if kind == "register":
+        return [Sign("register", "register", text=text)]
+    if kind == "character":
+        return [
+            Sign(group, name, placement, text=written)
+            for group, name, written in _TABLE.get(int(text), ())
+            if group == "ornament"
+        ]
+    if kind in ("rectangle", "circle"):
+        # A number is a rehearsal mark, as in an expression (spec 7.4.3); `a2` is words.
+        role = "rehearsal" if text.rstrip(".").isdigit() or len(text) == 1 else "words"
+        return [Sign(role, role, type=kind, text=text)]
+    return []
+
+
+_DRAWINGS = {
+    POINT_UP: (("strong-accent", "up"),),
+    POINT_DOWN: (("strong-accent", "down"),),
+    ACCENT: (("accent", ""),),
+    ACCENT_TENUTO: (("accent", ""), ("tenuto", "")),
+}
 
 
 def _accent_form(glyph: int, placement: str) -> str:
@@ -249,5 +286,9 @@ def _definitions(document: EnigmaDocument) -> dict[int, _Definition]:
             flags=_SIDE_STEM if side is None else side,
             play=field_int(record.fields.get("playFlags")) or 0,
             text_font="textFont" in record.fields,
+            drawings=(
+                str(record.fields.get("mainDrawing") or ""),
+                str(record.fields.get("altDrawing") or ""),
+            ),
         )
     return out

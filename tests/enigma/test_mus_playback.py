@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 
 from finale_file_parser.enigma.document import Record
+from finale_file_parser.enigma.mus_document import _rows_program_changes
 from finale_file_parser.enigma.mus_playback import instrument_records
 from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows
 
@@ -76,3 +77,28 @@ def test_volume_and_pan_belong_to_the_channel() -> None:
     fields = _instrument(*rows, _others("CP", 2, 101, 33, 32, 17, 0, 16))
     assert (fields["volume"], fields["pan"]) == ("101", "32")
     assert "volume" not in _instrument(*rows, _others("CP", 1, 101, 33, 32, 17, 0, 16))
+
+
+def _changes(*events: tuple[int, tuple[int, ...]]) -> list[tuple[str, str, str]]:
+    details = {
+        ("ME", 1, measure): MusRowRecord(
+            "ME", 1, measure, payload=struct.pack(f"<{len(words)}H", *words)
+        )
+        for measure, words in events
+    }
+    return [
+        (r.attrs["cmper2"], str(r.fields["position"]), str(r.fields["program"]))
+        for r in _rows_program_changes(MusRows(others={}, details=details))
+    ]
+
+
+def test_the_midi_tool_changes_the_sound_inside_the_piece() -> None:
+    volume = (0, 0, 0xB0, 7, 90)
+    assert _changes((9, (*volume, 2560, 0, 0xC0, 49, 0))) == [("9", "2560", "49")]
+    assert _changes((9, volume)) == []
+
+
+def test_the_program_of_measure_1_and_a_repeated_one_change_nothing() -> None:
+    same = (0, 0, 0xC0, 5, 0)
+    assert _changes((3, same), (2, same), (1, same)) == []
+    assert _changes((1, same), (2, (0, 0, 0xC0, 6, 0))) == [("2", "0", "6")]

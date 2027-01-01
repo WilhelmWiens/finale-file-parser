@@ -44,6 +44,15 @@ def _attributes(element: ET.Element, *names: str) -> str:
     return "".join(f" {element.get(name)}" for name in names if element.get(name))
 
 
+def _style(element: ET.Element | None) -> str:
+    """`bold`, `italic`, `underline`, several or nothing."""
+    if element is None:
+        return ""
+    values = (element.get("font-weight"), element.get("font-style"))
+    shown = [v for v in values if v in ("bold", "italic")]
+    return " ".join(shown + ["underline"] * bool(element.get("underline")))
+
+
 class _Part:
     """Walks one `<part>`; staves are counted on from `first`."""
 
@@ -83,6 +92,7 @@ class _Part:
                 value = (child.findtext("sign") or "") + (child.findtext("line") or "")
                 change = child.findtext("clef-octave-change") or "0"
                 value += f"{int(change) * 8:+d}" if change != "0" else ""
+                value += " hidden" if child.get("print-object") == "no" else ""
             elif child.tag == "transpose":
                 names = ("diatonic", "chromatic", "octave-change")
                 value = " ".join(child.findtext(name) or "0" for name in names)
@@ -110,6 +120,8 @@ class _Part:
             if tag in ("words", "rehearsal"):
                 if _words(kind.text):
                     self.facts[tag].append(f"{where} {_words(kind.text)}")
+                    if style := _style(kind):
+                        self.once(f"{_words(kind.text)}: {style}", "style")
             elif tag == "dynamics":
                 self.facts[tag] += [f"{where} {mark.tag}" for mark in kind]
             elif tag in ("wedge", "octave-shift", "dashes", "bracket"):
@@ -119,6 +131,8 @@ class _Part:
             elif tag == "metronome":
                 value = " ".join(_TYPES.get(e.text or "", e.text or ".") for e in kind)
                 self.once(f"m{measure} {value}", "metronome")
+            elif tag == "symbol":
+                self.facts[tag].append(f"{where} {_words(kind.text)}")
             elif tag in ("segno", "coda"):
                 self.once(f"m{measure} sign {tag}", "jump")
         for sound in element.findall("sound"):
@@ -139,7 +153,8 @@ class _Part:
         side = element.get("location", "right")
         repeat = element.find("repeat")
         if repeat is not None:
-            self.once(f"m{measure} repeat {repeat.get('direction')}", "bar")
+            times = f" times {repeat.get('times')}" if repeat.get("times") else ""
+            self.once(f"m{measure} repeat {repeat.get('direction')}{times}", "bar")
         elif (style := element.findtext("bar-style") or "regular") != "regular":
             self.once(f"m{measure} {side} {style}", "bar")
         for ending in element.findall("ending"):
@@ -181,6 +196,8 @@ class _Part:
             self.facts["size"].append(f"{where} {kind.get('size')}")
         if element.find("cue") is not None:
             self.facts["cue"].append(where)
+        if element.get("dynamics"):
+            self.facts["loudness"].append(f"{where} {element.get('dynamics')}")
         notehead = element.findtext("notehead")
         if notehead and notehead != "normal":
             self.facts["notehead"].append(f"{where} {notehead}")
@@ -230,9 +247,17 @@ class _Part:
         root += _ALTER.get(_number(element.findtext("root/root-alter")), "?")
         kind = element.find("kind")
         value = f"{root} {kind.text if kind is not None else ''}"
-        if element.find("bass") is not None:
+        if kind is not None and kind.get("text") == "":
+            value += " bare"
+        step = element.find("root/root-step[@text]")
+        if step is not None:
+            value += " small" if step.get("text") else " hidden"
+        bass = element.find("bass")
+        if bass is not None:
             alter = _ALTER.get(_number(element.findtext("bass/bass-alter")), "?")
             value += f" /{element.findtext('bass/bass-step')}{alter}"
+            value += " small" if bass.find("bass-step[@text]") is not None else ""
+            value += f" {bass.get('arrangement')}" if bass.get("arrangement") else ""
         for degree in element.findall("degree"):
             value += " " + " ".join(_words(e.text) for e in degree)
         where = f"m{measure}.s{self.staff(element)}@{_place(at)}"
@@ -251,7 +276,8 @@ class _Part:
             elif child.tag == "direction":
                 self.direction(child, number, position)
             elif child.tag == "sound":
-                self.sound(child, number, f"m{number}.s{self.first}@{_place(position)}")
+                shift = Fraction(int(child.findtext("offset") or 0), self.divisions)
+                self.sound(child, number, f"m{number}.s{self.first}@{_place(position + shift)}")
             elif child.tag == "harmony":
                 self.harmony(child, number, position)
             elif child.tag == "barline":
@@ -349,5 +375,8 @@ def observe(xml: bytes) -> Facts:
         words = _words(" ".join(w.text or "" for w in credit.findall("credit-words")))
         if words:
             facts["credit"].append(f"page {credit.get('page', '1')} {words}")
+            for piece in credit.findall("credit-words"):
+                if style := _style(piece):
+                    facts["style"].append(f"{_words(piece.text)}: {style}")
     _breaks(root, facts)
     return {kind: sorted(lines) for kind, lines in facts.items() if lines}

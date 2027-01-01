@@ -151,12 +151,12 @@ def meter_hidden(s: Sheet) -> None:
 
 @case(measures=2)
 def meter_composite(s: Sheet) -> None:
-    """Composite time: the groups 2 and 3 of `TU` in the lengths of `TL`."""
+    """Composite time: the counts 2 and 3 of `TU` in the units of `TL`."""
     s.meter(1, 1, 1, "2/8+3/8")
     s.piece.other("TU", 1, 2, 0, 1, 3, 0, 1)
     s.piece.other("TL", 1, 512, 1, 512, 1, 0, 0)
     for measure in (1, 2):
-        s.piece.turn_on("MS", measure, 8, 0x40)
+        s.piece.turn_on("MS", measure, 8, 0xC0)  # counts from `TU`, units from `TL`
         s.play(1, measure, "C4:4 D4:4.")
 
 
@@ -278,6 +278,18 @@ def hidden_notes(s: Sheet) -> None:
     s.play(1, 1, "C4:4 (D4:4) (r:4) E4:4")
     s.play(1, 2, "F4:1")
     s.expect("cue", *([] if s.release.number > 5 else ["m1.s1@1 D4"]))
+
+
+@case()
+def performance(s: Sheet) -> None:
+    """Recorded playing (`ac`): a note moved in time and louder, one turned off, one softer."""
+    a, b, c, _ = s.play(1, 1, "C4:4 D4:4 E4:4 F4:4")
+    a.detail("ac", 1, 10, 65500, 0, 12)
+    b.detail("ac", 1, 0, 0, 65410, 65408)
+    c.detail("ac", 1, 0, 0, 0, -19 & 0xFFFF)
+    s.play(1, 2, "F4:1")
+    s.expect("cue", "m1.s1@1 D4")
+    s.expect("loudness", "m1.s1@0 C4 84.44", "m1.s1@2 E4 50.00")
 
 
 @case()
@@ -412,6 +424,17 @@ def drawn_hairpins(s: Sheet) -> None:
     s.expect("wedge", "m1.s1@0 crescendo", "m1.s1@2 stop", "m2.s1@1 diminuendo", "m2.s1@3 stop")
 
 
+@case(measures=2)
+def drawn_vibrato(s: Sheet) -> None:
+    """Finale's own shape 18, a level line with a bent right end: vibrato over accordion parts."""
+    for measure in (1, 2):
+        s.play(1, measure, "C5:4 D5:4 E5:4 F5:4")
+    s.drawn_lines(41, (144, 0), (23, -20))
+    s.drawn_mark((1, 2, 1024), 41)
+    s.expect("words", "m2.s1@1 vibr.")
+    s.expect("bracket", "m2.s1@1 start solid none", "m2.s1@2 stop down")
+
+
 @case(measures=3)
 def drawn_texts(s: Sheet) -> None:
     """Characters that are drawings: a number in a frame is a rehearsal mark, a word is words."""
@@ -425,6 +448,65 @@ def drawn_texts(s: Sheet) -> None:
         s.play(1, measure, "C5:2 D5:2")
     s.expect("rehearsal", "m1.s1@0 7")
     s.expect("words", "m2.s1@2 cresc.")
+
+
+@case(measures=3)
+def drawn_signs(s: Sheet) -> None:
+    """Signs that are drawings: breath marks, both strokes of the pick, an accent."""
+    s.drawn_lines(41, (14, 28))
+    s.drawn_lines(42, (10, -28), (10, 28))
+    s.drawn_lines(43, (10, 28), (10, -28))
+    s.drawn_lines(44, (32, -8), (-32, -8))
+    s.drawn_lines(45, (77, 36))
+    s.play(1, 1, "C5:2 D5:4 r:4")
+    s.play(1, 2, "C5:8 D5:8 E5:2 F5:4")
+    s.play(1, 3, "C5:2 D5:2")
+    s.drawn_mark((1, 1, 1536), 41)
+    s.drawn_mark((1, 1, 3072), 41)
+    s.drawn_mark((1, 2, 0), 42)
+    s.drawn_mark((1, 2, 512), 43)
+    s.drawn_mark((1, 3, 2048), 44)
+    s.drawn_mark((1, 3, 0), 45)
+    s.expect("sign", "m1.s1@0 breath-mark tick", "m1.s1@2 breath-mark tick", "m2.s1@0 down-bow",
+             "m2.s1@0.5 up-bow", "m3.s1@2 accent")  # fmt: skip
+
+
+@case(measures=4)
+def drawn_barline_and_registers(s: Sheet) -> None:
+    """Drawings: a double barline before the last quarter, registers of an accordion, and the
+    number of a rehearsal mark as an articulation."""
+    s.drawn_barline(41)
+    s.drawn_register(42, (0, 34))
+    s.drawn_register(43, (-20, 0), (20, 0), (0, -34))
+    first, *_ = s.play(1, 1, "C5:2. D5:4")
+    for measure in (2, 3, 4):
+        s.play(1, measure, "C5:2 D5:2")
+    s.framed_sign(first, 21, "12")
+    s.drawn_mark((1, 1, 2600), 41)
+    s.drawn_mark((1, 2, 0), 42)
+    s.drawn_mark((1, 3, 2048), 43)
+    s.drawn_mark((1, 4, 3900), 41)
+    s.expect("bar", "m1 middle light-light")
+    s.expect("rehearsal", "m1.s1@0 12")
+    s.expect("symbol", "m2.s1@0 accdnRH3RanksPiccolo", "m3.s1@2 accdnRH3RanksTremoloLower8ve")
+
+
+@case(measures=5)
+def drawn_endings(s: Sheet) -> None:
+    """A first and a second ending drawn by hand: a line, and the number as a text."""
+    for measure in range(1, 6):
+        s.play(1, measure, "C5:1")
+    s.piece.turn_on("MS", 1, 10, 0x08)
+    _backward(s, 3)
+    s.piece.expression(31, b"1.")
+    s.piece.expression(32, b"2.")
+    s.drawn_bracket(41, 400, closed=True)
+    s.drawn_bracket(42, 400)
+    for measure, text, drawing in ((3, 31, 41), (4, 32, 42)):
+        s.text_mark((1, measure, 0), text)
+        s.drawn_mark((1, measure, 0), drawing)
+    s.expect("bar", "m1 repeat forward", "m3 repeat backward")
+    s.expect("ending", "m3 start 1 '1.'", "m3 stop 1", "m4 start 2 '2.'", "m4 discontinue 2")
 
 
 @case(measures=4)
@@ -491,6 +573,44 @@ def words(s: Sheet) -> None:
     s.expect("words", "m1.s2@0 sch\u00f6n fließend", "m2.s1@0 p", "m2.s3@0 p")
 
 
+@case(measures=4)
+def text_styles(s: Sheet) -> None:
+    """Bold and italic of expressions, a text repeat and words on the page."""
+    words = ("einfach", "fett", "schr\u00e4g", "beides")
+    for number, text in enumerate(words):
+        s.piece.expression(number + 1, text.encode("cp1252"), style=number)
+        s.text_mark((1, number + 1, 0), number + 1)
+        s.play(1, number + 1, "C5:2 D5:2")
+    s.piece.other("RT", 1, text=b"Fine".ljust(12, b"\0"))
+    s.piece.other("RS", 1, 0, 0, 1, 12, 2, 0)
+    s.piece.other("RU", 2, 0, 0, 0, 1, 0, 0)
+    if s.release.number == 1:
+        s.piece.other("HS", 1, 0, 100, 0x0C01, 3, 0, s.piece.pair(0x82, 0))
+        s.piece.other("HT", 1, text=b"Seitentext".ljust(48, b"\0"))
+    else:
+        s.piece.block(1, "Seitentext", style=3)
+        s.piece.other("pT", 1, 1, 0, 0, 1, 1, 0x28, 0, 0, 0, 0, 0, 0)
+    s.expect("words", *(f"m{n}.s1@0 {t}" for n, t in enumerate(words, 1)), "m2.s1@0 Fine")
+    s.expect("credit", "page 1 Seitentext")
+    s.expect("style", "Fine: italic", "Seitentext: bold italic", "beides: bold italic",
+             "fett: bold", "schr\u00e4g: italic")  # fmt: skip
+
+
+@case(since=2, measures=2)
+def styles_inside_a_text(s: Sheet) -> None:
+    """Underlined words, and a text on the page whose style changes on the way."""
+    s.piece.expression(1, b"betont", style=4)
+    s.text_mark((1, 1, 0), 1)
+    plain, bold = s.piece.markup(1, 12), s.piece.markup(1, 12, style=1)
+    s.piece.block(1, b"Worte: " + bold + b"Erika " + plain + b"Muster")
+    s.piece.other("pT", 1, 1, 0, 0, 1, 1, 0x28, 0, 0, 0, 0, 0, 0)
+    s.play(1, 1, "C5:1")
+    s.play(1, 2, "D5:1")
+    s.expect("words", "m1.s1@0 betont")
+    s.expect("credit", "page 1 Worte: Erika Muster")
+    s.expect("style", "betont: underline", "Erika: bold")
+
+
 @case(measures=3)
 def rehearsal_marks(s: Sheet) -> None:
     """Letters and numbers in a frame (`De`), and framed words."""
@@ -541,6 +661,29 @@ def sound_changes(s: Sheet) -> None:
     s.expect("program", "m1.s1@0 46", "m2.s1@0 49")
     s.expect("dynamics", "m2.s1@2 f")
     s.expect("velocity", "m2.s1@2 98")
+
+
+@case(measures=3)
+def sound_changes_of_the_midi_tool(s: Sheet) -> None:
+    """Program events in the MIDI data (`ME`): the part's own, a change, a repeat."""
+    s.piece.detail("ME", 1, 1, 0, 0, 0xC0, 0, 0)
+    s.piece.detail("ME", 1, 2, 0, 0, 0xB0, 7, 90, 2048, 0, 0xC0, 48, 0)
+    s.piece.detail("ME", 1, 3, 0, 0, 0xC0, 48, 0)
+    s.play(1, 1, "C5:1")
+    s.play(1, 2, "D5:2 E5:2")
+    s.play(1, 3, "F5:1")
+    s.expect("program", "m2.s1@2 49")
+
+
+@case(staves=2)
+def staff_without_the_key(s: Sheet) -> None:
+    """A staff that ignores the key signature (`IS` +22 bit 0): its notes count from C."""
+    s.piece.turn_on("IS", 2, 22, 0x01)
+    s.key(1, -3)
+    s.play(1, 1, "Eb5:1")
+    s.piece.notes(2, 1, "Eb5:2 Bb4:2")
+    s.expect("notes", "m1.s2 C5:2 G4:2")
+    s.facts["key"] = ["m1.s1 -3 major", "m1.s2 0 major"]
 
 
 @case()
@@ -628,14 +771,30 @@ def chords(s: Sheet) -> None:
              "m1.s1@3 C major /E", "m2.s1@0 Bb major", "m3.s1@0 E major")  # fmt: skip
 
 
+@case(since=2)
+def chord_looks(s: Sheet) -> None:
+    """A chord without its suffix, small letters, a bass under a line and at a slant."""
+    s.suffix(1, "m", 0, 3, 7)
+    a, b, c, d = s.play(1, 1, "D5:4 E5:4 F5:4 G5:4")
+    s.chord(a, 0x61, 1, bare=True)
+    s.chord(b, 0x8062, 1)
+    s.chord(c, 0x8063)
+    s.chord(d, 0x60, 0, 0x80E2)
+    (e,) = s.play(1, 2, "C5:1")
+    s.chord(e, 0x60, 0, 0x4064)
+    s.expect("harmony", "m1.s1@0 D minor bare", "m1.s1@1 E minor small",
+             "m1.s1@2 F minor bare small", "m1.s1@3 C major /E small vertical",
+             "m2.s1@0 C major /G diagonal")  # fmt: skip
+
+
 # ---- barlines and repeats
 
 
-@case(measures=6)
+@case(measures=7)
 def barlines(s: Sheet) -> None:
     """The stored barlines; the last measure keeps a stored double barline."""
     names = {2: "light-light", 3: "dashed", 4: "heavy", 5: "light-heavy", 1: "", 0: "none"}
-    for measure, bar in enumerate((2, 3, 4, 5, 1, 2), start=1):
+    for measure, bar in enumerate((2, 3, 4, 5, 1, 0, 2), start=1):
         s.piece.measure(measure, bar=bar)
         s.play(1, measure, "C5:1")
         if names[bar]:
@@ -723,6 +882,67 @@ def transposition(s: Sheet) -> None:
         s.expect("transpose", f"m1.s{staff} {value}")
 
 
+def _style(s: Sheet, number: int, name: str, mask: int, **words: int) -> None:
+    """A staff style (`SY`): `words` are settings (`w10=0x42`), `mask` says which of them count."""
+    long = s.release.staff_words > 18  # 2003 on
+    data = [0] * (42 if long else 24)
+    data[2], data[8], data[14] = 0x6700, 5, -4
+    data[12] = data[13] = s.piece.pair(-4, -4)
+    if long:
+        data[17:23] = [-517, 0x0600, 0, 0, 0, 0x241F]
+    at = 36 if long else 18
+    data[at], data[at + 1] = mask & 0xFFFF, mask >> 16
+    data[-1] = 7
+    for word, value in words.items():
+        data[int(word[1:])] = value
+    s.piece.other("SY", number, *data, text=name.encode("latin-1").ljust(48, b"\0"))
+
+
+def _styled(s: Sheet, staff: int, number: int, first: int, last: int) -> None:
+    """Puts a style on whole measures of a staff (`Sy`)."""
+    end = s.piece.long(0x7FFFFFFF)
+    s.piece.add("Sy", staff, number, 0, 0, 0, 0, 0, first, 0, 0, last, *end)
+    if s.release.name == "2006":  # "this staff has styles": NotePad passes them over without it
+        s.piece.turn_on("IS", staff, 10, 0x1000)
+
+
+@case(since=5, staves=5, measures=4)
+def staff_styles(s: Sheet) -> None:
+    """Notes a staff style leaves blank sound on; a style can give a whole staff another
+    transposition, but in the middle of a piece the staff keeps its own."""
+    notation, transposition = 0x1000_0000, 0x0003_0100
+    _style(s, 1, "Blank: Layer 1", notation, w2=0x6706)
+    _style(s, 2, "Blank: All Layers", notation, w2=0x6006)
+    _style(s, 3, "Normal", notation)
+    _style(s, 4, "Clarinet", transposition, w10=0x42)
+    _style(s, 5, "Blank: Layer 2", notation, w2=0x6716)
+    _style(s, 6, "Sets nothing", 0, w2=0x6706, w10=0x42)
+    for staff in range(1, 6):
+        for measure in (1, 2, 3):
+            s.play(staff, measure, "C5:2 E5:2")
+            if staff < 4:  # noqa: PLR2004
+                s.play(staff, measure, "C4:1", layer=2)
+    _styled(s, 1, 1, 2, 4)
+    _styled(s, 1, 3, 3, 3)
+    _styled(s, 2, 2, 2, 2)
+    _styled(s, 3, 5, 2, 2)
+    _styled(s, 3, 6, 3, 3)
+    _styled(s, 4, 4, 1, 4)
+    _styled(s, 5, 4, 2, 2)
+    blank_high, blank_low = {(1, 2), (2, 2)}, {(2, 2), (3, 2)}
+    s.facts["notes"] = ["m4.s1 (r:1)"]
+    for measure in (1, 2, 3):
+        for staff in (1, 2, 3, 5):
+            blank = (staff, measure) in blank_high
+            s.expect("notes", f"m{measure}.s{staff} {'(C5:2) (E5:2)' if blank else 'C5:2 E5:2'}")
+        for staff in (1, 2, 3):
+            blank = (staff, measure) in blank_low
+            s.expect("notes", f"m{measure}.s{staff} {'(C4:1)' if blank else 'C4:1'}")
+    s.expect("notes", *(f"m{m}.s4 D5:2 F#5:2" for m in (1, 2, 3)))
+    s.expect("transpose", "m1.s4 -1 -2 0")
+    s.facts["key"] = [f"m1.s{staff} {2 if staff == 4 else 0} major" for staff in range(1, 6)]  # noqa: PLR2004
+
+
 @case(staves=2)
 def names(s: Sheet) -> None:
     """Full and short staff names, with an umlaut."""
@@ -766,6 +986,28 @@ def staff_lines(s: Sheet) -> None:
         s.play(staff, 2, "E5:1")
     s.expect("staff-details", "m1.s1 1")
     s.facts["key"] = ["m1.s1 2 major", "m1.s2 2 major hidden"]
+
+
+@case(staves=3)
+def staves_of_two_and_three_lines(s: Sheet) -> None:
+    """`topLines` 1: `botLines` is a mask of the lines; 0: their number."""
+    s.piece.patch("IS", 1, 14, 1)
+    s.piece.patch("IS", 1, 16, 0b01010)
+    s.piece.patch("IS", 2, 16, 3)
+    for staff in s.staves:
+        s.play(staff, 1, "D5:1")
+        s.play(staff, 2, "E5:1")
+    s.expect("staff-details", "m1.s1 2", "m1.s2 3")
+
+
+@case()
+def bare_staff(s: Sheet) -> None:
+    """A staff without clefs and barlines, as for chant."""
+    s.piece.turn_on("IS", 1, 22, 0x0088)
+    s.play(1, 1, "D5:1")
+    s.play(1, 2, "E5:1")
+    s.facts["clef"] = ["m1.s1 G2 hidden"]
+    s.facts["bar"] = ["m1 right none", "m2 right none"]
 
 
 @case(since=2, until=11)
@@ -841,7 +1083,7 @@ def page_text(s: Sheet) -> None:
 @case(until=1)
 def page_text_35(s: Sheet) -> None:
     """The page texts of Finale 3.5: `HS` and `HT`."""
-    s.piece.other("HS", 1, 0, 0, 0x0C01, 0, 0, s.piece.pair(0x82, 0))
+    s.piece.other("HS", 1, 0, 100, 0x0C01, 0, 0, s.piece.pair(0x82, 0))
     s.piece.other("HT", 1, text="\u00dcbung".encode("cp1252").ljust(48, b"\0"))
     s.play(1, 1, "C5:1")
     s.play(1, 2, "D5:1")
@@ -853,6 +1095,19 @@ def measure_text(s: Sheet) -> None:
     """Words hung on a measure (`mt`)."""
     s.piece.block(1, "langsam")
     s.piece.detail("mt", 1, 2, 1, 0, 48, 0, 0)
+    s.play(1, 1, "C5:1")
+    s.play(1, 2, "D5:1")
+    s.expect("words", "m2.s1@0 langsam")
+
+
+@case(since=2, measures=2)
+def measure_text_left_over(s: Sheet) -> None:
+    """An `mt` record of a measure whose `MS` does not announce one is not shown."""
+    s.piece.block(1, "langsam")
+    s.piece.block(2, "vergessen")
+    s.piece.detail("mt", 1, 1, 2, 0, 48, 0, 0)
+    s.piece.detail("mt", 1, 2, 1, 0, 48, 0, 0)
+    s.piece.left_over_texts.add(1)
     s.play(1, 1, "C5:1")
     s.play(1, 2, "D5:1")
     s.expect("words", "m2.s1@0 langsam")
@@ -910,3 +1165,410 @@ def combined(s: Sheet) -> None:
              *(f"m{m}.s1 E5:2." for m in range(3, 9)))  # fmt: skip
     s.facts["tie stop"] = ["m2.s1@0 G5"]
     s.facts["accidental"] = ["m2.s1@1 F#5 sharp", "m2.s1@2 F5 natural"]
+
+
+# ---- features found by the survey of real files
+
+
+def _page_texts(s: Sheet, *blocks: tuple[str | bytes, int, int]) -> None:
+    """Page texts as (words, first page, flags); a first page of 0 is not stored as such."""
+    slots: list[int] = []
+    for number, (words, first, flags) in enumerate(blocks, start=1):
+        s.piece.block(number, words)
+        slots += [number, 0, 0, first, first, flags, 0, 0, 0, 0, 0, 0]
+    s.piece.other("pT", 1, *slots)
+
+
+@case(since=3, measures=8)
+def page_inserts(s: Sheet) -> None:
+    """File Info inserted in page texts, a flat sign in words, a second page."""
+    s.piece.file["info"] = (b"Probelied", b"N. Erfunden", b"Probe-Verlag")
+    new = s.release.number == 12
+    title, composer, rights = (
+        (b"^\x99", b"^\x8a", b"^\x8b") if new else (b"^title()", b"^composer()", b"^copyright()")
+    )
+    flat = b"^\x92" if new else b"^flat()"
+    _page_texts(s, (title, 1, 0x28), (composer, 1, 0x14), (rights, 1, 0x128),
+                (b"in B" + flat, 1, 0x100))  # fmt: skip
+    s.piece.systems([(1, 5), (5, 9)])
+    s.piece.pages(2)
+    for measure in range(1, 9):
+        s.play(1, measure, "C5:1")
+    s.expect("credit", "page 1 Probelied", "page 1 N. Erfunden", "page 1 Probe-Verlag",
+             "page 1 in B\u266d")  # fmt: skip
+
+
+@case(measures=8)
+def every_page(s: Sheet) -> None:
+    """A text on every page with the page number in it, on two pages with margins of their own."""
+    if s.release.number == 1:
+        s.piece.other("HS", 0, 0, 0, 0x0C01, 0, 0, s.piece.pair(0x82, 0))
+        s.piece.other("HT", 0, text=b"Blatt #".ljust(48, b"\0"))
+    else:
+        page = b"^\x95" + b"\x01" * 8 if s.release.number == 12 else b"^page(0)"
+        s.piece.block(1, b"Blatt " + page)
+        s.piece.other("pT", 0, 1, 0, 0, 1, 0, 0x128, 0, 0, 0, 0, 0, 0)
+    s.piece.systems([(1, 5), (5, 9)])
+    s.piece.pages(2)
+    s.piece.patch("02", 65534, 8, 1)
+    for measure in range(1, 9):
+        s.play(1, measure, "C5:1")
+    s.expect("credit", "page 1 Blatt 1", "page 2 Blatt 2")
+
+
+@case(staves=6, measures=2)
+def staff_switches(s: Sheet) -> None:
+    """The switches of a staff: no name, no time, no measure numbers, no text repeats, no
+    marks for every staff."""
+    for staff, bits in ((1, 0x0100), (2, 0x0010), (3, 0x0400), (4, 0x0200), (5, 0x0800)):
+        s.piece.turn_on("IS", staff, 22, bits)
+    s.name(1, "Stumm", "St.")
+    s.name(6, "Laut", "La.")
+    s.piece.expression(1, b"dolce")
+    s.text_mark((0, 1, 0), 1, staves=0)
+    for staff in s.staves:
+        s.play(staff, 1, "C5:1")
+        s.play(staff, 2, "D5:1")
+    s.expect("words", *(f"m1.s{staff}@0 dolce" for staff in (1, 2, 3, 4, 6)))
+    s.facts["part name"] = ["p6 Laut"]
+    s.facts["time"] = [f for f in s.facts["time"] if ".s2 " not in f]
+
+
+@case()
+def pickup(s: Sheet) -> None:
+    """A pickup: the frames of both layers of the first measure start late."""
+    s.play(1, 1, "E5:4", start=3072)
+    s.play(1, 1, "C4:4", layer=2, start=3072)
+    s.play(1, 2, "G5:1")
+    s.facts["notes"] = [f.replace("@3 ", " ") for f in s.facts["notes"]]
+
+
+@case(measures=3)
+def note_alterations(s: Sheet) -> None:
+    """Double sharps and flats, stems on both sides, frozen stems, a chord of nine notes."""
+    s.play(1, 1, "F##4!:4 Bbb4!:4 C##5!:4 Ebb5!:4")
+    one, two, _ = s.play(1, 2, "C5:4 D5:4 E5:2")
+    one.flag(0x00000004)
+    two.flag(0x00000101)
+    s.expect("stem", "m2.s1@0 C5 double")
+    s.play(1, 3, "C4+D4+E4+F4+G4+A4+B4+C5+D5:1")
+
+
+@case(measures=4)
+def moved_rests_signs(s: Sheet) -> None:
+    """A rest placed by hand (it has a note that says where), and signs moved across the note."""
+    a, b = s.play(1, 1, "C5:2 D5:2")
+    s.sign(a, 1, 46, y=-48)
+    s.sign(b, 2, 62, y=-96)
+    one = s.piece.notes(1, 2, "B4:2 C5:2")[0]
+    one.flags &= ~(0x40000000 | 0x01000000)
+    s.expect("notes", "m2.s1 r:2 C5:2")
+    s.expect("sign", "m1.s1@0 staccato", "m1.s1@2 accent")
+
+
+@case(until=10, measures=1)
+def tuplet_nested(s: Sheet) -> None:
+    """A triplet inside a triplet that begins on the same note: one `TP` record with two."""
+    s.play(1, 1, "[3:2 [3:2 C5:16 D5:16 E5:16 ] F5:8 G5:8 ] A4:2.")
+    s.facts["tuplet"] = [f.replace("start 3/2", "start 9/4") for f in s.facts["tuplet"]]
+
+
+@case(measures=3)
+def tuplet_ends(s: Sheet) -> None:
+    """A bracket only where no beam is (the reader decides over beamed notes), and a tuplet whose
+    last entry is not stored."""
+    beamed = s.play(1, 1, "[3:2 C4:8 D4:8 E4:8 ] F4:4 G4:2")
+    open_ = s.play(1, 2, "[3:2 C4:4 E4:4 G4:4 ] C5:2")
+    for first in (beamed[0], open_[0]):
+        first.details["TP"][9] |= 0x8000
+    third = s.play(1, 3, "[3:2 C4:8 D4:8 E4:8 ] F4:4 G4:2")
+    third[0].details["TP"][4] = 0
+
+
+@case(measures=8)
+def repeat_counts(s: Sheet) -> None:
+    """A first ending of two measures, the backward repeat with its own target, and a part
+    played three times."""
+    for measure in range(1, 9):
+        s.play(1, measure, "C5:1")
+    s.piece.turn_on("MS", 1, 10, 0x08)
+    trigger = 0 if s.release.number < 5 else 0x0400
+    for measure, text in ((2, b"1."), (4, b"2.")):
+        s.piece.other("ES", measure, 0, 2, 24, 0, 0, trigger, 0, 0, 24, 0, 0, 0)
+        s.piece.other("EE", measure, int(text[:1]), 0, 0, 0, 0, 0)
+        s.piece.other("ET", measure, text=text.ljust(12, b"\0"))
+    s.piece.turn_on("MS", 3, 10, 0x02)
+    _backward(s, 3)
+    s.piece.patch("BR", 3, 4, 1)
+    s.piece.turn_on("MS", 6, 10, 0x08)
+    _backward(s, 7, passes=3)
+    if s.release.number > 10:
+        s.piece.patch("BR", 7, 10, 0x0810)  # as real files of 2005 and 2006 have it
+    s.expect("bar", "m1 repeat forward", "m3 repeat backward", "m6 repeat forward",
+             "m7 repeat backward times 3")  # fmt: skip
+    s.expect("ending", "m2 start 1 '1.'", "m3 stop 1", "m4 start 2 '2.'")
+    s.expect("ending", "m4 stop 2" if s.release.number < 5 else "m4 discontinue 2")
+
+
+@case(measures=8)
+def verse_endings(s: Sheet) -> None:
+    """Endings for three verses whose pass lists and number of passes nobody filled in, and a last
+    ending that only its text names."""
+    for measure in range(1, 9):
+        s.play(1, measure, "C5:1")
+    trigger = 0 if s.release.number < 5 else 0x0400
+    for first, closing in ((1, 3), (5, 7)):
+        s.piece.turn_on("MS", first, 10, 0x08)
+        _backward(s, closing)
+    for measure, text in ((3, b"1.+2."), (4, b"3."), (7, b"1."), (8, b"Schluss")):
+        s.piece.other("ES", measure, 0, 0, 24, 0, 0, trigger, 0, 0, 24, 0, 0, 0)
+        s.piece.other("EE", measure, 1, 0, 0, 0, 0, 0)
+        s.piece.other("ET", measure, text=text.ljust(12, b"\0"))
+    s.expect("bar", "m1 repeat forward", "m3 repeat backward times 3")
+    s.expect("bar", "m5 repeat forward", "m7 repeat backward")
+    last = "stop" if s.release.number < 5 else "discontinue"
+    s.expect("ending", "m3 start 1,2 '1.+2.'", "m3 stop 1,2", "m4 start 3 '3.'", f"m4 {last} 3")
+    s.expect("ending", "m7 start 1 '1.'", "m7 stop 1", "m8 start 2 'Schluss'", f"m8 {last} 2")
+
+
+@case(since=5, measures=4)
+def jump_distance(s: Sheet) -> None:
+    """A text repeat that jumps back by a number of measures."""
+    s.piece.other("RT", 1, text=b"D.C.".ljust(12, b"\0"))
+    s.piece.other("RS", 1, 0, 0, 1, 12, 0, 0)
+    flags = 0x1400 if s.release.number < 11 else 0x0420
+    s.piece.other("RU", 4, 0, 1, -3 & 0xFFFF, 1, 0, flags)
+    for measure in range(1, 5):
+        s.play(1, measure, "C5:1")
+    s.expect("words", "m4.s1@4 D.C.")
+    s.expect("jump", "m4 dacapo yes")
+
+
+@case(staves=11, measures=1)
+def many_staves(s: Sheet) -> None:
+    """Eleven staves: a line, a bracket of the third look and a group with a name."""
+    for staff in s.staves:
+        s.play(staff, 1, "C5:1")
+    name = 0
+    if s.release.number > 1:
+        name = s.piece.block(200, "Holz")
+        size = 15 if s.release.number < 5 else 20
+        for number, first, last, kind, words in (
+            (1, 1, 3, 1, 0),
+            (2, 4, 6, 6, 0),
+            (3, 7, 9, 2, name),
+        ):
+            look = [first, last, words, 0, 0, kind, -24, 0, 0, 1, 0x0440]
+            s.piece.detail("NG", 0, number, *look, *[0] * (size - len(look)))
+        s.expect("group", "1-3 line barline yes", "4-6 bracket barline yes",
+                 "7-9 bracket barline yes 'Holz'")  # fmt: skip
+    else:
+        s.piece.others.pop(("IU", 0))
+        for place in range(11):
+            group = place // 3 + 1 if place < 6 else 0
+            s.piece.add("IU", 0, place + 1, group, 0, 0, *s.piece.long(-240 * place))
+        s.piece.other("GS", 1, 1, -20, 0, 0, 0, 0)
+        s.piece.other("GS", 2, 6, -20, 0, 0, 0, 0)
+        s.expect("group", "1-3 line barline yes", "4-6 bracket barline yes")
+
+
+@case()
+def transposed_clef(s: Sheet) -> None:
+    """A B flat instrument that is written in another clef than the sounding one."""
+    s.piece.patch("IS", 1, 12, s.piece.pair(0, 3))
+    s.piece.patch("IS", 1, 20, 0x8000 | (8 << 6) | 2)
+    s.piece.notes(1, 1, "C3:1")
+    s.piece.notes(1, 2, "D3:1")
+    s.clef(1, "F4")
+    s.facts["key"] = ["m1.s1 2 major"]
+    s.expect("transpose", "m1.s1 -1 -2 -1")
+    s.expect("notes", "m1.s1 D4:1", "m2.s1 E4:1")
+
+
+@case(measures=4)
+def more_lines(s: Sheet) -> None:
+    """An 8vb line, a solid and a dashed line with hooks, a wavy line alone."""
+    for measure in range(1, 5):
+        s.play(1, measure, "C5:4 D5:4 E5:4 F5:4")
+    s.facts["notes"][0] = "m1.s1 C4:4 D4:4 E4:4 F4:4"
+    s.line(4, (1, 1, 0), (1, 1, 3072), flags=0x8601)
+    s.line(6, (1, 2, 0), (1, 2, 2048), flags=0x8601)
+    s.line(11, (1, 3, 0), (1, 3, 2048))
+    s.line(17, (1, 4, 0), (1, 4, 2048))
+    s.expect("octave-shift", "m1.s1@0 up 8", "m1.s1@3 stop 8")
+    s.expect("bracket", "m2.s1@0 start dashed none", "m2.s1@2 stop up",
+             "m3.s1@0 start solid none", "m3.s1@2 stop none")  # fmt: skip
+    s.expect("sign", "m4.s1@0 wavy-line start", "m4.s1@2 wavy-line stop")
+
+
+@case(since=9, measures=2)
+def lyric_lines(s: Sheet) -> None:
+    """A hyphen and a word extension drawn as smart shapes."""
+    s.lyrics("verse", 1, "lan-ge Zeit")
+    a, b, c = s.play(1, 1, "C5:4 D5:4 E5:2")
+    d, _ = s.play(1, 2, "F5:2 G5:2")
+    for entry, index in ((a, 1), (b, 2), (c, 3)):
+        s.syllable(entry, 1, index)
+    s.lyric_line(38, ((1, 1, 0), a), ((1, 1, 1024), b))
+    s.lyric_line(39, ((1, 1, 2048), c), ((1, 2, 0), d))
+    s.expect("lyric", "m1.s1@0 verse1 begin lan", "m1.s1@1 verse1 end ge",
+             "m1.s1@2 verse1 single Zeit extend")  # fmt: skip
+
+
+@case(measures=4)
+def rare_signs(s: Sheet) -> None:
+    """A trill line, a dynamic, parentheses and a finger at a note, a sign in a text font, a sign
+    that is a shape."""
+    a, b = s.play(1, 1, "C5:2 D5:2")
+    s.sign(a, 1, 126)
+    s.sign(b, 2, 102)
+    c, d = s.play(1, 2, "E5:2 F5:2")
+    s.sign(c, 3, 40)
+    s.sign(c, 4, 41)
+    s.sign(d, 5, 50)
+    e, f = s.play(1, 3, "G5:2 A5:2")
+    s.sign(e, 6, ord("x"), font=1)
+    s.drawn_lines(41, (10, -28), (10, 28))
+    s.sign(f, 7, 0, play=6, shape=641)
+    s.play(1, 4, "B5:1")
+    s.expect("sign", "m1.s1@0 wavy-line start", "m1.s1@0 wavy-line stop",
+             "m2.s1@2 fingering 2", "m3.s1@2 strong-accent down")  # fmt: skip
+    s.expect("dynamics", "m1.s1@2 f")
+
+
+@case(since=2, measures=3)
+def chord_hidden(s: Sheet) -> None:
+    """A chord whose letter is not drawn, only its suffix."""
+    s.suffix(1, "m", 0, 3, 7)
+    a, _ = s.play(1, 1, "C5:2 D5:2")
+    s.chord(a, 0x20, 1)
+    s.play(1, 2, "E5:1")
+    s.play(1, 3, "F5:1")
+    s.expect("harmony", "m1.s1@0 C minor hidden")
+
+
+@case(staves=2)
+def staff_time(s: Sheet) -> None:
+    """A staff with its own time in a measure (`FL`, floating time)."""
+    s.piece.turn_on("IS", 2, 22, 0x4000)
+    for measure in (1, 2):
+        s.piece.detail("FL", 2, measure, 0, 2, 1536, 0, 0x0400, 0, 0, 0, 0, 0)
+        s.play(1, measure, "C5:1")
+        s.play(2, measure, "C5:4. D5:4.")
+    s.facts["time"] = ["m1.s1 4/4 common", "m1.s2 6/8"]
+
+
+@case(staves=2)
+def keyboard_cyrillic(s: Sheet) -> None:
+    """A font that keeps Russian letters on the keys of a Russian keyboard."""
+    s.piece.font(2, "MurmanskFLF")
+    raw = b"yt-,j gjtn"
+    s.piece.text("verse", 1, s.piece.markup(2, 12) + raw)
+    a, b = s.play(1, 1, "C5:2 D5:2")
+    (c,) = s.play(1, 2, "E5:1")
+    for index, entry in enumerate((a, b, c), start=1):
+        s.syllable(entry, 1, index)
+    s.play(2, 1, "C4:1")
+    s.play(2, 2, "C4:1")
+    s.expect("lyric", "m1.s1@0 verse1 begin \u043d\u0435", "m1.s1@2 verse1 end \u0431\u043e",
+             "m2.s1@0 verse1 single \u043f\u043e\u0435\u0442")  # fmt: skip
+
+
+@case(since=12)
+def mixer(s: Sheet) -> None:
+    """Stored volume and pan of a channel (`CP`)."""
+    s.piece.other("CP", 0, 127, 0x21, 127, 0x11, 0, 0x10)
+    s.play(1, 1, "C5:1")
+    s.play(1, 2, "D5:1")
+    s.sounds[1] += ", volume 100, pan 90"
+
+
+@case()
+def layer_sounds(s: Sheet) -> None:
+    """The second layer of a staff plays another instrument than the first (`PL`)."""
+    s.piece.instrument(2, "Sound 2", 1, 48)
+    if s.release.number < 12:
+        s.piece.other("PL", 1, 0, 1, 0, 0, 0, 0, 0x5055, 0, 0, 0, 0, 0)
+    else:
+        s.piece.other("PL", 1, *(w for i in (0, 0, 0, 1, 0, 0) for w in (i, 101, 33, 1)))
+    s.play(1, 1, "E5:1")
+    s.play(1, 1, "C4:1", layer=2)
+    s.play(1, 2, "F5:1")
+    s.expect("instrument", "p1 Sound 2: channel 2, program 49")
+
+
+@case(since=3, measures=3)
+def tempo_tool(s: Sheet) -> None:
+    """The Tempo Tool: 120 quarters a minute from the second measure on (`AC`)."""
+    ratio = 134218
+    s.piece.add("AC", 2, *s.piece.long(0), *s.piece.long(ratio), 1000, 0)
+    for measure in (1, 2, 3):
+        s.play(1, measure, "C5:1")
+    s.expect("tempo", "m2 120")
+
+
+@case(measures=3)
+def silent_playback(s: Sheet) -> None:
+    """Playback that changes nothing written: MIDI data (`ME`), a mark that transposes and one
+    that sends a controller."""
+    s.piece.detail("ME", 0, 1, 0, 0, 0xB0, 7, 100)
+    s.piece.expression(1, b"solo", value=12, plays=3)
+    s.piece.expression(2, b"ped.", value=127, aux=64, plays=0xB0)
+    s.text_mark((1, 1, 0), 1)
+    s.text_mark((1, 2, 0), 2)
+    for measure in (1, 2, 3):
+        s.play(1, measure, "C5:2 D5:2")
+    s.expect("words", "m1.s1@0 solo", "m2.s1@0 ped.")
+
+
+@case(measures=9, staves=2)
+def system_locks(s: Sheet) -> None:
+    """Locked systems, one to be worked out again, a small staff and a system with one staff."""
+    s.piece.systems([(1, 4), (4, 7), (7, 10)])
+    s.piece.other("FM", 1, 4, 0, 0, 0, 0, 0)
+    s.piece.detail("LP", 1, 2, 75, 0, 0, 0, 0)
+    s.piece.turn_on("SS", 1, 10, 0x0400)
+    s.piece.turn_on("SS", 2, 10, 0x4000)
+    s.piece.stack([1], system=2)
+    s.piece.patch("SS", 3, 8, 0)
+    if s.release.number > 2:
+        s.piece.patch("SS", 3, 12, 0)
+    for staff in s.staves:
+        for measure in range(1, 10):
+            s.play(staff, measure, "C5:1")
+
+
+@case()
+def head_size(s: Sheet) -> None:
+    """Noteheads drawn smaller, and a staff with its own notehead font."""
+    tag = "CN" if s.release.number < 6 else "cn"
+    one, *_ = s.play(1, 1, "C5:4 D5:4 E5:2")
+    look = [0, 0] if tag == "CN" else [0, 0, 0, 0, 0, 0, 0]
+    one.detail(tag, 1, 75, 0, *look)
+    s.expect("size", "m1.s1@0 C5 cue")
+    s.piece.font(2, "Petrucci", 2)
+    s.piece.patch("IS", 1, 6, 2)
+    s.piece.turn_on("IS", 1, 10, 0x0020)
+    s.play(1, 2, "F5:1")
+
+
+@case(until=1, staves=2)
+def staff_ignores_key(s: Sheet) -> None:
+    """A staff that ignores the key signature (3.x): its notes are stored against C."""
+    s.key(1, 2)
+    s.piece.turn_on("IS", 2, 22, 0x0001)
+    s.play(1, 1, "D4:2 F#4:2")
+    s.play(1, 2, "D4:1")
+    s.piece.notes(2, 1, "D4:2 A4:2")
+    s.piece.notes(2, 2, "D4:1")
+    s.expect("notes", "m1.s2 C4:2 G4:2", "m2.s2 C4:1")
+    s.facts["key"] = ["m1.s1 2 major", "m1.s2 0 major"]
+
+
+@case(since=6)
+def high_clef(s: Sheet) -> None:
+    """The treble clef an octave up, number 13 of the clef table."""
+    s.piece.patch("IS", 1, 12, s.piece.pair(13, 13))
+    s.clef(1, "G2+8")
+    s.play(1, 1, "C5:1")
+    s.play(1, 2, "D5:1")

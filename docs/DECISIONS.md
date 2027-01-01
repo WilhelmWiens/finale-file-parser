@@ -10,6 +10,87 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2027-01-01 — DECIDED: endings tell how often a repeat is played, and every ending has its pass
+
+Replaces the `times` rule of 2026-12-30 (jumps and endings) and widens the one of 2026-12-31 (printed numbers).
+
+- **Why:** MuseScore 4.7.5 counts the passes by `times` alone. With `1., 2. | 3.` and no `times` it plays two passes and stops before
+  the third ending, and an ending right behind a repeat with the number 1 is never played. Found with one note per bar and the MIDI
+  export, on made patterns and on the repeats of 64 real files, one for each pattern.
+- **`times`** is the pass the next ending is for, less the other backward repeats of the same section. Without an ending behind it: Finale's
+  number (`BR`) where it is over 2, else one more than the passes of an ending for several. `BR` agrees where it was filled in (`1,2` has
+  3, `1,2,3` has 4); in most files it was left at 2.
+- **Numbers:** the printed text wins over the pass list (2310, 2442, 2860, 4944 store other numbers than they print, and only the printed
+  ones fit the repeats), unless the list has the same and more. An ending with the 1 of a new one and no number in its text is the pass
+  after the repeat in front of it (`Schluss`), or goes on with the one it touches.
+- **Differs from NotePad 2012**, which writes the lists as they are stored and no `times` beside endings. The drawn text stays the same.
+- Left: endings reached by a jump only, and `1. | 3.` with one repeat (5303, 5322).
+
+## 2027-01-01 — DECIDED: the level line with a bent end is vibrato, written as a line with a word
+
+The owner of the files reads it so (spec 7.4.4); the file has neither name nor playback for it. `<bracket>` with a hook and "vibr." reaches
+MuseScore 4.7.5 as one line with its text. `<wavy-line>` becomes a trill there and sounds as one; `<other-technical>` loses the length.
+
+## 2027-01-01 — DECIDED: staff styles hide notes and transpose whole staves, no more
+
+`Sy` puts a staff style on a run of bars (spec 7.12). Blank notation becomes `print-object="no"`; the notes sound on. A transposition is
+read only where the style covers the whole staff: MuseScore 4.7.5 passes over a `<transpose>` inside a part and would play the written
+notes. Slashes and bar repeats are decoded but not written: no file has slashes, and the only bar repeat stands on bar 1, where
+MuseScore would replace the notes. Ossias show bars that are exported at their own place, and stay out.
+
+## 2027-01-01 — DECIDED: a text is written in the pieces it is styled in, and underlined
+
+`<words>` and `<credit-words>` become one element for each stretch of one style (bold, italic, underlined; in a credit also the size).
+MuseScore 4.7.5 reads both and `underline="1"`. Each piece of a credit states its size, as MuseScore carries the one before on. NotePad
+writes the same pieces in every file with a change of style but one (6652, whose text we do not show). Fonts are not written.
+
+## 2027-01-01 — DECIDED: left-overs in the records are not exported
+
+An `mt` row counts only where `MS` +10 has 0x0100 (680 of 3,488 lack it; 11 files show the difference, NotePad agrees in all). An entry
+whose `prev` is 0 though another entry's `next` leads to it is no head of a chain: it follows that entry (NotePad agrees in 7188, 0107).
+
+## 2027-01-01 — DECIDED: staves without the key, with any number of lines, and sound changes of the MIDI tool
+
+`IS` +22 bit 0 (the staff ignores the key) holds in all releases, not only 3.x. `topLines` 1 makes `botLines` a mask of the lines, 0 their
+number. A program event in `ME` after the first measure becomes `<sound><midi-instrument>`; MuseScore 4.7.5 ignores it.
+
+## 2027-01-01 — DECIDED: gaps looked at and left
+
+Tablature staves (21 in 6 files) are in no staff list and hold no music. NotePad splits a two-staff part into two in 11 files and joins one
+in 2; no byte explains it (only a hint: an upper staff with nothing but an abbreviated name, 5 of 6), and the notes are equal. A tie
+with both a start and an end bit across a rest (1749) is written as stored.
+
+## 2027-01-01 — DECIDED: endings, barlines, registers and rehearsal marks that are drawings
+
+- **Endings** (spec 7.4.6): a bracket drawn by hand is an `<ending>` only as one of a pair around a backward repeat, never from
+  its place alone. 15 files; 9 more have a stored ending prolonged by a drawn line. Four files stay as they were.
+- **`times`** is written at these repeats, because MuseScore 4.7.5 ignores endings when it counts the passes. Stored endings
+  with more than two passes still go without it (**OPEN**: the same would help them).
+- **Double barline inside a measure** (7.4.4): `<barline location="middle">` before the next note.
+- **Registers** (7.4.5): `<symbol>` with the SMuFL name, without `<accordion-registration>`, which MuseScore drops and which would
+  double the sign elsewhere.
+- **Framed numbers as articulations** (7.4.7) are rehearsal marks, like those drawn by expressions.
+- **Cyrillic letters in an articulation's shape** are read as letters. This replaces the `0` of 2026-12-26, which copied NotePad.
+
+## 2027-01-01 — DECIDED: signs drawn with lines are read by their lines
+
+Breath marks, pick strokes, accents and strong accents that somebody drew instead of taking them from a font (spec 7.4.4), about 1,000
+marks. A `V` and `^` as expressions count only where one part has both. NotePad 2012 exports no drawing, so it cannot confirm them;
+the evidence is where they stand and, for articulations, the character the definition keeps beside the drawing.
+
+## 2027-01-01 — DECIDED: how a chord is drawn is written, though MuseScore does not show it
+
+From 3.7 on a root word without 0x2000 hides the suffix and 0x8000 draws a small letter; the bass has bits for a small letter and its
+place. NotePad 2012 draws all of it and writes none of it. We write MusicXML's own words (`kind text=""`, `root-step text`,
+`bass arrangement`); the sounding `kind` stays. MuseScore 4.7.5 prints `Dm` whatever these say. 3.5 has no such bits.
+
+## 2027-01-01 — DECIDED: recorded playing gives loudness and silence, not time
+
+`ac` holds how a note was played. The change of velocity goes to `<note dynamics>` on top of the marking in force (64 before the
+first), a change of -120 or less makes `<cue/>`; MuseScore plays both. The shifts of start and end are not written: MuseScore
+ignores `attack` and `release`. What an articulation does to playback (`IX`) is not written either, as MuseScore plays its own.
+A clef that the staff hides is `print-object="no"`, a hidden barline `none`.
+
 ## 2026-12-31 — DECIDED: framed numbers that are drawings are rehearsal marks
 
 A shape expression that draws one or two characters in a rectangle, four lines or an ellipse becomes `<rehearsal>`, a drawn word
@@ -3093,3 +3174,12 @@ with no entries, the only such case in the collection; Finale's file does hold t
 - **Not written twice:** one that overlaps a hairpin of the same kind on the same staff, drawn or smart shape, is left out.
 - **Playback:** the reader of the MusicXML plays the wedge; the curve itself is not written.
 - **Cost:** the `wedges` column falls against NotePad in these files, because it lacks them.
+
+## 2027-01-01 — DECIDED: bold and italic of texts are exported
+
+- Bits 1 (bold) and 2 (italic) stand in the definition (`DT` +2, up to 2003), in the markup (`^efx`, `^nfx`, opcode 0x84), in `RS` +8 for a
+  text repeat, in `HS` +6 for 3.5 page text and in the third number of a drawing's font instruction `sf`.
+- A text takes the style of its first printed character; a change inside a text is not written.
+- Only `bold` and `italic` are written, never `normal`: MuseScore 4.7.5 sets a text without them plain, tempo words too.
+- Checked on 619 files with NotePad, text by text: every style NotePad writes is there and none is added.
+- Not written: underline (23 files), the font and its size (layout, goal 3), the style of dynamics letters.

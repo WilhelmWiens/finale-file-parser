@@ -64,9 +64,12 @@ from finale_file_parser.enigma.document import (
     TextsPool,
     field_int,
 )
-from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin
+from finale_file_parser.enigma.drawn_endings import drawn_bracket
+from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin, drawn_vibrato
 from finale_file_parser.enigma.drawn_labels import drawn_label
-from finale_file_parser.enigma.drum_staves import drum_records, has_one_line
+from finale_file_parser.enigma.drawn_registers import drawn_register
+from finale_file_parser.enigma.drawn_signs import drawn_sign
+from finale_file_parser.enigma.drum_staves import drum_records, staff_line_count
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.mus_details import (
@@ -102,6 +105,7 @@ from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows, read_mus_r
 from finale_file_parser.enigma.music import MAX_DURATION_EDU
 from finale_file_parser.enigma.noteheads import notehead_records
 from finale_file_parser.enigma.staff_measures import floating_records
+from finale_file_parser.enigma.staff_styles import blank_layer_records, with_styled_staves
 from finale_file_parser.enigma.text import plain_text, staff_names
 from finale_file_parser.enigma.text_fonts import (
     any_reading_chosen,
@@ -112,9 +116,10 @@ from finale_file_parser.enigma.text_fonts import (
     read_run,
     remap_cyrillic_fonts,
 )
+from finale_file_parser.enigma.text_style import TextStyle, style_of_bits, text_runs, text_style
 from finale_file_parser.enigma.timesig import TimeSignature
 from finale_file_parser.formats.dynamics import dynamic_for
-from finale_file_parser.ir import MetronomeMark
+from finale_file_parser.ir import MetronomeMark, TextRun
 from finale_file_parser.version import mus as mus_header
 
 __all__ = ["UNTRANSLATED", "read_mus_document"]
@@ -502,7 +507,7 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     2011 binary *is* the ETF layout -- so only the byte order and the framing
     differ, and the field decoders above are shared rather than reimplemented.
     """
-    rows = read_mus_rows(path)
+    rows = with_styled_staves(read_mus_rows(path))
     legacy = _is_3x(path)
     if not any(tag == "GF" for tag, _, _ in rows.details):
         # No frame holds means nothing places music on a staff. Three corpus
@@ -519,7 +524,13 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     frames, dropped = _rows_frames(rows, live, original, dead)
     entries = _mended_links(entries, frames)
     base = _frame_base(path, rows)
-    gfholds = _rows_details(rows, dropped, legacy_3x=legacy, frame_base=base)
+    gfholds = _rows_details(
+        rows,
+        dropped,
+        legacy_3x=legacy,
+        frame_base=base,
+        chord_looks=_banner_release(path) != ONE_WORD_RELEASE,
+    )
     kept = _live_entries(entries, frames, gfholds)
     if legacy:
         links = _layers_by_links(rows, _holds(gfholds), frames)
@@ -588,6 +599,10 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     return build(full, tuple(credits))
 
 
+_RS_STYLE = 8
+"""Offset of the style word (bold, italic) in a text repeat's `RS` row."""
+
+
 def _text_repeats(rows: MusRows, fallback: str, year: int | None = None) -> tuple[Record, ...]:
     """Text repeats ("Fine", "D.S. al Fine", the segno and coda signs) as `enigma.jumps` reads them.
 
@@ -613,6 +628,8 @@ def _text_repeats(rows: MusRows, fallback: str, year: int | None = None) -> tupl
                 if font is not None:
                     symbols = is_symbol_font_name(fonts.get(font, ""))
                     fields["symbols"] = str(int(symbols))
+                if style is not None and len(style.payload) >= _RS_STYLE + 2:
+                    fields["style"] = str(_u16(style.payload, _RS_STYLE, rows.byte_order))
                     if symbols and raw in _REPEAT_SIGNS:
                         fields["sign"] = _REPEAT_SIGNS[raw]
                 out.append(
@@ -795,6 +812,8 @@ def _with_ending_details(
         number = _u16(payload, 0, order)
         if year is not None and year >= _REPEAT_STAFF_LIST_YEAR and number:
             shown = _staff_list_targets(rows, number & 0xFF, frozenset(listed), part)
+            if _TOP_STAFF in shown and listed:
+                shown = (*shown, listed[0])
             if any(staff > 0 for staff in shown):
                 fields["staves"] = " ".join(str(staff) for staff in shown)
         out.append(replace(record, fields={**record.fields, **fields}))
@@ -865,7 +884,8 @@ def _font_charsets(rows: MusRows) -> dict[int, int]:
 
 
 def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
-    """Articulation definitions (`IX`) that draw a word, by number: the word.
+    """Articulation definitions (`IX`) that draw a word, by number: the word
+    with its style as markup.
 
     A band-template file defines `a2` (and `Solo`, `Tutti`, `.`) as an **articulation whose
     shape is text**: `IX` +32 names a shape (`SD`), its instruction list (`SL`) is font + one
@@ -891,7 +911,7 @@ def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
             int.from_bytes(data.payload[at : at + 4], rows.byte_order, signed=True)
             for at in range(0, len(data.payload) - 3, 4)
         ]
-        word, font, position, plain = [], None, 0, True
+        word, font, style, position, plain = [], None, 0, 0, True
         for at in range(0, len(instructions.payload) - 3, 4):
             code = bytes(instructions.payload[at : at + 2])
             if code == b"\0\0":
@@ -902,6 +922,7 @@ def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
                 break
             if code == b"fs":
                 font = values[position]
+                style = values[position + 2] if count > 2 else 0  # noqa: PLR2004
             elif code == b"cd":
                 word.append(values[position] & 0xFF)
             position += count
@@ -910,12 +931,13 @@ def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
             continue
         raw = bytes(word)
         if font is not None and charsets.get(font) == _CHARSET_CYRILLIC:
-            # NotePad draws a character above 0x7F of such a font as `0` (`\xe0` + `2`: `02`).
-            text = "".join(chr(b) if b < 0x80 else "0" for b in raw)  # noqa: PLR2004
+            # NotePad 2012 shows such a letter as `0`: `02` for `\u0430` + `2`, both players.
+            text = raw.decode("cp1251", "replace")
         else:
             text = _decode(raw, fallback)
         if text.strip() and all(c.isprintable() for c in text):
-            out[number] = text
+            # The font instruction's third number is the style, with the bits of `^nfx`.
+            out[number] = f"^nfx({style}){text}" if style > 0 else text
     return out
 
 
@@ -978,6 +1000,9 @@ _STAFF_NO_MARKS = 0x08
 (section words, `rit.`). In 268 files with such marks NotePad 2012 shows them on 807 of 808
 staves without the bit and on none of 18 with it (byte 0x08, 0x0c, 0x0e, 0x2e; 0x02 without it
 changes nothing: 34 staves)."""
+
+_INSTFLAG_HIDES = {0x0008: "hideClefs", 0x0080: "hideBarlines"}
+"""Bits of the word at `IS`+22, as NotePad 2012 draws a file made with one bit per staff."""
 
 _STAFF_NO_REPEAT_TEXT = 0x02
 """Bit 0x02 of `IS` byte 23: the staff does not show text
@@ -1056,7 +1081,11 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
         else:
             text = _decode(raw, fallback).strip()
         if text:
-            out.append(Record(tag="expression", attrs={"number": str(cmper)}, text=text, fields={}))
+            # The style word (bold, italic) of words that are in the row itself.
+            style = {"style": str(_u16(record.payload, 2, rows.byte_order))}
+            out.append(
+                Record(tag="expression", attrs={"number": str(cmper)}, text=text, fields=style)
+            )
     fonts = _font_names(rows)
     inline_raw = {
         str(cmper): raw
@@ -1236,6 +1265,7 @@ class _PageBlock:
     """The last page the block is set on; 0 is the last page of the score."""
     parity: int = 0
     """1: odd pages only, 2: even pages only, 0: every page."""
+    style: TextStyle = TextStyle()
 
 
 _PAGE_ALIGN = 0x3C
@@ -1365,6 +1395,7 @@ def _page_blocks(
                     bottom=bool(_u16(record.payload, at + 10, rows.byte_order) & _PAGE_AT_BOTTOM),
                     last=0 if last in (0, 0xFFFF) else last,
                     parity=_parity(_u16(record.payload, at + 10, rows.byte_order)),
+                    style=text_style(raw),
                 )
             )
     return out
@@ -1372,6 +1403,7 @@ def _page_blocks(
 
 _HS_SLOT = 12
 _HT_SLOT = 48
+_HS_STYLE = 6
 _HS_FROM_TOP = 0x80
 _HS_ALIGN = {0: _ALIGN_LEFT, 1: _ALIGN_RIGHT, 2: 0x28}
 _HS_LATER_ONLY = 0x40
@@ -1382,8 +1414,8 @@ def _page_blocks_3x(rows: MusRows, fallback: str, *, later: bool) -> list[_PageB
     """A 3.x file's page text: `HS` rows place it, the `HT` rows of the same number hold the words.
 
     `HS` 1 is page 1's blocks and `HS` 0 the blocks of other pages. A slot is 12 bytes: x and y
-    (words), the font number and its point size (bytes), four zero bytes, then a flag byte (bit
-    0x80 set from the top margin down, else from the bottom margin; the low bits 0 left, 1 right,
+    (words), the font number and its point size (bytes), the style word, a zero word, a flag
+    byte (0x80 set from the top margin down, else from the bottom; the low bits 0 left, 1 right,
     2 centre) and a second one (0x40: pages after the first only, else every page). Its words sit
     in `HT` of the same number, 48 bytes each, NUL-padded, `#` standing for the page number.
     Checked against 217 blocks of 105 NotePad exports: a block's x, y and size give
@@ -1426,6 +1458,7 @@ def _page_blocks_3x(rows: MusRows, fallback: str, *, later: bool) -> list[_PageB
                     first=(2 if only_later else 0) if cmper == 0 else 1,
                     bottom=not from_top,
                     baseline=True,
+                    style=style_of_bits(_u16(slot, _HS_STYLE, rows.byte_order)),
                 )
             )
     return out
@@ -1462,11 +1495,12 @@ sits in a centred 10-point footer block (`^\u2026 ^\u2020 ^\u201e` set its font,
 ` Verlag Musterton` and NotePad's credit is that text, the empty insert as nothing."""
 
 
-def _filled(block: _PageBlock, info: dict[str, str]) -> str:
-    """The block's words, with the File Info inserts it holds replaced; "" if one is unknown."""
+def _filled(block: _PageBlock, info: dict[str, str]) -> tuple[str, str]:
+    """The block's words and markup, with the File Info inserts it holds replaced; no words if one
+    is unknown."""
     marked = [insert for insert in _INSERTS if insert in block.raw]
     if not marked:
-        return block.body
+        return block.body, block.raw
     raw = block.raw
     for insert in marked:
         if not info.get(_INSERTS[insert]):
@@ -1474,9 +1508,22 @@ def _filled(block: _PageBlock, info: dict[str, str]) -> str:
                 # An empty copyright is an empty insert: the block's other words stay.
                 raw = raw.replace(insert, "")
                 continue
-            return ""
+            return "", raw
         raw = raw.replace(insert, info[_INSERTS[insert]])
-    return " ".join(plain_text(raw).split())
+    return " ".join(plain_text(raw).split()), raw
+
+
+def _run_records(runs: tuple[TextRun, ...]) -> tuple[Record, ...]:
+    return tuple(
+        Record(
+            tag="textRun",
+            attrs={},
+            text=run.text,
+            fields={"size": str(run.size)}
+            | {name: "1" for name in TextStyle._fields if getattr(run, name)},
+        )
+        for run in runs
+    )
 
 
 def _credit_records(
@@ -1490,7 +1537,7 @@ def _credit_records(
     """
     out = []
     for index, block in enumerate(blocks):
-        text = _filled(block, info)
+        text, raw = _filled(block, info)
         if not text or "^" in text:
             continue
         out.append(
@@ -1514,7 +1561,13 @@ def _credit_records(
                     if later or block.baseline or block.first != 1
                     else {}
                 )
-                | ({"baseline": "1"} if block.baseline else {}),
+                | ({"baseline": "1"} if block.baseline else {})
+                | {name: "1" for name, on in block.style._asdict().items() if on}
+                | (
+                    {"runs": _run_records(runs)}
+                    if (runs := text_runs(raw, text, size=block.size or _DEFAULT_CREDIT_SIZE))
+                    else {}
+                ),
             )
         )
     return out
@@ -2308,14 +2361,16 @@ def _rows_others(
                 _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order) & _INSTFLAG_HIDE_KEY
             ):
                 staff_fields["hideKey"] = "1"
+            if len(record.payload) > _STAFF_INSTFLAG + 1:
+                shown = _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order)
+                staff_fields |= {name: "1" for bit, name in _INSTFLAG_HIDES.items() if shown & bit}
             if (
-                legacy_3x
-                and len(record.payload) > _STAFF_INSTFLAG + 1
+                len(record.payload) > _STAFF_INSTFLAG + 1
                 and _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order) & _INSTFLAG_NO_KEY
             ):
                 staff_fields["noKey"] = "1"  # see `_INSTFLAG_NO_KEY`
-            if has_one_line(record.payload, rows.byte_order):
-                staff_fields["oneLine"] = "1"
+            if (lines := staff_line_count(record.payload, rows.byte_order)) != _USUAL_LINES:
+                staff_fields["lineCount"] = str(lines)
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
         elif tag in _ROWS_REPEAT_TAGS:
             repeat = _little_words(record.payload, rows.byte_order)
@@ -2521,6 +2576,7 @@ def _rows_details(
     dropped: set[int],
     legacy_3x: bool = False,
     frame_base: int | None = None,
+    chord_looks: bool = True,
 ) -> list[Record]:
     base = (
         _GF_3X_FRAME
@@ -2569,15 +2625,18 @@ def _rows_details(
     out.extend(_rows_lyrics(rows))
     out.extend(_rows_articulations(rows))
     out.extend(_rows_sizes(rows))
+    out.extend(_rows_performance(rows))
+    out.extend(_rows_program_changes(rows))
     out.extend(_rows_loose_beams(rows))
     out.extend(_rows_beam_breaks(rows))
     out.extend(_rows_tuplets(rows))
-    out.extend(_rows_chords(rows))
+    out.extend(_rows_chords(rows, looks=chord_looks))
     out.extend(_rows_staff_expressions(rows))
     out.extend(_rows_measure_texts(rows))
     out.extend(_rows_groups(rows))
     out.extend(notehead_records(rows))
     out.extend(floating_records(rows))
+    out.extend(blank_layer_records(rows))
     out.extend(cross_staff_records(rows))
     return out
 
@@ -3137,14 +3196,30 @@ def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRe
             fields["enclosure"] = shapes[bool(flags & _DE_EQUAL_SIDES)] if drawn else ""
     if tag == "shapeExprDef":
         drawing = _shape_drawing(rows, _u16(record.payload, 0, order))
-        label = drawn_label(drawing)
+        label = drawn_label(drawing, lambda font, raw: _cyrillic(rows, font, raw))
         if label is not None:
             fields["drawnText"], fields["drawnFrame"] = label.text, label.frame
-        found = drawn_hairpin(drawing)
+            fields["drawnStyle"] = str(label.style)
+        found = drawn_hairpin(drawing) or drawn_vibrato(drawing)
         if found is not None:
             fields["hairpin"] = found.kind
             fields["hairpinLeft"], fields["hairpinRight"] = str(found.left), str(found.right)
+        elif label is None:
+            fields["drawnSign"] = drawn_sign(drawing)
+            fields["register"] = drawn_register(drawing)
+            bracket = drawn_bracket(drawing)
+            if bracket is not None:
+                fields["bracketLeft"] = str(bracket.left)
+                fields["bracketRight"] = str(bracket.right)
+                fields["bracketEnds"] = "[" * bracket.opens + "]" * bracket.closes
     return Record(tag=tag, attrs={"cmper": str(cmper)}, text="", fields=fields)
+
+
+def _cyrillic(rows: MusRows, font: int, raw: bytes) -> str | None:
+    """`raw` as Cyrillic letters where the font has that character set."""
+    if _font_charsets(rows).get(font) != _CHARSET_CYRILLIC:
+        return None
+    return raw.decode("cp1251", "replace")
 
 
 def _shape_drawing(rows: MusRows, number: int) -> list[tuple[str, tuple[int, ...]]]:
@@ -3259,7 +3334,34 @@ def _rows_artic_def(
         name = _font_names(rows).get(font, "") if font else ""
         if name and not is_symbol_font_name(name):
             fields["textFont"] = ""
+    if len(payload) >= _IX_SHAPE_AT + 4:
+        for at, name in ((_IX_SHAPE_AT, "mainDrawing"), (_IX_SHAPE_AT + 2, "altDrawing")):
+            shape = _u16(payload, at, order)
+            drawing = _shape_drawing(rows, shape) if shape else []
+            if drawing:
+                fields[name] = _artic_drawing(rows, drawing)
     return fields
+
+
+def _artic_drawing(rows: MusRows, drawing: list[tuple[str, tuple[int, ...]]]) -> str:
+    """What the shape of an articulation draws, as `enigma.note_signs` reads it: a sign drawn with
+    lines, or `kind:text` for a framed number, an accordion register or a music-font character."""
+    label = drawn_label(drawing, lambda font, raw: _cyrillic(rows, font, raw))
+    if label is not None:
+        return f"{label.frame}:{label.text}" if label.frame else ""
+    register = drawn_register(drawing)
+    if register:
+        return f"register:{register}"
+    fonts = [data[0] for code, data in drawing if code == "sf" and data]
+    characters = [data[0] & 0xFF for code, data in drawing if code == "dc" and data]
+    if len(characters) == 1 and {code for code, _ in drawing} <= _ONE_CHARACTER:
+        name = _font_names(rows).get(fonts[-1], "") if fonts and fonts[-1] else ""
+        # Font 0 is the document's music font.
+        return f"character:{characters[0]}" if not name or is_symbol_font_name(name) else ""
+    return drawn_sign(drawing)
+
+
+_ONE_CHARACTER = frozenset({"so", "sf", "dc", "st", "rm", "lw", "sr", "er", "gr", "go"})
 
 
 def _rows_articulations(rows: MusRows) -> list[Record]:
@@ -3308,6 +3410,7 @@ def _rows_articulations(rows: MusRows) -> list[Record]:
 
 
 _ROWS_TUPLET_FIELDS = (("lastEntry", 8), ("flags", 18))
+_ROWS_TUPLET = 30
 
 
 def _rows_tuplets(rows: MusRows) -> list[Record]:
@@ -3321,20 +3424,26 @@ def _rows_tuplets(rows: MusRows) -> list[Record]:
     """
     out: list[Record] = []
     for (tag, cmper1, cmper2), record in rows.details.items():
-        if tag != "TP" or len(record.payload) < 8:
+        if tag != "TP":
             continue
-        out.append(
-            Record(
-                tag="tupletDef",
-                attrs={"entnum": str((cmper1 << 16) | cmper2)},
-                text="",
-                fields={
-                    name: str(_u16(record.payload, offset, rows.byte_order))
-                    for name, offset in (*_TUPLET_FIELDS, *_ROWS_TUPLET_FIELDS)
-                    if len(record.payload) >= offset + 2
-                },
+        # A note that starts two tuplets has two of them in one record, 30 bytes each.
+        for base in range(0, len(record.payload) - 7, _ROWS_TUPLET):
+            payload = record.payload[base : base + _ROWS_TUPLET]
+            if base and not _u16(payload, 0, rows.byte_order):
+                continue
+            out.append(
+                Record(
+                    tag="tupletDef",
+                    attrs={"entnum": str((cmper1 << 16) | cmper2)}
+                    | ({"inci": str(base // _ROWS_TUPLET)} if base else {}),
+                    text="",
+                    fields={
+                        name: str(_u16(payload, offset, rows.byte_order))
+                        for name, offset in (*_TUPLET_FIELDS, *_ROWS_TUPLET_FIELDS)
+                        if len(payload) >= offset + 2
+                    },
+                )
             )
-        )
     return out
 
 
@@ -3359,15 +3468,27 @@ def _rows_bare_text_blocks(rows: MusRows) -> list[Record]:
     ]
 
 
+_MS_FLAGS_AT = 10
+_MS_HAS_TEXT = 0x0100
+
+
 def _rows_measure_texts(rows: MusRows) -> list[Record]:
     """`mt` details as `measureText` records, one per text block on a measure of a staff.
 
     ETF: `^mt(1,1) 1 224 -236 0 0` -- instrument 1, measure 1, text block `TX` 1 at (224, -236).
     The cmpers are kept raw (staff, measure), as for the other details.
+
+    The measure says whether it has such text (`MS` +10, 0x0100). Rows of a measure without the
+    bit are left over, and Finale NotePad 2012 prints none of them.
     """
     out: list[Record] = []
     for (tag, staff, measure), record in rows.details.items():
         if tag != "mt":
+            continue
+        spec = rows.others.get(("MS", measure))
+        if spec is not None and not (
+            _u16(spec.payload, _MS_FLAGS_AT, rows.byte_order) & _MS_HAS_TEXT
+        ):
             continue
         for index in range(len(record.payload) // _ROWS_MEASURE_TEXT):
             block = _u16(record.payload, index * _ROWS_MEASURE_TEXT, rows.byte_order)
@@ -3436,11 +3557,12 @@ _CHORD_NUMBER = 0x0800
 """Bit of an `IV` character's flag word: the character is a number (`7`, `13`), not a letter."""
 
 
-def _rows_chords(rows: MusRows) -> list[Record]:
+def _rows_chords(rows: MusRows, *, looks: bool = True) -> list[Record]:
     """`CH` entry details as `chordAssign` records, one per chord on an entry.
 
     ETF: `^CH(0,1) 97 99 1 0 10` -- entry 1 shows a chord whose root word is 97, bass word 99 and
-    suffix 1. See `enigma.chords` for what the words mean and the evidence.
+    suffix 1. See `enigma.chords` for what the words mean and the evidence. `looks`: the words'
+    high bits say how the chord is drawn (every release but 3.5).
     """
     out: list[Record] = []
     for (tag, cmper1, cmper2), record in rows.details.items():
@@ -3461,6 +3583,7 @@ def _rows_chords(rows: MusRows) -> list[Record]:
                         "root": str(_u16(record.payload, at, rows.byte_order)),
                         "bass": str(_u16(record.payload, at + 2, rows.byte_order)),
                         "suffix": str(_u16(record.payload, at + 4, rows.byte_order)),
+                        **({"looks": "1"} if looks else {}),
                     },
                 )
             )
@@ -3561,6 +3684,77 @@ def _rows_sizes(rows: MusRows) -> list[Record]:
                     },
                 )
             )
+    return out
+
+
+_PLAY_SLOT = 10
+_MUTED = -120
+"""A velocity change (`ac` +8) from here down leaves nothing of any velocity (-128 in the files)."""
+
+
+def _rows_performance(rows: MusRows) -> list[Record]:
+    """Notes played louder or softer than marked, and those the performance data turns off: `ac`,
+    10 bytes per note, its id first, the signed change of its velocity last."""
+    out: list[Record] = []
+    for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag != "ac":
+            continue
+        for at in range(0, len(record.payload) - _PLAY_SLOT + 1, _PLAY_SLOT):
+            change = _i16(record.payload, at + 8, rows.byte_order)
+            if not change:
+                continue
+            out.append(
+                Record(
+                    tag="noteMuted" if change <= _MUTED else "noteVelocity",
+                    attrs={
+                        "cmper1": str(cmper1),
+                        "cmper2": str(cmper2),
+                        "inci": str(at // _PLAY_SLOT),
+                    },
+                    text="",
+                    fields={
+                        "noteID": str(_u16(record.payload, at, rows.byte_order)),
+                        "change": str(change),
+                    },
+                )
+            )
+    return out
+
+
+_ME_SLOT = 10
+_MIDI_PROGRAM = 0xC0
+_PROGRAMS = 128
+
+
+def _rows_program_changes(rows: MusRows) -> list[Record]:
+    """Changes of sound that the MIDI tool put inside the piece: `ME(staff, measure)`, 10 bytes per
+    event: place in EDU, 0, MIDI status, controller, value. A program event has its program, from
+    0, in the word of the controller. One in measure 1 names the sound the part starts with, which
+    the instrument list has too, and one equal to the program before it changes nothing."""
+    out: list[Record] = []
+    before: dict[int, int] = {}
+    found = [(key[1], key[2], record) for key, record in rows.details.items() if key[0] == "ME"]
+    for staff, measure, record in sorted(found, key=lambda item: item[:2]):
+        for at in range(0, len(record.payload) - _ME_SLOT + 1, _ME_SLOT):
+            place, status, program = (
+                _u16(record.payload, at + word, rows.byte_order) for word in (0, 4, 6)
+            )
+            if status != _MIDI_PROGRAM or program >= _PROGRAMS:
+                continue
+            if measure > 1 and program != before.get(staff):
+                out.append(
+                    Record(
+                        tag="programChange",
+                        attrs={
+                            "cmper1": str(staff),
+                            "cmper2": str(measure),
+                            "inci": str(at // _ME_SLOT),
+                        },
+                        text="",
+                        fields={"position": str(place), "program": str(program)},
+                    )
+                )
+            before[staff] = program
     return out
 
 
@@ -4497,6 +4691,7 @@ def _row_staff_transposition(
     }
 
 
+_USUAL_LINES = 5
 _STAFF_CLEF = 12
 _STAFF_CLEF_ALT = 13
 _SET_TO_CLEF = 0x8000
@@ -4509,16 +4704,13 @@ _INSTFLAG_HIDE_KEY = 0x20
 """`IS` +22: the staff keeps its key but prints no key signature. NotePad 2012 writes
 `<key print-object="no">` there."""
 _INSTFLAG_NO_KEY = 1
-"""`IS+22` (`instflag`) bit 0: a 3.x staff that ignores the key signature.
+"""`IS+22` (`instflag`) bit 0: a staff that ignores the key signature, in every release.
 
-Set on 3 staves in 3 files, all piece 4493 parts (file 4499, file 4501,
-file 4493); no other of the 1,426 3.x files sets it. Every measure of file 4499 stores the key
-word 255 (one flat), and Finale NotePad 2012 exports that staff with a hidden key of 0 and every
-note a fourth below ours (Bb3 -> F3, A3 -> E3, D4 -> A3): the note's harmonic level counts from C,
-not from the key's tonic. The other 25 staves of the files that store a key read it as it is
-(file 4496: -1 -1). Nothing says what the bit is called in Finale's dialog; "no key signature"
-is the reading the pitches agree with. **Unverified:** a second sample, and non-3.x files (not
-scanned)."""
+The notes' harmonic level counts from C, not from the key's tonic, and Finale NotePad 2012 writes a
+key of 0. Seen on staves with music in a key other than C in the 3.x files 4493 to 4501 (every
+measure of 4499 stores one flat, NotePad's notes are a fourth lower than the key would make them)
+and in file 1896 of 2001 (timpani in a piece of three and four flats, 26 notes). Of the 845 files
+with the bit the others have it on percussion staves or in C, where nothing changes."""
 
 _STAFF_FULL_NAME = 30
 _STAFF_ABBRV_NAME = 32

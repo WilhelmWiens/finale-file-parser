@@ -198,14 +198,41 @@ class Sheet:
         origin = (0, 0, 0, 0, 0, 0, 1000, 1000, 0, 0, 0)
         steps: list[tuple[str, tuple[int, ...]]] = []
         if framed:
-            steps += [("so", origin), ("lw", (256,)), ("sd", (18, 0)), ("re", (96, 96)), ("st", ())]
+            steps += [("so", origin), *_PEN, ("re", (96, 96)), ("st", ())]
         steps += [("so", origin), ("sf", (1, 18, 0)), *(("dc", (ord(c),)) for c in words)]
         self._drawing(number, [*steps, ("st", ())])
 
+    def drawn_lines(self, number: int, *lines: tuple[int, int]) -> None:
+        """Shape expression `number`: straight lines, one after the other."""
+        origin = (0, 0, 0, 0, 0, 0, 1000, 1000, 0, 0, 0)
+        self._drawing(number, [("so", origin), *(("rl", line) for line in lines), ("st", ())])
+
+    def drawn_bracket(self, number: int, width: int, *, closed: bool = False) -> None:
+        """Shape expression `number`: a line with an upright end down at the left, or at both."""
+        self._drawing(number, _bracket(width, closed=closed))
+
+    def drawn_barline(self, number: int) -> None:
+        """Shape expression `number`: two upright lines through the staff."""
+        steps = [step for x in (-4, 15) for step in (_origin(x, 46), ("rl", (0, -91)), ("st", ()))]
+        self._drawing(number, steps)
+
+    def drawn_register(self, number: int, *dots: tuple[int, int]) -> None:
+        """Shape expression `number`: a circle with two level lines, and dots at these places."""
+        steps = [_origin(-50, 50), *_PEN, ("el", (100, -100)), ("st", ())]
+        for y in (17, -17):
+            steps += [_origin(-45, y), ("rl", (90, 0)), ("st", ())]
+        for x, y in dots:
+            steps += [_origin(x - 12, y + 12), ("el", (24, -24)), ("fs", ())]
+        self._drawing(number, steps)
+
     def _drawing(self, number: int, steps: Sequence[tuple[str, tuple[int, ...]]]) -> None:
-        """`DO` with its shape: `SD` names the list of instructions `sL` and their data `sb`."""
-        piece, shape = self.piece, 600 + number
-        piece.other("DO", number, shape, 0, 0, 0, 0, 0x0800)
+        """`DO` with its shape."""
+        self.piece.other("DO", number, 600 + number, 0, 0, 0, 0, 0x0800)
+        self._drawn_shape(600 + number, steps)
+
+    def _drawn_shape(self, shape: int, steps: Sequence[tuple[str, tuple[int, ...]]]) -> None:
+        """`SD` names the list of instructions `sL` and their data `sb`."""
+        piece = self.piece
         piece.other("SD", shape, shape, shape, 0, 0, 0, 0)
         codes = [(ord(code[0]) << 8 | ord(code[1]), len(data)) for code, data in steps]
         piece.other("sL", shape, *(w for code, n in codes for w in (code, piece.pair(n, 0))))
@@ -218,14 +245,33 @@ class Sheet:
         self.piece.add("DY", measure, number, at, -60, 0, 0, self.piece.pair(staff, 0x30))
 
     def sign(
-        self, entry: Entry, number: int, char: int, *, y: int = 48, play: int = 0, font: int = 0
+        self,
+        entry: Entry,
+        number: int,
+        char: int,
+        *,
+        y: int = 48,
+        play: int = 0,
+        font: int = 0,
+        shape: int = 0,
     ) -> None:
-        """Articulation `number`, drawn as a font character."""
+        """Articulation `number`, drawn as a font character or (`play` 6) as the `shape`."""
         if ("IX", number) not in self.piece.others:
             size = font | 24 << 8
             self.piece.other("IX", number, char, size, 0, 0, 0, 0x5018, char, size, 0, 0, 16, play,
-                             *[0] * 12)  # fmt: skip
+                             0, 0, 0, 0, shape, shape, *[0] * 6)  # fmt: skip
         entry.detail("IM", number, 0, 0, y, 0)
+
+    def framed_sign(self, entry: Entry, number: int, text: str) -> None:
+        """Articulation `number`: a shape, characters in a rectangle."""
+        steps = [_origin(-36, 36), *_PEN, ("re", (72, -72)), ("st", ())]
+        steps += [_origin(-9, -15), ("sf", (1, 12, 0))]
+        shape = 800 + number
+        self._drawn_shape(shape, [*steps, *(("dc", (ord(c),)) for c in text), ("st", ())])
+        size = 24 << 8
+        self.piece.other("IX", number, 62, size, 0, 0, 0, 0x101A, 62, size, 0, 0, 16, 7,
+                         0, 0, 0, 0, shape, shape, *[0] * 6)  # fmt: skip
+        entry.detail("IM", number, 0, 0, 48, 0)
 
     def line(self, kind: int, start: Spot, end: Spot, *, flags: int = 0x8200) -> int:
         """A smart shape between two places in measures."""
@@ -274,6 +320,22 @@ class Sheet:
 
         self.piece.late.append(link)
 
+    def lyric_line(self, kind: int, start: tuple[Spot, Entry], end: tuple[Spot, Entry]) -> None:
+        """A hyphen (38) or word extension (39) between two syllables, from 2004 on (`Lx`)."""
+        size = 48
+        words = [0] * size
+        words[:5] = [kind, 0x8200, 0x6000, start[0][0], start[0][1]]
+        words[18:20] = [end[0][0], end[0][1]]
+        number = self._shape(words, start[0][1], end[0][1])
+        start[1].detail("Lx", number, 0, 0, 0, 0)
+
+        def link() -> None:
+            words[5:7] = self.piece.long(start[1].number)
+            words[20:22] = self.piece.long(end[1].number)
+            self.piece.other("Sx", number, *words)
+
+        self.piece.late.append(link)
+
     def syllable(
         self, entry: Entry, number: int, index: int, kind: str = "ve", *, y: int = 0, wext: int = 0
     ) -> None:
@@ -300,7 +362,12 @@ class Sheet:
                 self.piece.patch("IS", staff, offset, block)
             self.expect(kind, f"p{staff} {words}")
 
-    def chord(self, entry: Entry, root: int, suffix: int = 0, bass: int = 0) -> None:
+    def chord(
+        self, entry: Entry, root: int, suffix: int = 0, bass: int = 0, *, bare: bool = False
+    ) -> None:
+        """`bare`: the suffix is not printed (3.5 has no bit for it and prints it always)."""
+        if suffix and not bare and self.release.number > 1:
+            root |= 0x2000
         if self.release.number < 5:
             entry.detail("CH", root, bass, suffix, 0, 0)
         else:
@@ -319,11 +386,14 @@ class Sheet:
         filled = {(s, m) for s, m, _ in self.piece.frames}
         for staff in self.staves:
             for measure in range(1, self.piece.measures + 1):
-                if (staff, measure) not in filled:
-                    facts["notes"].append(f"m{measure}.s{staff} r:1")
+                rest = f"m{measure}.s{staff} "
+                if (staff, measure) not in filled and rest + "(r:1)" not in facts["notes"]:
+                    facts["notes"].append(rest + "r:1")
         if self.final and not any(f.startswith(f"m{self.piece.measures} ") for f in facts["bar"]):
             facts["bar"].append(f"m{self.piece.measures} right light-heavy")
-        facts["break"] += [f"m{first} system" for first in self.piece.system_starts[1:]]
+        for system, first in enumerate(self.piece.system_starts[1:], start=2):
+            kind = "page" if system in self.piece.page_systems else "system"
+            facts["break"].append(f"m{first} {kind}")
         facts["measures"] = [str(self.piece.measures)]
         facts["staves"] = [str(self.piece.staves)]
         facts["parts"] = [str(len(self.parts))]
@@ -339,3 +409,17 @@ def padded_words(words: Sequence[int]) -> list[int]:
 
 
 Builder = Callable[[Sheet], None]
+
+
+_PEN: tuple[tuple[str, tuple[int, ...]], ...] = (("lw", (256,)), ("sd", (18, 0)))
+"""Width and dash of a line; a rectangle or an ellipse without them is not seen."""
+
+
+def _origin(x: int, y: int) -> tuple[str, tuple[int, ...]]:
+    """The start of an object at a point, in its real size."""
+    return "so", (x, y, 0, 0, 0, 0, 1000, 1000, 0, 0, 0)
+
+
+def _bracket(width: int, *, closed: bool) -> list[tuple[str, tuple[int, ...]]]:
+    steps = [_origin(width, 24), ("rl", (-width, 0)), ("rl", (0, -60)), ("st", ())]
+    return [*steps, _origin(width, 24), ("rl", (0, -60)), ("st", ())] if closed else steps

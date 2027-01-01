@@ -9,6 +9,8 @@ back to back -- are ones the corpus has few of.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from finale_file_parser.enigma.document import (
     DetailsPool,
     EnigmaDocument,
@@ -176,3 +178,109 @@ def test_a_flagged_measure_with_no_ending_record_starts_nothing() -> None:
     """
     repeats = repeats_for(document(measure(7, "barEnding")))
     assert repeats.get(7).endings == ()
+
+
+def texted(number: int, text: str) -> Record:
+    return replace(ending_start(number), fields={"text": text})
+
+
+def two_endings(*extra: Record) -> EnigmaDocument:
+    """A repeat from measure 1 with an ending over 2 and one over 3."""
+    return document(
+        measure(1, "forRepBar"),
+        measure(2, "barEnding", "bacRepBar"),
+        measure(3, "barEnding"),
+        *extra,
+    )
+
+
+def test_an_ending_for_several_passes_is_followed_by_one_more() -> None:
+    """MuseScore counts the passes by `times` alone; nobody filled in Finale's own number."""
+    stored = two_endings(
+        ending_start(2), ending_start(3), pass_list(2, 1, 2), pass_list(3, 3), repeat_back(2)
+    )
+    assert repeats_for(stored).get(2).passes == 3
+    printed = two_endings(
+        texted(2, "1.-3."), texted(3, "4."), pass_list(2, 1), pass_list(3, 1), repeat_back(2, 2)
+    )
+    assert repeats_for(printed).get(2).passes == 4
+
+
+def test_the_ending_behind_a_repeat_without_a_bracket_tells_the_passes() -> None:
+    repeats = repeats_for(
+        document(
+            measure(1, "forRepBar"),
+            measure(2, "bacRepBar"),
+            measure(3, "barEnding"),
+            texted(3, "3."),
+            pass_list(3, 1),
+            repeat_back(2, 2),
+        )
+    )
+    assert repeats.get(2).passes == 3
+
+
+def test_an_unset_ending_behind_a_repeat_is_the_next_pass() -> None:
+    repeats = repeats_for(
+        two_endings(texted(2, "1."), texted(3, "2. Fine"), pass_list(2, 1), pass_list(3, 1))
+    )
+    assert [(e.numbers, e.text) for e in repeats.get(3).endings if e.type == "start"] == [
+        ((2,), "2. Fine")
+    ]
+    assert repeats.get(2).passes == 2
+
+
+def test_an_unset_ending_without_a_text_goes_on_with_the_one_before() -> None:
+    repeats = repeats_for(
+        document(
+            measure(1, "forRepBar"),
+            measure(2, "barEnding"),
+            measure(3, "barEnding", "bacRepBar"),
+            texted(2, "1.+2."),
+            texted(3, ""),
+            pass_list(2, 1),
+            pass_list(3, 1),
+        )
+    )
+    assert repeats.get(3).endings[0].numbers == (1, 2)
+    assert repeats.get(3).passes == 3
+
+
+def test_an_ending_with_two_repeats_in_it_keeps_the_usual_count() -> None:
+    repeats = repeats_for(
+        document(
+            measure(1, "barEnding", "bacRepBar"),
+            measure(2, "barEnding", "bacRepBar"),
+            ending_start(1),
+            pass_list(1, 1, 3),
+        )
+    )
+    assert (repeats.get(1).passes, repeats.get(2).passes) == (2, 2)
+
+
+def test_the_printed_numbers_win_over_the_pass_list() -> None:
+    repeats = repeats_for(
+        two_endings(texted(2, "1.+2."), texted(3, "3."), pass_list(2, 3), pass_list(3, 1))
+    )
+    assert repeats.get(2).endings[0].numbers == (1, 2)
+    assert repeats.get(3).endings[0].numbers == (3,)
+    assert repeats.get(2).passes == 3
+
+
+def test_repeats_inside_a_section_share_the_passes() -> None:
+    """1, 2 and 3 with a repeat after each of the first two: every repeat jumps back once."""
+    repeats = repeats_for(
+        document(
+            measure(1, "forRepBar"),
+            measure(2, "barEnding", "bacRepBar"),
+            measure(3, "barEnding", "bacRepBar"),
+            measure(4, "barEnding"),
+            *(texted(number, f"{number - 1}.") for number in (2, 3, 4)),
+        )
+    )
+    assert (repeats.get(2).passes, repeats.get(3).passes) == (2, 2)
+
+
+def test_an_unset_ending_after_one_that_is_not_for_the_first_pass_stays() -> None:
+    repeats = repeats_for(two_endings(texted(2, "2,3,4"), texted(3, "Coda"), pass_list(3, 1)))
+    assert repeats.get(3).endings[0].numbers == (1,)

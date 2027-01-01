@@ -121,12 +121,19 @@ from fractions import Fraction
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.text import plain_text
+from finale_file_parser.enigma.text_style import TextStyle, style_of_bits, text_runs, text_style
 from finale_file_parser.formats.dynamics import (
     DYNAMICS_CATEGORY,
     described_dynamic,
     dynamic_for,
 )
-from finale_file_parser.ir import DrawnHairpin, Expression, MetronomeMark
+from finale_file_parser.ir import (
+    DrawnBracket,
+    DrawnHairpin,
+    Expression,
+    MetronomeMark,
+    TextRun,
+)
 
 __all__ = [
     "EVERY_STAFF",
@@ -181,6 +188,10 @@ saying whether the font is a music one, and it carries no `fontName` records to
 resolve the id against. That is why the description is the primary signal -- a
 `.mus` dynamic is named from `descStr` alone.
 """
+
+
+_PROGRAM_CHANGE = "programChange"
+"""A change of sound of the MIDI tool (`.mus` `ME`), printed nowhere."""
 
 
 def expressions_by_measure(
@@ -240,6 +251,14 @@ def expressions_by_measure(
         category = categories.get(field_int(definition.fields.get("categoryID")), "")
         for item in _expressions(definition, found, label, category):
             out.setdefault((staff, measure), []).append(_placed(item, record))
+    for record in document.details.of_tag(_PROGRAM_CHANGE):
+        staff = field_int(record.attrs.get("cmper1"))
+        measure = field_int(record.attrs.get("cmper2"))
+        if staff is not None and measure is not None:
+            played = Expression(
+                text="", category="", program=field_int(record.fields.get("program"))
+            )
+            out.setdefault((staff, measure), []).append(_placed(played, record))
     return {where: tuple(items) for where, items in out.items()}
 
 
@@ -262,7 +281,8 @@ def _expressions(
     """
     printed = _with_value(found.printed, definition) if found is not None else ""
     played = _playback(definition) or Expression(text="", category=category)
-    played = replace(played, category=category)
+    style = found.style if found is not None else TextStyle()
+    played = replace(played, category=category, **style._asdict())
     enclosure = definition.fields.get("enclosure")
     shape = str(enclosure) if enclosure else None
     if label is None and enclosure is not None and _is_rehearsal_label(printed):
@@ -287,7 +307,14 @@ def _expressions(
         head, tail = _split_tempo_tail(printed)
         if tail is not None:
             if head:
-                out.append(Expression(text=head, category=category, enclosure=shape))
+                out.append(
+                    Expression(
+                        text=head,
+                        category=category,
+                        enclosure=shape,
+                        **style._asdict(),
+                    )
+                )
             printed, mark = "", tail
     if found is not None and found.symbol and marking is None and mark is None:
         # One glyph in a music font that names no dynamic: the tempo-change signs, the accent
@@ -306,6 +333,7 @@ def _expressions(
                 metronome=mark,
                 literal=found is not None and found.literal,
                 enclosure=shape,
+                runs=found.runs if found is not None and found.printed == printed else (),
             )
         )
     return out
@@ -347,9 +375,19 @@ def _playback(definition: Record | None) -> Expression | None:
 
 def _drawn(played: Expression, definition: Record | None, record: Record) -> Expression:
     """`played` with what the drawing of a shape expression shows, as far as it has a name."""
-    played = replace(played, hairpin=_hairpin(definition, record))
+    sign = str(definition.fields.get("drawnSign") or "") if definition is not None else ""
+    played = replace(
+        played,
+        hairpin=_hairpin(definition, record),
+        bracket=_bracket(definition, record),
+        drawn_sign=sign,
+        register=str(definition.fields.get("register") or "") if definition is not None else "",
+    )
     text = str(definition.fields.get("drawnText") or "") if definition is not None else ""
     frame = str(definition.fields.get("drawnFrame") or "") if definition is not None else ""
+    bits = field_int(definition.fields.get("drawnStyle")) if definition is not None else None
+    style = style_of_bits(bits or 0)
+    played = replace(played, **style._asdict())
     if frame and _is_rehearsal_label(text):
         rounded = frame if frame == "circle" else None
         return replace(played, text=text, is_rehearsal=True, enclosure=rounded)
@@ -359,7 +397,13 @@ def _drawn(played: Expression, definition: Record | None, record: Record) -> Exp
 
 
 def _shows(expression: Expression) -> bool:
-    return bool(expression.text) or expression.hairpin is not None
+    return bool(
+        expression.text
+        or expression.drawn_sign
+        or expression.register
+        or expression.hairpin
+        or expression.bracket
+    )
 
 
 def _hairpin(definition: Record | None, record: Record) -> DrawnHairpin | None:
@@ -371,6 +415,17 @@ def _hairpin(definition: Record | None, record: Record) -> DrawnHairpin | None:
         field_int(definition.fields.get(name)) or 0 for name in ("hairpinLeft", "hairpinRight")
     )
     return DrawnHairpin(str(definition.fields["hairpin"]), left + shift, right + shift)
+
+
+def _bracket(definition: Record | None, record: Record) -> DrawnBracket | None:
+    if definition is None or "bracketLeft" not in definition.fields:
+        return None
+    shift = field_int(record.fields.get("shift")) or 0
+    left, right = (
+        field_int(definition.fields.get(name)) or 0 for name in ("bracketLeft", "bracketRight")
+    )
+    ends = str(definition.fields.get("bracketEnds") or "")
+    return DrawnBracket(left + shift, right + shift, opens="[" in ends, closes="]" in ends)
 
 
 def _plays(expression: Expression) -> bool:
@@ -633,6 +688,11 @@ class _Text:
     literal: bool = False
     """A `.mus` text of punctuation in a text font: printed as words, not taken for a glyph."""
 
+    style: TextStyle = TextStyle()
+    """The definition's own (`style`, a `.mus` up to 2003) or the markup's."""
+
+    runs: tuple[TextRun, ...] = ()
+
 
 def _texts(document: EnigmaDocument) -> dict[int, _Text]:
     """Expression number -> what its text record says.
@@ -648,12 +708,15 @@ def _texts(document: EnigmaDocument) -> dict[int, _Text]:
         if number is None:
             continue
         markup = record.text or ""
+        bits = field_int(record.fields.get("style"))
         out[number] = _Text(
             printed=plain_text(markup),
+            runs=text_runs(markup, plain_text(markup)) if bits is None else (),
             in_music_font=bool(_MUSIC_FONT.search(markup)),
             is_rehearsal=bool(_REHEARSAL.search(markup)),
             symbol=record.fields.get("symbol") == "1",
             literal=record.fields.get("literal") == "1",
+            style=text_style(markup) if bits is None else style_of_bits(bits),
             metronome=_read_metronome(str(record.fields.get("metronome") or "")),
         )
     return out

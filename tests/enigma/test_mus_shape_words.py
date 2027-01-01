@@ -7,6 +7,7 @@ import struct
 from finale_file_parser.enigma.document import Record
 from finale_file_parser.enigma.mus_document import (
     _SHAPE_WORD_BASE,
+    _artic_drawing,
     _shape_words_as_expressions,
     _text_shape_articulations,
     _with_expression_texts,
@@ -53,6 +54,14 @@ def test_a_text_shape_is_the_word_it_draws() -> None:
     assert _text_shape_articulations(_shape_rows(2, (0x61, 0x32)), "cp1252") == {1: "a2"}
 
 
+def test_a_text_shape_keeps_the_style_of_its_font() -> None:
+    rows = _shape_rows(2, (0x61, 0x32))
+    code = [(b"os", 1), (b"fs", 3), (b"cd", 1), (b"cd", 1), (b"ts", 0)]
+    rows.others[("sL", 9)] = _row("sL", 9, _instructions(*code))
+    rows.others[("sb", 9)] = _row("sb", 9, _ints(0, 2, 12, 2, 0x61, 0x32))
+    assert _text_shape_articulations(rows, "cp1252") == {1: "^nfx(2)a2"}
+
+
 def test_a_symbol_font_shape_stays_an_articulation() -> None:
     assert _text_shape_articulations(_shape_rows(0, (0xD9, 0x69), name="Maestro"), "cp1252") == {}
 
@@ -63,9 +72,9 @@ def test_a_drawn_shape_stays_an_articulation() -> None:
     assert _text_shape_articulations(rows, "cp1252") == {}
 
 
-def test_a_character_above_ascii_in_a_cyrillic_shape_is_zero() -> None:
+def test_a_character_above_ascii_in_a_cyrillic_shape_is_a_letter() -> None:
     rows = _shape_rows(2, (0xE0, 0x32), charset=0xCC)
-    assert _text_shape_articulations(rows, "cp1252") == {1: "02"}
+    assert _text_shape_articulations(rows, "cp1252") == {1: "\u04302"}
     assert _text_shape_articulations(_shape_rows(2, (0xE0, 0x32)), "cp1252") == {1: "à2"}
 
 
@@ -112,3 +121,24 @@ def test_inline_text_in_a_cyrillic_charset_font_is_cp1251() -> None:
 
 def test_inline_text_in_a_charset_zero_font_keeps_its_latin_letter() -> None:
     assert _inline_text(0) == "à2"
+
+
+def test_what_an_articulation_draws_has_a_kind_and_a_text() -> None:
+    rows = MusRows(
+        others={
+            ("FN", 2): _row("FN", 2, _font(0, "Times New Roman")),
+            ("FN", 9): _row("FN", 9, _font(2, "Maestro")),
+        }
+    )
+    origin = ("so", (0, 0, 0, 0, 0, 0, 1000, 1000, 0, 0, 0))
+
+    def drawn(font: int, *steps: tuple[str, tuple[int, ...]]) -> str:
+        return _artic_drawing(rows, [origin, ("sf", (font, 12, 0)), *steps])
+
+    box, seven, trill = ("re", (72, -72)), ("dc", (0x37,)), ("dc", (0xD9,))
+    assert drawn(2, box, seven) == "rectangle:7"
+    assert drawn(2, seven) == ""
+    assert drawn(9, trill) == drawn(0, trill) == "character:217"
+    assert drawn(9, trill, trill) == ""
+    assert drawn(2, trill) == ""
+    assert _artic_drawing(rows, [origin, ("rl", (10, 28)), ("rl", (10, -28))]) == "point-up"

@@ -117,14 +117,14 @@ def test_an_unknown_action_a_pass_limit_and_the_unknown_bit_play_nothing(flags: 
         (b"1 - 3", (1,), (1, 2, 3)),
         (b"1,2,4", (1,), (1, 2, 4)),
         (b"3.", (), (3,)),
-        (b"2.", (3,), (3,)),
+        (b"2.", (3,), (2,)),
         (b"1.", (1, 2), (1, 2)),
         (b"2. (3. verse)", (1,), (1,)),
         (b"play twice", (1,), (1,)),
         (b"", (1,), (1,)),
     ],
 )
-def test_a_printed_number_replaces_a_pass_list_left_at_its_default(
+def test_a_printed_number_wins_over_the_pass_list(
     text: bytes, stored: tuple[int, ...], numbers: tuple[int, ...]
 ) -> None:
     entries = {
@@ -208,25 +208,34 @@ def test_a_bracket_reaches_the_repeat_its_jump_stands_at() -> None:
     assert [ending.type for ending in without.get(5).endings] == ["start", "stop"]
 
 
-def test_one_pass_is_played_twice_and_endings_replace_the_count() -> None:
+def test_one_pass_is_played_twice_and_an_unset_ending_is_the_last_pass() -> None:
     assert _endings({7: BACK}, {}, passes=1).get(7).passes == 2
     assert _endings({7: BACK}, {}, passes=3).get(7).passes == 3
-    assert _endings({7: BACK, 8: ENDING}, {8: _start()}, passes=3).get(7).passes == 2
+    found = _endings({7: BACK, 8: ENDING}, {8: _start()}, passes=3)
+    assert found.get(7).passes == 3
+    assert found.get(8).endings[0].numbers == (3,)
 
 
-def test_an_ending_is_printed_on_the_staves_of_its_list() -> None:
+@pytest.mark.parametrize(
+    ("named", "hidden"),
+    [((1, 3), [False, True, False]), ((0xFFFF,), [False, True, True])],
+    ids=["by number", "top staff"],
+)
+def test_an_ending_is_printed_on_the_staves_of_its_list(
+    named: tuple[int, ...], hidden: list[bool]
+) -> None:
     found = repeats_for(
         _document(
             {
                 ("IU", 0): _words(1, *[0] * 5) + _words(2, *[0] * 5) + _words(3, *[0] * 5),
-                ("DC", 10): _words(1, 3, 0, 0, 0, 0),
+                ("DC", 10): _words(*named, *[0] * (6 - len(named))),
                 ("MS", 5): _words(WIDTH, 0, 4, 1024, 0, 0x10 | ENDING),
                 ("ES", 5): _words(10) + _start()[2:],
             },
             2006,
         )
     ).get(5)
-    assert [found.endings_on(staff)[0].hidden for staff in (1, 2, 3)] == [False, True, False]
+    assert [found.endings_on(staff)[0].hidden for staff in (1, 2, 3)] == hidden
     assert found.endings_on(1, hidden=True)[0].hidden
 
 

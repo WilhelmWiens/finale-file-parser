@@ -37,6 +37,7 @@ from finale_file_parser.ir import (
     Measure,
     MetronomeMark,
     MidClef,
+    PageText,
     Part,
     PartGroup,
     Pitch,
@@ -45,6 +46,7 @@ from finale_file_parser.ir import (
     SlideEnd,
     SlurEnd,
     Tempo,
+    TextRun,
     TimeSignature,
     TupletMark,
     Voice,
@@ -289,7 +291,10 @@ _JUSTIFY = {"left": "left", "center": "center", "right": "right"}
 
 
 def _append_page_words(
-    root: ET.Element, score: Score, units: list[_Unit], blocks: list[tuple[BarStart, bool, str]]
+    root: ET.Element,
+    score: Score,
+    units: list[_Unit],
+    blocks: list[tuple[BarStart, bool, PageText]],
 ) -> None:
     """The page text that lies over the music, as words of the bar it is nearest to; each block
     is `(bar, whether it lies below the staff's top line, text)`."""
@@ -299,11 +304,12 @@ def _append_page_words(
         if unit.lower is not None:
             where[unit.lower.id] = (number, 2)
     parts = root.findall("part")
-    for bar, below, text in blocks:
+    for bar, below, block in blocks:
         number, staff = where[score.parts[bar.part].id]
         measure = parts[number].findall("measure")[bar.measure]
         direction = ET.Element("direction", placement="below" if below else "above")
-        ET.SubElement(ET.SubElement(direction, "direction-type"), "words").text = text
+        kind = ET.SubElement(direction, "direction-type")
+        _put_words(kind, block, {})
         _put_staff(direction, staff)
         at = next(
             (
@@ -318,7 +324,7 @@ def _append_page_words(
 
 def _append_credits(
     root: ET.Element, layout: Layout, score: Score
-) -> list[tuple[BarStart, bool, str]]:
+) -> list[tuple[BarStart, bool, PageText]]:
     """Page text blocks as `<credit>`s, placed from the paper's bottom-left corner.
 
     A block set on the pages after the first (running head, page number) is written once per
@@ -326,7 +332,7 @@ def _append_credits(
     returned for `_append_page_words` (see `export.page_words`).
     """
     page = layout.page
-    dropped: list[tuple[BarStart, bool, str]] = []
+    dropped: list[tuple[BarStart, bool, PageText]] = []
     if page is None or not page.height:
         return dropped
     keys = _widest_keys(score)
@@ -376,7 +382,15 @@ def _append_credits(
             # A block for every page (`pT(0)`, `HS(0)`) is a running head wherever it stands.
             if text.first_page and not text.bottom and over_the_music(bars, depth):
                 bar = nearest(bars, x / per_paper, depth)
-                dropped.append((bar, depth > bar.y, text.text.replace("{page}", str(number))))
+                shown = replace(
+                    text,
+                    text=text.text.replace("{page}", str(number)),
+                    runs=tuple(
+                        replace(run, text=run.text.replace("{page}", str(number)))
+                        for run in text.runs
+                    ),
+                )
+                dropped.append((bar, depth > bar.y, shown))
                 continue
             if not (0 <= y <= page.height * per_paper and 0 <= x <= page.width * per_paper):
                 # A block whose position is off the paper is not exported (a title stored 7680
@@ -389,13 +403,19 @@ def _append_credits(
             if "{page}" in text.text:
                 # NotePad types a block with the page-number insert.
                 ET.SubElement(credit, "credit-type").text = "page number"
-            words = ET.SubElement(credit, "credit-words")
-            words.set("default-x", _number(x))
-            words.set("default-y", _number(y))
-            words.set("font-size", _number(size))
-            words.set("justify", _JUSTIFY[align])
-            words.set("valign", "bottom" if text.bottom else "top")
-            words.text = text.text.replace("{page}", str(number))
+            for index, run in enumerate(_runs(text)):
+                words = ET.SubElement(credit, "credit-words")
+                if not index:
+                    words.set("default-x", _number(x))
+                    words.set("default-y", _number(y))
+                # Each piece states its size: MuseScore carries the one before on.
+                words.set("font-size", _number((run.size or text.size) * reduction))
+                for name, value in _style(run).items():
+                    words.set(name, value)
+                if not index:
+                    words.set("justify", _JUSTIFY[align])
+                    words.set("valign", "bottom" if text.bottom else "top")
+                words.text = run.text.replace("{page}", str(number))
     return dropped
 
 
@@ -1142,6 +1162,72 @@ def _append_part(
     for number, each in ((None if lower is None else "1", part), ("2", lower)):
         if each is not None and each.staff_lines is not None:
             _append_staff_lines(element, each.staff_lines, number)
+        if each is not None and each.clefs_hidden:
+            for clef in element.iterfind("measure/attributes/clef"):
+                if clef.get("number") == number:
+                    clef.set("print-object", "no")
+    if all(each.barlines_hidden for each in staves):
+        _hide_barlines(element)
+    _set_loudness(element)
+
+
+_USUAL_VELOCITY = 64
+"""What Finale plays before the first marking."""
+
+
+def _set_loudness(part: ET.Element) -> None:
+    """The `dynamics` of notes played louder or softer than marked: from the change of their
+    velocity to percent of 90, on top of the last marking on their staff."""
+    if part.find("measure/note[@dynamics]") is None:
+        return
+    in_force: dict[str | None, float] = {}
+    for measure in part.findall("measure"):
+        at = onset = 0
+        marks: list[tuple[int, str | None, float]] = []
+        notes: list[tuple[int, str | None, ET.Element]] = []
+        for child in measure:
+            length = int(child.findtext("duration") or 0)
+            if child.tag == "backup":
+                at -= length
+            elif child.tag == "forward":
+                at += length
+            elif child.tag == "note":
+                if child.find("chord") is None:
+                    onset = at
+                    at += length
+                if child.get("dynamics"):
+                    notes.append((onset, child.findtext("staff"), child))
+            elif child.tag == "direction":
+                sound = child.find("sound[@dynamics]")
+                if sound is not None:
+                    offset = child.findtext("offset") or sound.findtext("offset") or 0
+                    velocity = float(sound.get("dynamics", 0)) * _FORTE_VELOCITY / 100
+                    marks.append((at + int(offset), child.findtext("staff"), velocity))
+        marks.sort(key=lambda mark: mark[0])
+        for place, staff, note in sorted(notes, key=lambda each: each[0]):
+            while marks and marks[0][0] <= place:
+                _, marked, loud = marks.pop(0)
+                in_force[marked] = loud
+            base = in_force.get(staff, _USUAL_VELOCITY)
+            velocity = min(127, max(1, base + int(note.get("dynamics", 0))))
+            note.set("dynamics", f"{velocity * 100 / _FORTE_VELOCITY:.2f}")
+        for _, staff, velocity in marks:
+            in_force[staff] = velocity
+
+
+def _hide_barlines(part: ET.Element) -> None:
+    """`none` for every right barline; a repeat keeps its lines, which a reader needs."""
+    for measure in part.findall("measure"):
+        barline = measure.find("barline[@location='right']")
+        if barline is None:
+            barline = ET.SubElement(measure, "barline", location="right")
+        if barline.find("repeat") is not None:
+            continue
+        style = barline.find("bar-style")
+        if style is None:
+            style = ET.Element("bar-style")
+            barline.insert(0, style)
+        style.text = "none"
 
 
 def _append_staff_lines(part: ET.Element, lines: int, number: str | None) -> None:
@@ -1259,6 +1345,13 @@ def _append_expression_list(
     """
     places = [_direction_offset(item, divisions, onsets, total) for item in expressions]
     for expression, at in zip(_one_tempo_each(expressions, places), places, strict=True):
+        if expression.register:
+            direction = ET.SubElement(element, "direction", placement="above")
+            _put_register(direction, expression.register)
+            if at:
+                ET.SubElement(direction, "offset").text = str(at)
+            _put_staff(direction, staff)
+            expression = replace(expression, register="")
         kind = _direction_type(expression)
         if expression.tempo:
             _put_tempo_direction(element, kind, at, staff, expression)
@@ -1331,6 +1424,39 @@ def _put_tempo_direction(
         _append_backup(element, at)
 
 
+def _style(text: Expression | Jump | PageText | TextRun) -> dict[str, str]:
+    """`font-style`, `font-weight` and `underline` of a text that is italic, bold or underlined."""
+    italic = {"font-style": "italic"} if text.italic else {}
+    weight = {"font-weight": "bold"} if text.bold else {}
+    return italic | weight | ({"underline": "1"} if text.underline else {})
+
+
+def _runs(text: Expression | PageText) -> tuple[TextRun, ...]:
+    """The pieces of a text; the whole text in its one style where it has none or was changed
+    after they were read."""
+    if "".join(run.text for run in text.runs) == text.text and text.runs:
+        return text.runs
+    return (TextRun(text.text, text.bold, text.italic, text.underline),)
+
+
+def _put_words(kind: ET.Element, text: Expression | PageText, frame: dict[str, str]) -> None:
+    """`<words>`, one for each stretch of the same style."""
+    for run in _joined(_runs(text)):
+        ET.SubElement(kind, "words", frame | _style(run)).text = run.text
+
+
+def _joined(runs: tuple[TextRun, ...]) -> list[TextRun]:
+    """`runs` without their sizes: words in a measure state none."""
+    out: list[TextRun] = []
+    for run in runs:
+        plain = replace(run, size=0)
+        if out and replace(out[-1], text="") == replace(plain, text=""):
+            out[-1] = replace(plain, text=out[-1].text + run.text)
+        else:
+            out.append(plain)
+    return out
+
+
 def _direction_type(expression: Expression) -> ET.Element | None:
     """The `<direction-type>` a marking prints, or None where it prints nothing."""
     kind = ET.Element("direction-type")
@@ -1339,6 +1465,7 @@ def _direction_type(expression: Expression) -> ET.Element | None:
         # `<rehearsal>`, not `<words>`: the two are different elements and a
         # consumer treats them differently -- a rehearsal mark is a
         # navigation target, and players jump to it.
+        frame |= _style(expression)
         ET.SubElement(kind, "rehearsal", frame).text = expression.text
     elif expression.sign:
         ET.SubElement(kind, expression.sign)
@@ -1351,7 +1478,7 @@ def _direction_type(expression: Expression) -> ET.Element | None:
     elif expression.metronome is not None:
         _put_metronome(kind, expression.metronome)
     elif expression.text and prints_as_words(expression):
-        ET.SubElement(kind, "words", frame).text = expression.text
+        _put_words(kind, expression, frame)
     else:
         return None
     return kind
@@ -1365,8 +1492,11 @@ def _direction_offset(
     The file's position is where the mark was put by hand, a little beside the beat; rounding to
     the score's divisions brings most of them back on it. One at or past the end of the
     measure goes to the last note: an offset of the whole measure would be the next one's start.
+    That is what a change of sound with no words means there.
     """
     at = round(expression.offset * 4 * divisions)
+    if expression.program is not None and not expression.text:
+        return min(at, total) if total else at
     return at if at < total or not at else max(onsets, default=0)
 
 
@@ -1486,6 +1616,9 @@ def _append_lines(
         direction = ET.SubElement(
             element, "direction", placement="above" if line.above else "below"
         )
+        if line.text and line.role == "start":
+            words = ET.SubElement(direction, "direction-type")
+            ET.SubElement(words, "words").text = line.text
         kind = ET.SubElement(direction, "direction-type")
         mark = ET.SubElement(kind, "dashes" if line.plain else "bracket", type=line.role)
         mark.set("number", str(line.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))
@@ -1620,7 +1753,7 @@ def _append_jumps(element: ET.Element, jumps: list[Jump]) -> None:
         if jump.sign:
             ET.SubElement(kind, jump.sign)
         else:
-            ET.SubElement(kind, "words").text = jump.words
+            ET.SubElement(kind, "words", _style(jump)).text = jump.words
         if sound:
             ET.SubElement(direction, "sound", sound)
 
@@ -1684,6 +1817,8 @@ def _append_staff_body(
     _append_lines(element, measure, divisions, late=False, staff=staff)
     _append_octave_shifts(element, measure, divisions, late=False, staff=staff)
     clefs = list(measure.mid_clefs)
+    # A barline goes through the staff at its place, whichever voice it is written in.
+    barlines = {line.offset: line.style for line in measure.mid_barlines if staff in (None, 1)}
     for index, voice in enumerate(measure.voices):
         if index:
             # Voices are written in sequence, so the cursor must be rewound to the start of the
@@ -1700,6 +1835,9 @@ def _append_staff_body(
             # A clef change goes before the first note of the first voice at or after it.
             while not index and clefs and clefs[0].offset <= cursor:
                 _append_mid_clef(element, clefs.pop(0), staff)
+            if cursor in barlines:
+                barline = ET.SubElement(element, "barline", location="middle")
+                ET.SubElement(barline, "bar-style").text = barlines.pop(cursor)
             _append_event(element, event, voice, divisions, staff)
             cursor += event.duration
         while not index and clefs:
@@ -1846,7 +1984,7 @@ def _append_event(
     for harmony in event.harmonies:
         _append_harmony(element, harmony, staff)
     _append_expression_list(element, event.expressions, staff)
-    _append_sign_words(element, event, staff)
+    _append_sign_directions(element, event, staff)
     if event.is_rest:
         _append_note(element, event, voice, divisions, pitch=None, chord=False, staff=staff)
         return
@@ -1859,10 +1997,15 @@ def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = N
     if harmony.kind == "words":
         # A chord with no playback to name its quality: root letter and printed suffix, as words.
         accidental = {1: "#", -1: "b", 2: "##", -2: "bb"}.get(harmony.root_alter, "")
+        name = harmony.root_step.lower() if harmony.root_small else harmony.root_step
+        printed = name + accidental if harmony.root_shown else ""
+        if harmony.suffix_shown:
+            printed += harmony.text or ""
+        if not printed:
+            return
         direction = ET.SubElement(element, "direction", placement="above")
         words = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
-        letter = harmony.root_step + accidental if harmony.root_shown else ""
-        words.text = letter + (harmony.text or "")
+        words.text = printed
         _put_staff(direction, staff)
         return
     node = ET.SubElement(element, "harmony")
@@ -1871,17 +2014,26 @@ def _append_harmony(element: ET.Element, harmony: Harmony, staff: int | None = N
     step.text = harmony.root_step
     if not harmony.root_shown:
         step.set("text", "")  # MusicXML's way to say that the letter is not drawn
+    elif harmony.root_small:
+        step.set("text", harmony.root_step.lower())
     if harmony.root_alter:
         ET.SubElement(root, "root-alter").text = str(harmony.root_alter)
     kind = ET.SubElement(node, "kind")
     kind.text = harmony.kind
     # Chord text is the file's own spelling; only plain ASCII survives reading, so it is
     # offered as `text` and the semantic kind stays authoritative.
-    if harmony.text:
+    if not harmony.suffix_shown or (harmony.root_small and harmony.text == ""):
+        kind.set("text", "")  # only the letter is drawn
+    elif harmony.text:
         kind.set("text", harmony.text)
     if harmony.bass_step is not None:
         bass = ET.SubElement(node, "bass")
-        ET.SubElement(bass, "bass-step").text = harmony.bass_step
+        if harmony.bass_placed:
+            bass.set("arrangement", harmony.bass_placed)
+        bass_step = ET.SubElement(bass, "bass-step")
+        bass_step.text = harmony.bass_step
+        if harmony.bass_small:
+            bass_step.set("text", harmony.bass_step.lower())
         if harmony.bass_alter:
             ET.SubElement(bass, "bass-alter").text = str(harmony.bass_alter)
     for value, alter, role in harmony.degrees:
@@ -1898,16 +2050,31 @@ def _in_parentheses(event: Event) -> bool:
     return not event.is_rest and {"(", ")"} <= texts
 
 
-def _append_sign_words(element: ET.Element, event: Event, staff: int | None) -> None:
-    """The signs of a note that MusicXML has no element for, as words over or under it."""
+def _append_sign_directions(element: ET.Element, event: Event, staff: int | None) -> None:
+    """The signs of a note that MusicXML has no notation for, as directions at it: words, the
+    number of a rehearsal mark, an accordion register."""
     enclosed = _in_parentheses(event)
     for sign in event.signs:
-        if sign.kind != "words" or (enclosed and sign.text in ("(", ")")):
+        if sign.kind not in _SIGNS_AS_DIRECTIONS or (enclosed and sign.text in ("(", ")")):
             continue
         direction = ET.SubElement(element, "direction", placement=sign.placement or "above")
-        kind = ET.SubElement(direction, "direction-type")
-        ET.SubElement(kind, "words").text = sign.text
+        if sign.kind == "register":
+            _put_register(direction, sign.text)
+        else:
+            plain = not sign.type or (sign.kind == "rehearsal" and sign.type == "rectangle")
+            frame = {} if plain else {"enclosure": sign.type}
+            kind = ET.SubElement(direction, "direction-type")
+            ET.SubElement(kind, sign.kind, frame).text = sign.text
         _put_staff(direction, staff)
+
+
+_SIGNS_AS_DIRECTIONS = frozenset({"words", "rehearsal", "register"})
+
+
+def _put_register(direction: ET.Element, name: str) -> None:
+    """An accordion register by its SMuFL name. MuseScore 4.7 drops `<accordion-registration>`;
+    both together would say that the sign is printed twice."""
+    ET.SubElement(ET.SubElement(direction, "direction-type"), "symbol").text = name
 
 
 def _append_note(
@@ -1942,6 +2109,8 @@ def _append_note(
     silent = pitch is not None and pitch.silent
     if silent:
         ET.SubElement(note, "cue")
+    elif pitch is not None and pitch.velocity_change:
+        note.set("dynamics", str(pitch.velocity_change))  # `_set_loudness` adds what is in force
     if chord:
         ET.SubElement(note, "chord")
     if pitch is None:
@@ -2032,7 +2201,7 @@ def _append_note(
     wavy = () if chord else event.wavy_lines
     drawn_fermatas = () if chord else event.fermatas
     tuplets = () if chord else event.tuplets
-    signs = tuple(sign for sign in signs if sign.kind != "words")
+    signs = tuple(sign for sign in signs if sign.kind not in _SIGNS_AS_DIRECTIONS)
     drawn = (signs, slurs, ornaments, wavy, drawn_fermatas, tuplets)
     if tie_start or tie_end or arpeggio or slides or any(drawn):
         notations = ET.SubElement(note, "notations")
@@ -2166,7 +2335,7 @@ def _append_signs(
             if sign.name == "tremolo":
                 node.set("type", sign.type or "single")
                 node.text = sign.text
-            elif sign.name == "fingering":
+            elif sign.name in ("fingering", "breath-mark") and sign.text:
                 node.text = sign.text
             elif sign.type:
                 node.set("type", sign.type)

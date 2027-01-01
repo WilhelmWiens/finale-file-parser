@@ -7,10 +7,21 @@ from fractions import Fraction
 
 import pytest
 
+from finale_file_parser.enigma.document import (
+    DetailsPool,
+    EnigmaDocument,
+    EntriesPool,
+    OptionsPool,
+    OthersPool,
+    Pool,
+    Record,
+    TextsPool,
+)
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.tuplet import (
     EntryChain,
     Tuplet,
+    entry_chain,
     place_tuplets,
     sounded_durations,
 )
@@ -255,3 +266,39 @@ def test_an_unless_beamed_bracket_is_drawn_only_where_nothing_is_beamed() -> Non
     _apply_tuplet_brackets(cell)
     assert cell.events_by_layer[1][0].tuplets[0].bracket is True
     assert cell.events_by_layer[2][0].tuplets[0].bracket is None
+
+
+def _linked(links: dict[int, tuple[int, int]], ends: tuple[int, ...] = ()) -> EnigmaDocument:
+    """A document of entries with these (prev, next), and a frame ending at each of `ends`."""
+    records = tuple(
+        Record(
+            tag="entry",
+            attrs={"entnum": str(number), "prev": str(before), "next": str(after)},
+            text="",
+            fields={"dura": "1024"},
+        )
+        for number, (before, after) in links.items()
+    )
+    frames = tuple(
+        Record(tag="frameSpec", attrs={"cmper": str(end)}, text="", fields={"endEntry": str(end)})
+        for end in ends
+    )
+    return EnigmaDocument(
+        version="",
+        header=Pool(records=()),
+        mappings=Pool(records=()),
+        options=OptionsPool(records=()),
+        others=OthersPool(records=frames),
+        details=DetailsPool(records=()),
+        entries=EntriesPool(records=records),
+        texts=TextsPool(records=()),
+    )
+
+
+def test_an_entry_that_lost_its_prev_stays_behind_the_one_that_leads_to_it() -> None:
+    assert entry_chain(_linked({1: (9, 2), 2: (0, 3), 3: (2, 0)})).order == [1, 2, 3]
+
+
+def test_a_left_over_link_from_the_end_of_a_frame_does_not_move_another_chain() -> None:
+    links = {1: (0, 3), 2: (3, 0), 3: (1, 2), 4: (9, 5), 5: (4, 1)}
+    assert entry_chain(_linked(links, ends=(5, 2))).order == [1, 3, 2, 4, 5]

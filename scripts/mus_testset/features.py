@@ -9,6 +9,7 @@ at raw words, so they need no knowledge of what the converter does with them.
 
 from __future__ import annotations
 
+import re
 import struct
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -275,6 +276,17 @@ _add("text.page-number", "page number in a text", "^page(n), 0x95",
 _add("text.music-signs", "flat or sharp sign in a text", "^flat() ^sharp() 0x92",
      lambda f: any(c in f.text for c in (b"^flat", b"^sharp", b"^\x92")))  # fmt: skip
 
+
+def _styled(f: View) -> bool:
+    """Bold or italic: a command of the text pool, or the style of an expression's own words."""
+    if re.search(rb"\^efx\((?:bold|italic)\)|\^\x84\x01\x01\x01[\x02-\x08]", f.text):
+        return True
+    used = {n for n, shape in f.placed if not shape}
+    return f.number < 9 and any(w[1] & 3 for c, w in f.o("DT") if c in used)
+
+
+_add("text.styles", "bold or italic words", "^efx, ^\\x84; up to 2003 DT offset 2", _styled)
+
 # ---- measures
 
 for _bits, _name, _what in (
@@ -425,6 +437,7 @@ for _bit, _name, _what in (
     (0x20, "no-key", "key signature not printed"), (0x100, "name-hidden", "name not printed"),
     (0x200, "no-jumps", "text repeats not shown"), (0x400, "no-numbers", "no measure numbers"),
     (0x800, "no-common-marks", "marks for every staff not shown"),
+    (0x08, "no-clef", "clef not printed"), (0x80, "no-barlines", "barlines not printed"),
 ):  # fmt: skip
     _add(f"staff.{_name}", _what, f"IS offset 22 bit {_bit:#x}",
          lambda f, b=_bit: any(v & b for v in f.spec(11)))  # type: ignore[misc]  # fmt: skip
@@ -499,7 +512,7 @@ _add("note.double-altered", "double sharps or flats", "note word, low 4 bits 2 o
 for _layer in (2, 3, 4):
     _add(f"layer.{_layer}", f"music in layer {_layer}", "GF, in 3.x LL",
          lambda f, n=_layer: n in f.layer_use)  # type: ignore[misc]  # fmt: skip
-_add("layer.late", "a layer that starts inside the measure", "FR with two rows",
+_add("layer.late", "a pickup: frames that start inside the measure", "FR with two rows",
      lambda f: any(len(w) > 6 and (w[0] or w[1]) for _, w in f.o("FR")))  # fmt: skip
 _add("note.head", "changed noteheads", "CN offset 8, cn offset 6",
      lambda f: any(f.dcells("CN", 4)) or any(f.dcells("cn", 3)))  # fmt: skip
@@ -612,7 +625,7 @@ _add("lyric.verse", "verse", "ve", lambda f: "ve" in f.details)
 _add("lyric.chorus", "chorus", "ch", lambda f: "ch" in f.details)
 _add("lyric.section", "section", "se", lambda f: "se" in f.details)
 _add("lyric.several", "more than one verse", "ve number above 1",
-     lambda f: any(w[0] > 1 for _, w in f.d("ve")))  # fmt: skip
+     lambda f: any(n > 1 for n in f.dcells("ve", 0)))  # fmt: skip
 _add("lyric.extension", "word extension", "ve offset 8 above 0",
      lambda f: any(0 < _signed(w[4]) for w in f.sung))  # fmt: skip
 _add("lyric.elision", "two syllables on one note", "0xA0 in the lyric text",
@@ -634,6 +647,36 @@ _add("chord.altered", "root outside the key", "CH offset 0 bits 8-11",
      lambda f: any(w[0] & 0x0F00 for w in _chords(f)))  # fmt: skip
 _add("chord.not-shown", "chord whose letter is not drawn", "CH offset 0 without 0x40",
      lambda f: any(not w[0] & 0x40 for w in _chords(f)))  # fmt: skip
+
+_add("chord.small", "chord with a small letter", "CH offset 0 or 2 bit 0x8000",
+     lambda f: any((w[0] | w[1]) & 0x8000 for w in _chords(f)))  # fmt: skip
+_add("chord.bare", "chord whose suffix is not printed", "CH offset 0 without 0x2000, from 3.7",
+     lambda f: f.number > 1 and any(w[2] and not w[0] & 0x2000 for w in _chords(f)))  # fmt: skip
+_add("chord.bass-stacked", "bass under a line or at a slant", "CH offset 2 bit 0x80 or 0x4000",
+     lambda f: any(w[1] & 0x4080 and w[1] & 0x40 for w in _chords(f)))  # fmt: skip
+
+_LINE_DRAWING = {"so", "rm", "rl", "st", "lw", "sd", "sr", "er", "gr", "go"}
+
+
+def _drawn_lines(f: View) -> bool:
+    """A shape expression in the score that is nothing but straight lines."""
+    shapes = dict(f.o("SD"))
+    lists = dict(f.o("sL"))
+    frames = dict(f.o("DO"))
+    for number in {n for n, shape in f.placed if shape}:
+        definition = shapes.get(frames.get(number, (0,))[0], (0,))
+        codes = {
+            bytes((w >> 8, w & 255)).decode("latin-1")
+            for w in lists.get(definition[0], ())[::2]
+            if w
+        }
+        if "rl" in codes and codes <= _LINE_DRAWING:
+            return True
+    return False
+
+
+_add("mark.drawn-lines", "a sign drawn with lines as expression", "DO, SD, sL of lines only",
+     _drawn_lines)  # fmt: skip
 
 # ---- page and playback
 

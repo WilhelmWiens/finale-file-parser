@@ -4,6 +4,8 @@ python -m mus_testset build DIR [NAME ...]   DIR/<case>/<case>_<release>.mus and
 python -m mus_testset list                   cases and the releases they exist for
 python -m mus_testset check [NAME ...]       convert them and print what is not as the cases say
 python -m mus_testset check-notepad DIR      the same for NotePad's exports of a build, in DIR
+python -m mus_testset catalogue JSON [LIST]  bring the cases of `mus-features.json` up to date and,
+                                             with a LIST of real files (one path a line), its counts
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import sys
 from pathlib import Path
 
 from .cases import CASES, make
+from .catalogue import catalogue
 from .check import KNOWN, KNOWN_NOTEPAD, converted, report
 from .observe import observe
 
@@ -61,6 +64,8 @@ def main(arguments: list[str]) -> int:
             return _check(names)
         case ["check-notepad", folder]:
             return _check_notepad(Path(folder))
+        case ["catalogue", target, *lists]:
+            catalogue(Path(target), Path(lists[0]) if lists else None)
         case ["list"]:
             for case in CASES.values():
                 print(f"{case.name:20} {' '.join(case.releases)}")

@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
-from finale_file_parser.ir import Layout, PageGeometry, PageText, SystemGeometry
+from finale_file_parser.ir import Layout, PageGeometry, PageText, SystemGeometry, TextRun
 
 __all__ = [
     "folded_bars",
@@ -480,6 +480,20 @@ def _systems_per_page(
     return max(count, 1)
 
 
+def _runs(records: object) -> tuple[TextRun, ...]:
+    return tuple(
+        TextRun(
+            text=r.text,
+            bold=bool(_int(r, "bold")),
+            italic=bool(_int(r, "italic")),
+            underline=bool(_int(r, "underline")),
+            size=_int(r, "size"),
+        )
+        for r in (records if isinstance(records, tuple) else ())
+        if isinstance(r, Record)
+    )
+
+
 def read_layout(document: EnigmaDocument) -> Layout | None:
     """The document's layout, or None when it records none."""
     page = _page(document)
@@ -497,6 +511,10 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
             parity=_int(r, "parity"),
             bottom=bool(_int(r, "bottom")),
             baseline=bool(_int(r, "baseline")),
+            bold=bool(_int(r, "bold")),
+            italic=bool(_int(r, "italic")),
+            underline=bool(_int(r, "underline")),
+            runs=_runs(r.fields.get("runs")),
         )
         for r in document.others.of_tag("pageCredit")
     )
