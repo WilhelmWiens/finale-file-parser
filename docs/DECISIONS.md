@@ -10,6 +10,27 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2027-01-01 — DECIDED: endings tell how often a repeat is played, and every ending has its pass
+
+Replaces the `times` rule of 2026-12-30 (jumps and endings) and widens the one of 2026-12-31 (printed numbers).
+
+- **Why:** MuseScore 4.7.5 counts the passes by `times` alone. With `1., 2. | 3.` and no `times` it plays two passes and stops before
+  the third ending, and an ending right behind a repeat with the number 1 is never played. Found with one note per bar and the MIDI
+  export, on made patterns and on the repeats of 64 real files, one for each pattern.
+- **`times`** is the pass the next ending is for, less the other backward repeats of the same section. Without an ending behind it: Finale's
+  number (`BR`) where it is over 2, else one more than the passes of an ending for several. `BR` agrees where it was filled in (`1,2` has
+  3, `1,2,3` has 4); in most files it was left at 2.
+- **Numbers:** the printed text wins over the pass list (2310, 2442, 2860, 4944 store other numbers than they print, and only the printed
+  ones fit the repeats), unless the list has the same and more. An ending with the 1 of a new one and no number in its text is the pass
+  after the repeat in front of it (`Schluss`), or goes on with the one it touches.
+- **Differs from NotePad 2012**, which writes the lists as they are stored and no `times` beside endings. The drawn text stays the same.
+- Left: endings reached by a jump only, and `1. | 3.` with one repeat (5303, 5322).
+
+## 2027-01-01 — DECIDED: the level line with a bent end is vibrato, written as a line with a word
+
+The owner of the files reads it so (spec 7.4.4); the file has neither name nor playback for it. `<bracket>` with a hook and "vibr." reaches
+MuseScore 4.7.5 as one line with its text. `<wavy-line>` becomes a trill there and sounds as one; `<other-technical>` loses the length.
+
 ## 2027-01-01 — DECIDED: staff styles hide notes and transpose whole staves, no more
 
 `Sy` puts a staff style on a run of bars (spec 7.12). Blank notation becomes `print-object="no"`; the notes sound on. A transposition is

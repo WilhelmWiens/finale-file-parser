@@ -524,7 +524,7 @@ class DrawnHairpin:
     """A hairpin that is a drawing. Its ends are lengths on the page from where it is attached."""
 
     kind: str
-    """``crescendo`` or ``diminuendo``."""
+    """``crescendo`` or ``diminuendo``; ``vibrato`` for a level line whose right end bends down."""
 
     left: int
     right: int
@@ -715,6 +715,9 @@ class LineEnd:
 
     above: bool = True
     """Whether the line stands over the staff's middle line."""
+
+    text: str = ""
+    """Words at the start of the line."""
 
 
 @dataclass(frozen=True)

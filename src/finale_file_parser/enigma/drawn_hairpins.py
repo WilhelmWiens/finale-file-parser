@@ -7,6 +7,9 @@ diminuendo, at the left a crescendo. The playback curve of the expression agrees
 
 The drawing says how far the hairpin reaches to both sides of the place the expression has. That is
 a length on the page (EVPU), so the ends in the music follow from the widths of the measures.
+
+A level line whose right end bends down is read the same way (spec 7.4.4): vibrato in accordion
+parts.
 """
 
 from __future__ import annotations
@@ -15,9 +18,10 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from fractions import Fraction
 
-from finale_file_parser.ir import DrawnHairpin, Expression, Measure, Part, Wedge
+from finale_file_parser.enigma.drawing import read_drawing
+from finale_file_parser.ir import DrawnHairpin, Expression, LineEnd, Measure, Part, Wedge
 
-__all__ = ["MeasurePage", "drawn_hairpin", "with_drawn_hairpins"]
+__all__ = ["MeasurePage", "drawn_hairpin", "drawn_vibrato", "with_drawn_hairpins"]
 
 _START, _MOVE, _LINE, _DONE = "so", "rm", "rl", "st"
 _SCALE_AT = 6
@@ -67,6 +71,29 @@ def drawn_hairpin(shape: Iterable[tuple[str, Sequence[int]]]) -> DrawnHairpin | 
         return None
     ends = sorted((tip, tip + max(first, second, key=abs)))
     return DrawnHairpin("crescendo" if first > 0 else "diminuendo", round(ends[0]), round(ends[1]))
+
+
+VIBRATO = "vibrato"
+_VIBRATO_TEXT = "vibr."
+_LEVEL = 3
+_LINE_FROM = 100
+_BEND = (10, 45)
+"""EVPU: the line seen is 144 long, its bent end 23 across and 20 down."""
+
+
+def drawn_vibrato(shape: Iterable[tuple[str, Sequence[int]]]) -> DrawnHairpin | None:
+    """The level line with a right end that bends down, None for any other drawing."""
+    drawing = read_drawing(shape)
+    if drawing.other or drawing.rectangles or drawing.ellipses or len(drawing.lines) != 2:  # noqa: PLR2004
+        return None
+    line, bend = sorted(drawing.lines, key=lambda each: -each.across)
+    near, far = _BEND
+    joined = abs(line.x + line.across - bend.x) <= _LEVEL and abs(line.y - bend.y) <= _LEVEL
+    if line.across < _LINE_FROM or abs(line.up) > _LEVEL or not joined:
+        return None
+    if not (near <= bend.across <= far and near <= -bend.up <= far):
+        return None
+    return DrawnHairpin(VIBRATO, round(line.x), round(bend.x + bend.across))
 
 
 _OTHER_DRAWING = frozenset({"re", "el", "dc", "cd", "cv", "sg", "fs"})
@@ -120,7 +147,8 @@ def with_drawn_hairpins(part: Part, spaces: dict[int, int]) -> Part:
     }
     measures = [_without_marks(measure) for measure in part.measures]
     taken = _wedge_spans(part.measures)
-    for start, end, kind in sorted(found):
+    _put_lines(measures, sorted((a, b) for a, b, kind in found if kind == VIBRATO))
+    for start, end, kind in sorted(each for each in found if each[2] != VIBRATO):
         if any(kind == other and start < b and a < end for a, b, other, _ in taken):
             continue
         # A number is busy until the end of the measure its hairpin stops in, as in `hairpins`.
@@ -131,6 +159,18 @@ def with_drawn_hairpins(part: Part, spaces: dict[int, int]) -> Part:
             wedges = (*measures[at].wedges, Wedge(role, number, offset))
             measures[at] = replace(measures[at], wedges=wedges)
     return replace(part, measures=tuple(measures))
+
+
+def _put_lines(measures: list[Measure], spans: Sequence[tuple[Place, Place]]) -> None:
+    for start, end in spans:
+        busy = {line.number for at in range(start[0], end[0] + 1) for line in measures[at].lines}
+        number = next(n for n in range(1, len(busy) + 2) if n not in busy)
+        for (at, offset), role, hook, text in (
+            (start, "start", "", _VIBRATO_TEXT),
+            (end, "stop", "down", ""),
+        ):
+            line = LineEnd(role, number, offset, hook=hook, text=text)
+            measures[at] = replace(measures[at], lines=(*measures[at].lines, line))
 
 
 def _marks(measure: Measure) -> list[tuple[DrawnHairpin, Fraction]]:

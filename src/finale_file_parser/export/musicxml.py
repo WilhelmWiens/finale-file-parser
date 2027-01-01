@@ -1616,6 +1616,9 @@ def _append_lines(
         direction = ET.SubElement(
             element, "direction", placement="above" if line.above else "below"
         )
+        if line.text and line.role == "start":
+            words = ET.SubElement(direction, "direction-type")
+            ET.SubElement(words, "words").text = line.text
         kind = ET.SubElement(direction, "direction-type")
         mark = ET.SubElement(kind, "dashes" if line.plain else "bracket", type=line.role)
         mark.set("number", str(line.number + (_LOWER_NUMBER_BASE if staff == 2 else 0)))

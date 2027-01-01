@@ -65,7 +65,7 @@ from finale_file_parser.enigma.document import (
     field_int,
 )
 from finale_file_parser.enigma.drawn_endings import drawn_bracket
-from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin
+from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin, drawn_vibrato
 from finale_file_parser.enigma.drawn_labels import drawn_label
 from finale_file_parser.enigma.drawn_registers import drawn_register
 from finale_file_parser.enigma.drawn_signs import drawn_sign
@@ -3200,7 +3200,7 @@ def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRe
         if label is not None:
             fields["drawnText"], fields["drawnFrame"] = label.text, label.frame
             fields["drawnStyle"] = str(label.style)
-        found = drawn_hairpin(drawing)
+        found = drawn_hairpin(drawing) or drawn_vibrato(drawing)
         if found is not None:
             fields["hairpin"] = found.kind
             fields["hairpinLeft"], fields["hairpinRight"] = str(found.left), str(found.right)

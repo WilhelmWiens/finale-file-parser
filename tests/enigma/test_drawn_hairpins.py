@@ -7,8 +7,21 @@ from fractions import Fraction
 
 import pytest
 
-from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin, with_drawn_hairpins
-from finale_file_parser.ir import DrawnHairpin, Event, Expression, Measure, Part, Voice, Wedge
+from finale_file_parser.enigma.drawn_hairpins import (
+    drawn_hairpin,
+    drawn_vibrato,
+    with_drawn_hairpins,
+)
+from finale_file_parser.ir import (
+    DrawnHairpin,
+    Event,
+    Expression,
+    LineEnd,
+    Measure,
+    Part,
+    Voice,
+    Wedge,
+)
 
 QUARTER = Fraction(1, 4)
 Shape = list[tuple[str, tuple[int, ...]]]
@@ -124,3 +137,36 @@ def test_a_hairpin_on_a_note_starts_from_the_note() -> None:
     events = (voice.events[0], second, *voice.events[2:])
     measure = replace(measure, voices=(replace(voice, events=events),))
     assert _wedges(measure) == [(1, "crescendo", QUARTER), (1, "stop", 3 * QUARTER)]
+
+
+def test_a_level_line_with_a_bent_end_is_vibrato() -> None:
+    line = _object(-8, 18, 1000, (144, 0), (23, -20))
+    assert drawn_hairpin(line) is None
+    assert drawn_vibrato(line) == DrawnHairpin("vibrato", -8, 159)
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ((144, 0),),
+        ((144, 0), (0, -36)),
+        ((144, 0), (23, 20)),
+        ((-144, 0), (-23, -31)),
+        ((60, 0), (23, -20)),
+        ((144, 0), (23, -20), (30, 0)),
+    ],
+    ids=["level only", "upright end", "bends up", "bends left", "short", "goes on"],
+)
+def test_other_level_lines_are_no_vibrato(lines: tuple[tuple[int, int], ...]) -> None:
+    assert drawn_vibrato(_object(0, 0, 1000, *lines)) is None
+
+
+def test_vibrato_is_a_line_with_a_word() -> None:
+    part = with_drawn_hairpins(
+        Part(id="P1", name="", measures=(_measure(1, _mark("vibrato", 0, 150)),)), {}
+    )
+    assert not part.measures[0].wedges
+    start, stop = part.measures[0].lines
+    assert start == LineEnd("start", 1, Fraction(0), text="vibr.")
+    assert (stop.role, stop.number, stop.hook, stop.text) == ("stop", 1, "down", "")
+    assert stop.offset > 0

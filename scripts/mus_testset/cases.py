@@ -424,6 +424,17 @@ def drawn_hairpins(s: Sheet) -> None:
     s.expect("wedge", "m1.s1@0 crescendo", "m1.s1@2 stop", "m2.s1@1 diminuendo", "m2.s1@3 stop")
 
 
+@case(measures=2)
+def drawn_vibrato(s: Sheet) -> None:
+    """Finale's own shape 18, a level line with a bent right end: vibrato over accordion parts."""
+    for measure in (1, 2):
+        s.play(1, measure, "C5:4 D5:4 E5:4 F5:4")
+    s.drawn_lines(41, (144, 0), (23, -20))
+    s.drawn_mark((1, 2, 1024), 41)
+    s.expect("words", "m2.s1@1 vibr.")
+    s.expect("bracket", "m2.s1@1 start solid none", "m2.s1@2 stop down")
+
+
 @case(measures=3)
 def drawn_texts(s: Sheet) -> None:
     """Characters that are drawings: a number in a frame is a rehearsal mark, a word is words."""
@@ -574,7 +585,7 @@ def text_styles(s: Sheet) -> None:
     s.piece.other("RS", 1, 0, 0, 1, 12, 2, 0)
     s.piece.other("RU", 2, 0, 0, 0, 1, 0, 0)
     if s.release.number == 1:
-        s.piece.other("HS", 1, 0, 0, 0x0C01, 3, 0, s.piece.pair(0x82, 0))
+        s.piece.other("HS", 1, 0, 100, 0x0C01, 3, 0, s.piece.pair(0x82, 0))
         s.piece.other("HT", 1, text=b"Seitentext".ljust(48, b"\0"))
     else:
         s.piece.block(1, "Seitentext", style=3)
@@ -1297,6 +1308,27 @@ def repeat_counts(s: Sheet) -> None:
              "m7 repeat backward times 3")  # fmt: skip
     s.expect("ending", "m2 start 1 '1.'", "m3 stop 1", "m4 start 2 '2.'")
     s.expect("ending", "m4 stop 2" if s.release.number < 5 else "m4 discontinue 2")
+
+
+@case(measures=8)
+def verse_endings(s: Sheet) -> None:
+    """Endings for three verses whose pass lists and number of passes nobody filled in, and a last
+    ending that only its text names."""
+    for measure in range(1, 9):
+        s.play(1, measure, "C5:1")
+    trigger = 0 if s.release.number < 5 else 0x0400
+    for first, closing in ((1, 3), (5, 7)):
+        s.piece.turn_on("MS", first, 10, 0x08)
+        _backward(s, closing)
+    for measure, text in ((3, b"1.+2."), (4, b"3."), (7, b"1."), (8, b"Schluss")):
+        s.piece.other("ES", measure, 0, 0, 24, 0, 0, trigger, 0, 0, 24, 0, 0, 0)
+        s.piece.other("EE", measure, 1, 0, 0, 0, 0, 0)
+        s.piece.other("ET", measure, text=text.ljust(12, b"\0"))
+    s.expect("bar", "m1 repeat forward", "m3 repeat backward times 3")
+    s.expect("bar", "m5 repeat forward", "m7 repeat backward")
+    last = "stop" if s.release.number < 5 else "discontinue"
+    s.expect("ending", "m3 start 1,2 '1.+2.'", "m3 stop 1,2", "m4 start 3 '3.'", f"m4 {last} 3")
+    s.expect("ending", "m7 start 1 '1.'", "m7 stop 1", "m8 start 2 'Schluss'", f"m8 {last} 2")
 
 
 @case(since=5, measures=4)

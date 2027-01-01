@@ -785,9 +785,14 @@ All seen in NotePad 2012, which draws them and exports none. Sizes in EVPU after
 
 MuseScore 4.7.5 reads `<barline location="middle">` with `light-light` and draws it there.
 
-Not exported: two or three parallel lines 88 x 25 between the systems (dividers, layout); a level line
-of 144 with a slanted end 23 x -20, 16 marks in two parts and their two scores (33 files have it), over the start of a phrase in accordion
-parts, one to a half measure long, with no text beside it (not known); one upright line as
+**Vibrato.** A level line of 144 whose right end bends down, 23 x -20. It is shape 18 (expression 15) of the library Finale puts into
+nearly every file (7,048), next to the same line mirrored and one with an upright end; it has no playback and no name. 33 files of
+four pieces use it, 120 marks; each part file keeps the marks of its score, and only the accordion shows them (16 marks). It
+stands over the start of a phrase, with no text. The owner of these files reads it as vibrato or something like it; nothing in the file says so, and no
+published list of accordion signs seen has it. Exported as a `<bracket>` with a hook down and the word "vibr.", from the widths of the
+measures like a hairpin. Not as `<wavy-line>`: MuseScore 4.7.5 makes a trill of that and plays it.
+
+Not exported: two or three parallel lines 88 x 25 between the systems (dividers, layout); one upright line as
 high as the staff (2 files, not known).
 
 #### 7.4.5 Accordion registers
@@ -1131,8 +1136,13 @@ its right end is at the barline (offset 18 below 30).
 
 **Pass numbers of endings.** `EE` holds 1 in every ending whose passes nobody set: of the about
 1,550 endings whose text is a number other than what `EE` says, about 1,520 have `EE` 1 (1,074 of them print "2.", in 883 files).
-NotePad writes the 1. Read the text (`ET`) where it is nothing but numbers and `EE` is 1 or
-missing: a player that follows `EE` never reaches such a second ending.
+NotePad writes the 1. Read the text (`ET`) where it is nothing but numbers, also where `EE` has others (2310, 2442, 2860, 4944: only the
+text fits the repeats), unless `EE` has the same and more. With 1 in `EE` and no number in the text, an ending behind a repeat is the
+next pass, and one that touches the ending before it goes on with that.
+
+**Number of passes.** `BR` holds 2 in most repeats, also where endings for three or four passes follow. Where it was filled in it is one
+more than the passes of the ending (`1,2` has 3, `1,2,3` has 4). A player needs the pass of the next ending, less the other
+backward repeats of the section.
 
 ### 7.11 Values a reader does not need and NotePad does
 

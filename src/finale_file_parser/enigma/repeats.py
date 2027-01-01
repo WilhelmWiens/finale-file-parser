@@ -112,17 +112,13 @@ def repeats_for(document: EnigmaDocument) -> Repeats:
         and (measure := field_int(record.attrs.get("cmper"))) is not None
     }
     shown: dict[int, frozenset[int]] = {}
-    counted: set[int] = set()
-    for start, stop, numbers in _endings(document, flags):
+    endings = _numbered(_endings(document, flags), details, flags, passes)
+    for start, stop, numbers in endings:
         fields = details[start].fields
-        text = str(fields["text"]) if "text" in fields else None
-        if numbers in _UNSET_PASSES:
-            numbers = _printed_passes(text or "") or numbers
+        text = _text(details[start])
         out.setdefault(start, []).append(Ending(numbers=numbers, type="start", text=text))
         if "staves" in fields:
             shown[start] = frozenset(int(staff) for staff in str(fields["staves"]).split())
-        # The endings say which pass is which: no `times` at a repeat inside or before one.
-        counted.update((start - 1, *range(start, stop + 1)))
         # A bracket closes with a downward hook only where the music actually
         # repeats there; the last ending of a set just stops being drawn, which
         # MusicXML spells "discontinue".
@@ -136,15 +132,96 @@ def repeats_for(document: EnigmaDocument) -> Repeats:
             measure: MeasureRepeats(
                 forward=flags.get(measure, _NO_FLAGS).forward,
                 backward=flags.get(measure, _NO_FLAGS).backward,
-                passes=DEFAULT_PASSES
-                if measure in counted
-                else passes.get(measure, DEFAULT_PASSES),
+                passes=_total_passes(measure, endings, flags, passes),
                 endings=tuple(out.get(measure, ())),
                 ending_staves=shown.get(measure),
             )
             for measure in sorted(measures)
         }
     )
+
+
+_Bracket = tuple[int, int, tuple[int, ...]]
+"""First measure, last measure and pass numbers of an ending."""
+
+
+def _text(record: Record) -> str | None:
+    return str(record.fields["text"]) if "text" in record.fields else None
+
+
+def _numbered(
+    brackets: list[_Bracket],
+    details: dict[int, Record],
+    flags: dict[int, _Flags],
+    counts: dict[int, int],
+) -> list[_Bracket]:
+    """The brackets with the passes they stand for.
+
+    The printed text says it before the pass list, which was often not filled in, or wrongly:
+    `1.+2.` with the list 3, and `3.` with the list 1 behind it. A list that has the printed
+    numbers and more stays. Where the text has no number and the list is unset, a bracket that
+    goes on right behind another continues it, and the first one behind a repeat that is taken on
+    pass 1 is the pass after: the last, where the repeat has no bracket. MuseScore 4.7.5 would
+    never play that ending with the 1 it has in the file.
+    """
+    out: list[_Bracket] = []
+    for start, stop, stored in brackets:
+        text = _text(details[start]) or ""
+        printed = _printed_passes(text)
+        numbers = stored if set(printed) < set(stored) else printed or stored
+        if numbers == (1,) and not printed:
+            _, end, before = out[-1] if out else (0, 0, ())
+            begin = _section(flags, start - 1)
+            if end < begin and _repeats(flags, begin, start - 1) == [start - 1]:
+                numbers = (counts.get(start - 1, DEFAULT_PASSES),)
+            elif 1 in before and _repeats(flags, end, start - 1) == [start - 1]:
+                numbers = (max(before) + 1,)
+            elif before and end == start - 1 and not text.strip() and not _repeats(flags, end, end):
+                numbers = before
+        out.append((start, stop, numbers))
+    return out
+
+
+def _section(flags: dict[int, _Flags], measure: int) -> int:
+    """The measure a backward repeat of `measure` jumps to."""
+    return next((m for m in range(measure, 0, -1) if flags.get(m, _NO_FLAGS).forward), 1)
+
+
+def _repeats(flags: dict[int, _Flags], first: int, last: int) -> list[int]:
+    """The measures from `first` to `last` with a backward repeat."""
+    return [m for m in range(first, last + 1) if flags.get(m, _NO_FLAGS).backward]
+
+
+def _total_passes(
+    measure: int, brackets: list[_Bracket], flags: dict[int, _Flags], stored: dict[int, int]
+) -> int:
+    """How often the music before the backward repeat of `measure` is played.
+
+    The next ending says which pass it is for, so the repeats before it jump back one time less;
+    other repeats of the same section did some of that already. Without an ending behind it, one
+    for several passes jumps back after each of them, and there is one pass more. Finale's own
+    number agrees where it was filled in (`1,2` has 3, `1,2,3` has 4), and is 2 where nobody did.
+    It is needed: MuseScore 4.7.5 counts by this number alone, and without it stops before the
+    third ending.
+    """
+    if not flags.get(measure, _NO_FLAGS).backward:
+        return DEFAULT_PASSES
+    count = stored.get(measure, DEFAULT_PASSES)
+    behind = next((b for b in brackets if b[0] > measure), None)
+    if behind is not None and behind[2] and min(behind[2]) > 1:
+        between = range(measure + 1, behind[0])
+        if not any(
+            flags.get(m, _NO_FLAGS).backward or flags.get(m, _NO_FLAGS).forward for m in between
+        ):
+            earlier = len(_repeats(flags, _section(flags, measure), measure - 1))
+            return max(DEFAULT_PASSES, min(behind[2]) - earlier)
+    inside = next((b for b in brackets if b[0] <= measure <= b[1]), None)
+    if inside is None or count > DEFAULT_PASSES:
+        return count
+    start, stop, numbers = inside
+    if len(_repeats(flags, start, stop)) > 1 or len(set(numbers)) < 2:  # noqa: PLR2004
+        return DEFAULT_PASSES
+    return len(set(numbers)) + 1
 
 
 @dataclass(frozen=True)
