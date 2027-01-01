@@ -27,6 +27,7 @@ START = ("so", (0, 0, 0, 0, 0, 0, 500, 1000, 0, 0, 0))
         ([(64, -8), (-64, -8)], "accent"),
         ([(64, -8), (-64, -8), (66, 0)], "accent-tenuto"),
         ([(176, 25), (176, 26), (180, 26)], ""),  # between two systems
+        ([(0, -92), (20, 0), (0, 92)], ""),  # joined: no two single lines
         ([], ""),
     ],
 )
@@ -57,6 +58,37 @@ def _found(part: Part) -> list[list[str]]:
     (measure,) = with_drawn_signs(part).measures
     assert measure.expressions == ()
     return [[sign.name for sign in event.signs] for event in measure.voices[0].events]
+
+
+def _upright(x: int, height: int) -> list[tuple[str, tuple[int, ...]]]:
+    return [("so", (x, 46, 0, 0, 0, 0, 1000, 1000, 0, 0, 0)), ("rl", (0, height)), ("st", ())]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "name"),
+    [
+        ((-4, -90), (15, -92), "double-barline"),
+        ((-4, -90), (-4, -92), ""),  # one line twice
+        ((-4, -90), (80, -92), ""),  # too far apart
+        ((-4, -18), (15, -18), ""),  # too short
+    ],
+)
+def test_two_upright_lines_through_the_staff(
+    first: tuple[int, int], second: tuple[int, int], name: str
+) -> None:
+    assert drawn_sign([*_upright(*first), *_upright(*second)]) == name
+
+
+def test_a_double_barline_stands_before_the_next_note_inside_the_measure() -> None:
+    def found(place: Fraction) -> tuple[tuple[Fraction, str], ...]:
+        (measure,) = with_drawn_signs(_part(("double-barline", place))).measures
+        assert measure.expressions == ()
+        return measure.mid_barlines
+
+    assert found(Fraction(3, 8)) == ((Fraction(1, 2), "light-light"),)
+    assert found(Fraction(3, 4)) == ((Fraction(3, 4), "light-light"),)
+    assert found(Fraction(7, 8)) == ()
+    assert found(Fraction(0)) == ()
 
 
 def test_a_breath_belongs_to_the_note_before_it() -> None:

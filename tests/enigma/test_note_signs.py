@@ -14,7 +14,12 @@ from finale_file_parser.enigma.document import (
     Record,
     TextsPool,
 )
-from finale_file_parser.enigma.note_signs import note_signs_by_entry
+from finale_file_parser.enigma.note_signs import (
+    _Definition,
+    _signs,
+    _Stem,
+    note_signs_by_entry,
+)
 from finale_file_parser.enigma.to_ir import _stem
 from finale_file_parser.ir import Sign
 
@@ -173,3 +178,23 @@ def test_the_drawn_stem_counts_not_the_stored_bit() -> None:
     doc = document(46, side=NOTEHEAD, entry=("upStem",))
     assert note_signs_by_entry(doc)[7][0].placement == "below"
     assert note_signs_by_entry(doc, {7: False})[7][0].placement == "above"
+
+
+@pytest.mark.parametrize(
+    ("drawing", "expected"),
+    [
+        ("rectangle:12", Sign("rehearsal", "rehearsal", type="rectangle", text="12")),
+        ("circle:3", Sign("rehearsal", "rehearsal", type="circle", text="3")),
+        ("rectangle:a2", Sign("words", "words", type="rectangle", text="a2")),
+        ("register:accdnRH3RanksOboe", Sign("register", "register", text="accdnRH3RanksOboe")),
+        ("character:217", Sign("ornament", "trill-mark", placement="above")),
+        ("character:62", None),
+        ("", None),
+    ],
+)
+def test_the_shape_of_an_articulation_says_what_it_is(drawing: str, expected: Sign | None) -> None:
+    definition = _Definition(
+        main=9, alt=9, flags=2, play=6, text_font=False, drawings=(drawing, drawing)
+    )
+    found = _signs(definition, _Stem(up=True, rest=False), 0)
+    assert found == ([expected] if expected else [])

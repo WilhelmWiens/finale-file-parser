@@ -64,8 +64,10 @@ from finale_file_parser.enigma.document import (
     TextsPool,
     field_int,
 )
+from finale_file_parser.enigma.drawn_endings import drawn_bracket
 from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin
 from finale_file_parser.enigma.drawn_labels import drawn_label
+from finale_file_parser.enigma.drawn_registers import drawn_register
 from finale_file_parser.enigma.drawn_signs import drawn_sign
 from finale_file_parser.enigma.drum_staves import drum_records, has_one_line
 from finale_file_parser.enigma.metronome import parse_metronome
@@ -928,8 +930,8 @@ def _text_shape_articulations(rows: MusRows, fallback: str) -> dict[int, str]:
             continue
         raw = bytes(word)
         if font is not None and charsets.get(font) == _CHARSET_CYRILLIC:
-            # NotePad draws a character above 0x7F of such a font as `0` (`\xe0` + `2`: `02`).
-            text = "".join(chr(b) if b < 0x80 else "0" for b in raw)  # noqa: PLR2004
+            # NotePad 2012 shows such a letter as `0`: `02` for `\u0430` + `2`, both players.
+            text = raw.decode("cp1251", "replace")
         else:
             text = _decode(raw, fallback)
         if text.strip() and all(c.isprintable() for c in text):
@@ -3183,6 +3185,12 @@ def _expression_definition(rows: MusRows, tag: str, cmper: int, record: MusRowRe
             fields["hairpinLeft"], fields["hairpinRight"] = str(found.left), str(found.right)
         elif label is None:
             fields["drawnSign"] = drawn_sign(drawing)
+            fields["register"] = drawn_register(drawing)
+            bracket = drawn_bracket(drawing)
+            if bracket is not None:
+                fields["bracketLeft"] = str(bracket.left)
+                fields["bracketRight"] = str(bracket.right)
+                fields["bracketEnds"] = "[" * bracket.opens + "]" * bracket.closes
     return Record(tag=tag, attrs={"cmper": str(cmper)}, text="", fields=fields)
 
 
@@ -3310,8 +3318,29 @@ def _rows_artic_def(
             shape = _u16(payload, at, order)
             drawing = _shape_drawing(rows, shape) if shape else []
             if drawing:
-                fields[name] = drawn_sign(drawing)
+                fields[name] = _artic_drawing(rows, drawing)
     return fields
+
+
+def _artic_drawing(rows: MusRows, drawing: list[tuple[str, tuple[int, ...]]]) -> str:
+    """What the shape of an articulation draws, as `enigma.note_signs` reads it: a sign drawn with
+    lines, or `kind:text` for a framed number, an accordion register or a music-font character."""
+    label = drawn_label(drawing, lambda font, raw: _cyrillic(rows, font, raw))
+    if label is not None:
+        return f"{label.frame}:{label.text}" if label.frame else ""
+    register = drawn_register(drawing)
+    if register:
+        return f"register:{register}"
+    fonts = [data[0] for code, data in drawing if code == "sf" and data]
+    characters = [data[0] & 0xFF for code, data in drawing if code == "dc" and data]
+    if len(characters) == 1 and {code for code, _ in drawing} <= _ONE_CHARACTER:
+        name = _font_names(rows).get(fonts[-1], "") if fonts and fonts[-1] else ""
+        # Font 0 is the document's music font.
+        return f"character:{characters[0]}" if not name or is_symbol_font_name(name) else ""
+    return drawn_sign(drawing)
+
+
+_ONE_CHARACTER = frozenset({"so", "sf", "dc", "st", "rm", "lw", "sr", "er", "gr", "go"})
 
 
 def _rows_articulations(rows: MusRows) -> list[Record]:
