@@ -184,6 +184,10 @@ resolve the id against. That is why the description is the primary signal -- a
 """
 
 
+_PROGRAM_CHANGE = "programChange"
+"""A change of sound of the MIDI tool (`.mus` `ME`), printed nowhere."""
+
+
 def expressions_by_measure(
     document: EnigmaDocument,
     placed_staves: set[int] | None = None,
@@ -241,6 +245,14 @@ def expressions_by_measure(
         category = categories.get(field_int(definition.fields.get("categoryID")), "")
         for item in _expressions(definition, found, label, category):
             out.setdefault((staff, measure), []).append(_placed(item, record))
+    for record in document.details.of_tag(_PROGRAM_CHANGE):
+        staff = field_int(record.attrs.get("cmper1"))
+        measure = field_int(record.attrs.get("cmper2"))
+        if staff is not None and measure is not None:
+            played = Expression(
+                text="", category="", program=field_int(record.fields.get("program"))
+            )
+            out.setdefault((staff, measure), []).append(_placed(played, record))
     return {where: tuple(items) for where, items in out.items()}
 
 

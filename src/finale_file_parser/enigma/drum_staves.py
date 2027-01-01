@@ -23,7 +23,7 @@ from finale_file_parser.enigma.music import Note
 from finale_file_parser.enigma.noteheads import MUSIC_FONT, notehead
 from finale_file_parser.ir import Instrument, Pitch
 
-__all__ = ["DrumStaff", "drum_records", "drum_staves", "has_one_line"]
+__all__ = ["DrumStaff", "drum_records", "drum_staves", "staff_line_count"]
 
 _FLAGS = 10
 _FONT = 6
@@ -33,6 +33,8 @@ _PERCUSSION = 0x2000
 _OWN_FONT = 0x20
 _ONE_LINE = (1, 4)
 """Custom lines of a staff that shows its middle line only."""
+_USUAL_LINES = 5
+_MOST_LINES = 16
 
 _INPUTS = 2
 """Where `DS` has its 128 bits, input note 0 in the lowest bit of the first word."""
@@ -47,10 +49,23 @@ _TO_THE_ONE_LINE = -4
 display octaves count from the bottom line."""
 
 
-def has_one_line(spec: bytes, order: Literal["little", "big"]) -> bool:
-    """Whether an `IS` record describes a staff of one line instead of five."""
-    lines = (int.from_bytes(spec[at : at + 2], order) for at in (_TOP_LINES, _BOTTOM_LINES))
-    return tuple(lines) == _ONE_LINE
+def _line_words(spec: bytes, order: Literal["little", "big"]) -> tuple[int, int]:
+    top, bottom = (int.from_bytes(spec[at : at + 2], order) for at in (_TOP_LINES, _BOTTOM_LINES))
+    return top, bottom
+
+
+def staff_line_count(spec: bytes, order: Literal["little", "big"]) -> int:
+    """How many lines the staff of an `IS` record has.
+
+    With `topLines` 0 `botLines` is their number, counted from the top line down. With 1 it is a
+    mask of the lines drawn, bit 0 the top one: 4 is the middle line alone, 10 the second and
+    fourth. Both seen in NotePad 2012 on made files; other values of `topLines` are in no file."""
+    if len(spec) < _BOTTOM_LINES + 2:
+        return _USUAL_LINES
+    top, bottom = _line_words(spec, order)
+    if top == 1:
+        return bottom.bit_count()
+    return bottom if top == 0 and bottom <= _MOST_LINES else _USUAL_LINES
 
 
 def drum_records(
@@ -78,7 +93,7 @@ def drum_records(
                 for key in range(_MIDI_NOTES)
                 if word(named.payload, _INPUTS + key // 16 * 2) >> key % 16 & 1
             )
-        if has_one_line(spec, order):
+        if _line_words(spec, order) == _ONE_LINE:
             fields["oneLine"] = "1"
         out.append(Record(tag="drumStaff", attrs={"cmper": str(staff)}, text="", fields={**fields}))
     for (tag, number, key), record in rows.details.items():

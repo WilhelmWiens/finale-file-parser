@@ -272,7 +272,8 @@ class _Part:
             elif child.tag == "direction":
                 self.direction(child, number, position)
             elif child.tag == "sound":
-                self.sound(child, number, f"m{number}.s{self.first}@{_place(position)}")
+                shift = Fraction(int(child.findtext("offset") or 0), self.divisions)
+                self.sound(child, number, f"m{number}.s{self.first}@{_place(position + shift)}")
             elif child.tag == "harmony":
                 self.harmony(child, number, position)
             elif child.tag == "barline":

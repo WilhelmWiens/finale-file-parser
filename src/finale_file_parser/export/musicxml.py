@@ -1446,8 +1446,11 @@ def _direction_offset(
     The file's position is where the mark was put by hand, a little beside the beat; rounding to
     the score's divisions brings most of them back on it. One at or past the end of the
     measure goes to the last note: an offset of the whole measure would be the next one's start.
+    That is what a change of sound with no words means there.
     """
     at = round(expression.offset * 4 * divisions)
+    if expression.program is not None and not expression.text:
+        return min(at, total) if total else at
     return at if at < total or not at else max(onsets, default=0)
 
 

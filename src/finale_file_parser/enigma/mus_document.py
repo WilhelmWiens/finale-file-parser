@@ -67,7 +67,7 @@ from finale_file_parser.enigma.document import (
 from finale_file_parser.enigma.drawn_hairpins import drawn_hairpin
 from finale_file_parser.enigma.drawn_labels import drawn_label
 from finale_file_parser.enigma.drawn_signs import drawn_sign
-from finale_file_parser.enigma.drum_staves import drum_records, has_one_line
+from finale_file_parser.enigma.drum_staves import drum_records, staff_line_count
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.models import CorruptScoreError
 from finale_file_parser.enigma.mus_details import (
@@ -2343,13 +2343,12 @@ def _rows_others(
                 shown = _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order)
                 staff_fields |= {name: "1" for bit, name in _INSTFLAG_HIDES.items() if shown & bit}
             if (
-                legacy_3x
-                and len(record.payload) > _STAFF_INSTFLAG + 1
+                len(record.payload) > _STAFF_INSTFLAG + 1
                 and _u16(record.payload, _STAFF_INSTFLAG, rows.byte_order) & _INSTFLAG_NO_KEY
             ):
                 staff_fields["noKey"] = "1"  # see `_INSTFLAG_NO_KEY`
-            if has_one_line(record.payload, rows.byte_order):
-                staff_fields["oneLine"] = "1"
+            if (lines := staff_line_count(record.payload, rows.byte_order)) != _USUAL_LINES:
+                staff_fields["lineCount"] = str(lines)
             out.append(Record(tag="staffSpec", attrs=attrs, text="", fields=staff_fields))
         elif tag in _ROWS_REPEAT_TAGS:
             repeat = _little_words(record.payload, rows.byte_order)
@@ -2605,6 +2604,7 @@ def _rows_details(
     out.extend(_rows_articulations(rows))
     out.extend(_rows_sizes(rows))
     out.extend(_rows_performance(rows))
+    out.extend(_rows_program_changes(rows))
     out.extend(_rows_loose_beams(rows))
     out.extend(_rows_beam_breaks(rows))
     out.extend(_rows_tuplets(rows))
@@ -3411,15 +3411,27 @@ def _rows_bare_text_blocks(rows: MusRows) -> list[Record]:
     ]
 
 
+_MS_FLAGS_AT = 10
+_MS_HAS_TEXT = 0x0100
+
+
 def _rows_measure_texts(rows: MusRows) -> list[Record]:
     """`mt` details as `measureText` records, one per text block on a measure of a staff.
 
     ETF: `^mt(1,1) 1 224 -236 0 0` -- instrument 1, measure 1, text block `TX` 1 at (224, -236).
     The cmpers are kept raw (staff, measure), as for the other details.
+
+    The measure says whether it has such text (`MS` +10, 0x0100). Rows of a measure without the
+    bit are left over, and Finale NotePad 2012 prints none of them.
     """
     out: list[Record] = []
     for (tag, staff, measure), record in rows.details.items():
         if tag != "mt":
+            continue
+        spec = rows.others.get(("MS", measure))
+        if spec is not None and not (
+            _u16(spec.payload, _MS_FLAGS_AT, rows.byte_order) & _MS_HAS_TEXT
+        ):
             continue
         for index in range(len(record.payload) // _ROWS_MEASURE_TEXT):
             block = _u16(record.payload, index * _ROWS_MEASURE_TEXT, rows.byte_order)
@@ -3649,6 +3661,43 @@ def _rows_performance(rows: MusRows) -> list[Record]:
                     },
                 )
             )
+    return out
+
+
+_ME_SLOT = 10
+_MIDI_PROGRAM = 0xC0
+_PROGRAMS = 128
+
+
+def _rows_program_changes(rows: MusRows) -> list[Record]:
+    """Changes of sound that the MIDI tool put inside the piece: `ME(staff, measure)`, 10 bytes per
+    event: place in EDU, 0, MIDI status, controller, value. A program event has its program, from
+    0, in the word of the controller. One in measure 1 names the sound the part starts with, which
+    the instrument list has too, and one equal to the program before it changes nothing."""
+    out: list[Record] = []
+    before: dict[int, int] = {}
+    found = [(key[1], key[2], record) for key, record in rows.details.items() if key[0] == "ME"]
+    for staff, measure, record in sorted(found, key=lambda item: item[:2]):
+        for at in range(0, len(record.payload) - _ME_SLOT + 1, _ME_SLOT):
+            place, status, program = (
+                _u16(record.payload, at + word, rows.byte_order) for word in (0, 4, 6)
+            )
+            if status != _MIDI_PROGRAM or program >= _PROGRAMS:
+                continue
+            if measure > 1 and program != before.get(staff):
+                out.append(
+                    Record(
+                        tag="programChange",
+                        attrs={
+                            "cmper1": str(staff),
+                            "cmper2": str(measure),
+                            "inci": str(at // _ME_SLOT),
+                        },
+                        text="",
+                        fields={"position": str(place), "program": str(program)},
+                    )
+                )
+            before[staff] = program
     return out
 
 
@@ -4585,6 +4634,7 @@ def _row_staff_transposition(
     }
 
 
+_USUAL_LINES = 5
 _STAFF_CLEF = 12
 _STAFF_CLEF_ALT = 13
 _SET_TO_CLEF = 0x8000
@@ -4597,16 +4647,13 @@ _INSTFLAG_HIDE_KEY = 0x20
 """`IS` +22: the staff keeps its key but prints no key signature. NotePad 2012 writes
 `<key print-object="no">` there."""
 _INSTFLAG_NO_KEY = 1
-"""`IS+22` (`instflag`) bit 0: a 3.x staff that ignores the key signature.
+"""`IS+22` (`instflag`) bit 0: a staff that ignores the key signature, in every release.
 
-Set on 3 staves in 3 files, all piece 4493 parts (file 4499, file 4501,
-file 4493); no other of the 1,426 3.x files sets it. Every measure of file 4499 stores the key
-word 255 (one flat), and Finale NotePad 2012 exports that staff with a hidden key of 0 and every
-note a fourth below ours (Bb3 -> F3, A3 -> E3, D4 -> A3): the note's harmonic level counts from C,
-not from the key's tonic. The other 25 staves of the files that store a key read it as it is
-(file 4496: -1 -1). Nothing says what the bit is called in Finale's dialog; "no key signature"
-is the reading the pitches agree with. **Unverified:** a second sample, and non-3.x files (not
-scanned)."""
+The notes' harmonic level counts from C, not from the key's tonic, and Finale NotePad 2012 writes a
+key of 0. Seen on staves with music in a key other than C in the 3.x files 4493 to 4501 (every
+measure of 4499 stores one flat, NotePad's notes are a fourth lower than the key would make them)
+and in file 1896 of 2001 (timpani in a piece of three and four flats, 26 notes). Of the 845 files
+with the bit the others have it on percussion staves or in C, where nothing changes."""
 
 _STAFF_FULL_NAME = 30
 _STAFF_ABBRV_NAME = 32
