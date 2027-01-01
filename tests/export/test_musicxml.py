@@ -1290,6 +1290,76 @@ def test_layout_on_writes_defaults_credit_breaks_and_widths() -> None:
     assert measures[1][0].tag == "print"
 
 
+def _with_systems(*systems: SystemGeometry, **kwargs: object) -> ET.Element:
+    base = _laid_out_score()
+    assert base.layout is not None
+    layout = replace(base.layout, systems=systems, **kwargs)  # type: ignore[arg-type]
+    return _tree(replace(base, layout=layout))
+
+
+def test_a_system_distance_counts_the_room_below_the_system_before() -> None:
+    """(200 + 80 + 24 - 96) EVPU at 2.4 a tenth; the last system heads a page."""
+    root = _with_systems(
+        SystemGeometry(first_measure=1, top_stored=-48, bottom_stored=-200),
+        SystemGeometry(first_measure=2, top_stored=-80, above_stored=-24, bottom_stored=-200),
+        SystemGeometry(first_measure=3, top_stored=-72),
+        staff_tops=((1, 0),),
+    )
+    line, page = root.findall("part/measure/print")
+    assert line.findtext("system-layout/system-distance") == "86.67"
+    assert page.findtext("system-layout/top-system-distance") == "30"
+    assert page.find("system-layout/system-distance") is None
+    assert root.findtext("defaults/system-layout/top-system-distance") == "20"
+
+
+def test_a_small_staff_and_a_first_staff_below_the_systems_top() -> None:
+    root = _with_systems(
+        SystemGeometry(first_measure=1, bottom_stored=-200, staff_height=80),
+        SystemGeometry(first_measure=2, top_stored=-68, staff_height=80),
+        SystemGeometry(first_measure=3, staff_height=80),
+        staff_tops=((1, 20),),
+    )
+    assert root.findtext("part/measure/print/system-layout/system-distance") == "88"
+
+
+def test_the_staff_distance_is_the_mean_over_the_systems() -> None:
+    root = _with_systems(
+        SystemGeometry(first_measure=1),
+        SystemGeometry(first_measure=2, percent=50, staff_tops=((1, 0), (2, 192))),
+        staff_tops=((1, 0), (2, 240), (3, 432)),
+    )
+    # 144 and 96 EVPU in the first system, 96 at half size in the second: 60, 40 and 80 tenths
+    assert root.findtext("defaults/staff-layout/staff-distance") == "60"
+
+
+def test_distances_are_left_out_where_the_breaks_are_not_the_files_systems() -> None:
+    root = _with_systems(SystemGeometry(first_measure=1), SystemGeometry(first_measure=2))
+    assert len(root.findall("part/measure/print")) == 2
+    assert root.find("part/measure/print/system-layout") is None
+
+
+def test_offsets_stand_on_a_time_step_of_musescore() -> None:
+    from finale_file_parser.export.musicxml import _round_offsets
+
+    part = ET.fromstring(
+        "<part><measure><attributes><divisions>1024</divisions></attributes>"
+        "<direction><offset>178</offset></direction><direction><offset>-5</offset></direction>"
+        "</measure><measure><attributes><divisions>12</divisions></attributes>"
+        "<direction><offset>7</offset></direction></measure></part>"
+    )
+    _round_offsets(part)
+    assert [offset.text for offset in part.iter("offset")] == ["192", "0", "7"]
+
+
+def test_the_shortest_notes_have_their_value() -> None:
+    """Without it MuseScore 4.7.5 takes them for whole bars and its saved score does not open."""
+    for length, name in ((512, "512th"), (1024, "1024th")):
+        root = _tree(
+            _score(_note(duration=Fraction(1, length), written_duration=Fraction(1, length)))
+        )
+        assert root.findtext("part/measure/note/type") == name
+
+
 def test_a_smaller_staff_height_shrinks_the_scaling_and_grows_the_page_in_tenths() -> None:
     base = _laid_out_score()
     assert base.layout is not None

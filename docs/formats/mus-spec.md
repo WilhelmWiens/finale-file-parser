@@ -987,8 +987,11 @@ music font. A filled system is
 stretched, hardly ever squeezed: below 0.95 almost never. Locked systems run from 0.5
 to 1.6.
 
-**Which systems form a page.** Use `PS` firstSystem while it is not 0. Else fill:
-a system is as high as
+**Which systems form a page.** Use `PS` firstSystem while it is not 0. A 0 is a page
+Finale had not laid out when the file was saved. It starts at the first system whose
+`SS` firstMeasure is 0 as well; if there is none, the page does not exist (1,033 files
+with such pages: 47 more agree with NotePad than by filling alone, one less: 4521). The
+pages after it are filled: a system is as high as
 
     (- top - bottom - above + depth of the lowest staff) x system x staff height / 96
 

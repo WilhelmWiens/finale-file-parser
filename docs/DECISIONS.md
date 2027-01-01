@@ -3206,3 +3206,59 @@ with no entries, the only such case in the collection; Finale's file does hold t
   note, 59 have no syllable of their verse (left-overs), and all others have no length.
 - **Characters 40 and 41 at a note:** `(` and `)` on one note are written as `<notehead parentheses="yes">`, and MuseScore shows them. Where
   they stand on different notes they stay words, as in NotePad.
+
+## 2027-01-01 — DECIDED: distances between systems follow the file, for every system
+
+This replaces "Not done" of 2026-12-16 (`system-distance`, `top-system-distance`). With `h` the staff height and `first` the top of the
+system's first staff, in EVPU, and the stored signs:
+
+    top-system-distance = (first - top - above * 100 / percent) * 40 / h
+    system-distance     = top-system-distance + (- bottom of the system before - (192 - h)) * 40 / h
+
+- **Evidence:** NotePad's `<print>` values of a 400-file sample. System distance: 161 of 323 systems (46 files) within 1 tenth, in most
+  other files off by 2 to 8; top distance: 59 of 74 within 2 tenths. In 40 converted files those off by more than 10 % and 5 tenths
+  fell from 25 to 2 (system) and from 15 to 7 (top).
+- **Not explained:** systems with a reduction of their own (off by about 10 tenths, up to 70), and 40 tenths in 416 and 470.
+- **Written** in the `<print>` of the first part, when the breaks are the file's systems. `<defaults>` has the middle value of the
+  systems, not Finale's document default as NotePad: MuseScore reads only `<defaults>`.
+
+## 2027-01-01 — DECIDED: 1/512 and 1/1024 notes have a `<type>`
+
+- Hidden notes of these lengths were written without one (file 423). MuseScore 4.7.5 took them for whole bars and merged them into chords
+  tied to themselves: the saved score crashed on opening and its playback never ended. NotePad writes `512th` and `1024th`.
+
+## 2027-01-01 — DECIDED: offsets stand on MuseScore's time steps
+
+- `<offset>` is rounded to a 480th of a quarter note where the divisions allow finer places (1/64 of a quarter at most is lost). MuseScore
+  4.7.5 rounds the place of a hairpin but not that of a text; with both between two steps the saved bar did not add up and the score was
+  "damaged" when opened again (file 590). NotePad has the text at the start of the bar.
+
+## 2027-01-01 — DECIDED: pages of 4.x and later files are filled by the spec's sum (7.8)
+
+- A page that leaves its first system to Finale takes systems while the sum of `- top - bottom - above + depth of the lowest staff`, each
+  times page percent, system percent and staff height / 96, fits between that page's own margins. Stored signs, no slack; a bottom margin
+  below zero gives more room (5115, 6919). This replaces the
+  sum with "the larger of two gaps" and its slack of 1.0, and the special rule for the last systems, which the new sum contains.
+- **Evidence:** 822 files against NotePad: page starts right in 784 (773 before). Over all files the breaks agree better in 111 and worse in 17, 14 after
+  the sign was kept. Most of those are explained by the next entry. A slack of 1.01 gives 779.
+
+## 2027-01-01 — DECIDED: an unnamed page starts at the first system that was not laid out
+
+- A page spec with first system 0 is a page Finale had not laid out yet. The systems of such pages store no first measure either, so the page
+  starts at the first of them, whatever room is left before it. Where all systems are laid out the page does not exist. Filling (the entry
+  above) is used only from the page after that on.
+- **Evidence:** 1,033 files have such pages. Page starts agree with NotePad in 950 (904 by filling alone): 47 better, one worse (4521, where the
+  first page holds two systems more than were laid out). In nearly all of the other 83 the lines themselves differ.
+- Not explained: 2528, 4883, 6541 (NotePad puts five systems on the later pages where six or seven fit), 5299 (a low system stays alone).
+
+## 2027-01-01 — DECIDED: a triplet "in 2 dotted halves" of its value is a plain triplet
+
+- Files 5272 and 5280 store 3 x 512 in 2 x 384. The bar is then 1/16 too short, and MuseScore 4.7.5 does not open a bar with such a group.
+  NotePad writes 3 in 2. Read so where `refNum` is over 1 and `refDur` is 3/4 of `symbolicDur`.
+
+## 2027-01-01 — DECIDED: the staff distance is the mean of the stored gaps
+
+- `<staff-distance>` in `<defaults>` is the mean, over all systems, of `(top of the lower staff - top of the upper - 96) / 2.4`, divided by
+  the system's own percent, from the staff lists (`Iu`). Before, it was the median step of the score's list, and missing in many files.
+- NotePad writes the first gap of the score's list there and the real ones in every `<print>` (68 and 80 in file 4401, a system at 85 %).
+  MuseScore takes only one value, and with the mean a page is as high as in Finale.

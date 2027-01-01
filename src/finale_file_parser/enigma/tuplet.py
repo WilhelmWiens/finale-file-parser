@@ -134,6 +134,15 @@ class EntryChain:
     """
 
 
+def _reference_duration(symbolic: int, count: int, reference: int) -> int:
+    """`refDur`, but the tuplet's own value where the file has that value's dotted half.
+
+    Files 5272 and 5280 store 3 eighths in the time of 2 *dotted sixteenths*: the bar is then too
+    short, and MuseScore does not open it. NotePad 2012 writes a plain triplet there.
+    """
+    return symbolic if count > 1 and reference * 4 == symbolic * 3 else reference
+
+
 def read_tuplet(record: Record) -> Tuplet:
     """Read a `tupletDef` record.
 
@@ -157,7 +166,9 @@ def read_tuplet(record: Record) -> Tuplet:
         symbolic_number=field("symbolicNum"),
         symbolic_duration=field("symbolicDur"),
         reference_number=field("refNum"),
-        reference_duration=field("refDur"),
+        reference_duration=_reference_duration(
+            field("symbolicDur"), field("refNum"), field("refDur")
+        ),
         last_entry=field_int(record.fields.get("lastEntry")) or 0,
         flags=field_int(record.fields.get("flags")),
     )
