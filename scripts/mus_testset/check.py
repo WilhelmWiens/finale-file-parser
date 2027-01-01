@@ -35,6 +35,11 @@ _OPEN = "the generated records lack something real files have; not found yet"
 KNOWN_NOTEPAD: Known = {
     ("articulations", "sign"): ("all", "a fermata above is upright for NotePad, whatever is drawn"),
     ("chord-looks", "harmony"): ("all", "NotePad draws it but does not write how"),
+    ("drawn-barline-and-registers", "bar"): ("all", "NotePad leaves drawings out"),
+    ("drawn-barline-and-registers", "rehearsal"): ("all", "NotePad leaves drawings out"),
+    ("drawn-barline-and-registers", "symbol"): ("all", "NotePad leaves drawings out"),
+    ("drawn-endings", "ending"): ("all", "NotePad leaves drawings out"),
+    ("drawn-endings", "words"): ("all", "NotePad leaves drawings out; the numbers are words"),
     ("drawn-hairpins", "wedge"): ("all", "NotePad leaves drawings out"),
     ("drawn-signs", "sign"): ("all", "NotePad leaves drawings out"),
     ("drawn-texts", "rehearsal"): ("all", "NotePad leaves drawings out"),
