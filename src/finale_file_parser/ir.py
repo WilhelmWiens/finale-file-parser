@@ -21,6 +21,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 __all__ = [
+    "DrawnBracket",
     "DrawnHairpin",
     "MetronomeMark",
     "Beam",
@@ -250,7 +251,8 @@ class Sign:
 
     kind: str
     """`articulation`, `technical`, `ornament`, `fermata`, `arpeggiate` or `dynamic`: the
-    MusicXML `<notations>` group; `words` for a sign that is only text (`(`, `)`, a small `3`)."""
+    MusicXML `<notations>` group; `words` for a sign that is only text (`(`, `)`, a small `3`),
+    `rehearsal` for a number in a frame, `register` for an accordion register."""
 
     name: str
     """The MusicXML element (`staccato`, `up-bow`, `tremolo`, `mf`, ...)."""
@@ -260,10 +262,10 @@ class Sign:
 
     type: str = ""
     """`upright`/`inverted` of a fermata, `up`/`down` of a strong accent, `start`/`stop` of a
-    tremolo between two notes."""
+    tremolo between two notes, the frame of framed words (`rectangle`, `circle`)."""
 
     text: str = ""
-    """A fingering's digit, a tremolo's number of strokes."""
+    """A fingering's digit, a tremolo's number of strokes, the words, a register's SMuFL name."""
 
 
 class SlurEnd(NamedTuple):
@@ -530,6 +532,19 @@ class DrawnHairpin:
 
 
 @dataclass(frozen=True)
+class DrawnBracket:
+    """A level line that is a drawing, perhaps an ending bracket."""
+
+    left: int
+    right: int
+    """How far it reaches from its place, in EVPU; `left` is mostly negative."""
+
+    opens: bool = False
+    closes: bool = False
+    """An upright line goes down from its left or right end."""
+
+
+@dataclass(frozen=True)
 class Expression:
     """A marking the score attaches to one measure of one staff.
 
@@ -644,6 +659,13 @@ class Expression:
     """A sign drawn with lines, by its name in `enigma.drawn_signs`, which puts it on its note; a
     finished score has none."""
 
+    bracket: DrawnBracket | None = None
+    """A drawn bracket. `enigma.drawn_endings` turns it into `Measure.endings` where it is one, so a
+    finished score has none."""
+
+    register: str = ""
+    """A drawn accordion register by its SMuFL name (`enigma.drawn_registers`)."""
+
     score_wide: bool = False
     """The file attached this to a **staff list** rather than to one staff.
 
@@ -733,6 +755,16 @@ class MidClef:
     octave: int = 0
 
 
+class MidBarline(NamedTuple):
+    """A barline inside a measure."""
+
+    offset: Fraction
+    """Where in the measure, as a fraction of a whole note: a note or rest starts there."""
+
+    style: str
+    """MusicXML `bar-style`."""
+
+
 @dataclass(frozen=True)
 class Measure:
     """One measure of one part."""
@@ -800,6 +832,9 @@ class Measure:
     """MusicXML `bar-style` for this measure's right barline -- `light-light`
     for a double bar, `light-heavy` for a final one. None for an ordinary
     barline, which needs no element at all."""
+
+    mid_barlines: tuple[MidBarline, ...] = ()
+    """Barlines inside the measure, in order."""
 
     repeat_forward: bool = False
     """A forward repeat barline on the left of this measure."""

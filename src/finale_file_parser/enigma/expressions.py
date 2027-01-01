@@ -127,7 +127,13 @@ from finale_file_parser.formats.dynamics import (
     described_dynamic,
     dynamic_for,
 )
-from finale_file_parser.ir import DrawnHairpin, Expression, MetronomeMark, TextRun
+from finale_file_parser.ir import (
+    DrawnBracket,
+    DrawnHairpin,
+    Expression,
+    MetronomeMark,
+    TextRun,
+)
 
 __all__ = [
     "EVERY_STAFF",
@@ -370,7 +376,13 @@ def _playback(definition: Record | None) -> Expression | None:
 def _drawn(played: Expression, definition: Record | None, record: Record) -> Expression:
     """`played` with what the drawing of a shape expression shows, as far as it has a name."""
     sign = str(definition.fields.get("drawnSign") or "") if definition is not None else ""
-    played = replace(played, hairpin=_hairpin(definition, record), drawn_sign=sign)
+    played = replace(
+        played,
+        hairpin=_hairpin(definition, record),
+        bracket=_bracket(definition, record),
+        drawn_sign=sign,
+        register=str(definition.fields.get("register") or "") if definition is not None else "",
+    )
     text = str(definition.fields.get("drawnText") or "") if definition is not None else ""
     frame = str(definition.fields.get("drawnFrame") or "") if definition is not None else ""
     bits = field_int(definition.fields.get("drawnStyle")) if definition is not None else None
@@ -385,7 +397,13 @@ def _drawn(played: Expression, definition: Record | None, record: Record) -> Exp
 
 
 def _shows(expression: Expression) -> bool:
-    return bool(expression.text or expression.drawn_sign) or expression.hairpin is not None
+    return bool(
+        expression.text
+        or expression.drawn_sign
+        or expression.register
+        or expression.hairpin
+        or expression.bracket
+    )
 
 
 def _hairpin(definition: Record | None, record: Record) -> DrawnHairpin | None:
@@ -397,6 +415,17 @@ def _hairpin(definition: Record | None, record: Record) -> DrawnHairpin | None:
         field_int(definition.fields.get(name)) or 0 for name in ("hairpinLeft", "hairpinRight")
     )
     return DrawnHairpin(str(definition.fields["hairpin"]), left + shift, right + shift)
+
+
+def _bracket(definition: Record | None, record: Record) -> DrawnBracket | None:
+    if definition is None or "bracketLeft" not in definition.fields:
+        return None
+    shift = field_int(record.fields.get("shift")) or 0
+    left, right = (
+        field_int(definition.fields.get(name)) or 0 for name in ("bracketLeft", "bracketRight")
+    )
+    ends = str(definition.fields.get("bracketEnds") or "")
+    return DrawnBracket(left + shift, right + shift, opens="[" in ends, closes="]" in ends)
 
 
 def _plays(expression: Expression) -> bool:

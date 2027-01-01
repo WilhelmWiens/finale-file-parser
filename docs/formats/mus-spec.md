@@ -781,11 +781,77 @@ All seen in NotePad 2012, which draws them and exports none. Sizes in EVPU after
 | `V` and `^`: two of 10 x 28 | expression | strokes of the pick, down and up | mandolin parts; `V` on the beat 37 of 39, `^` after it 28 of 29 |
 | the same | articulation | strong accent up / down | the definition's own characters are `^` |
 | two of 32 x 8, with a level line of 33 | articulation | accent with tenuto | the definition's own character is `>`; 242 marks in 29 files |
+| two upright, 90 to 97 high, 8 to 20 apart | expression | double barline inside the measure, before the next note | 50 marks in 11 files, each in front of an upbeat on the last quarter |
+
+MuseScore 4.7.5 reads `<barline location="middle">` with `light-light` and draws it there.
 
 Not exported: two or three parallel lines 88 x 25 between the systems (dividers, layout); a level line
-with a short upright end and a number beside it (an ending drawn by hand, 15 files); circles with
-two lines and dots over accordion parts (registers: MuseScore reads no `accordion-registration`);
-a level line with a slanted end over accordion parts (not known).
+of 144 with a slanted end 23 x -20, 16 marks in two parts and their two scores (33 files have it), over the start of a phrase in accordion
+parts, one to a half measure long, with no text beside it (not known); one upright line as
+high as the staff (2 files, not known).
+
+#### 7.4.5 Accordion registers
+
+A circle (`el`, 72 to 132 EVPU) with two level lines, or a rectangle whose upper and lower edge are
+the lines, and small circles as dots. Ellipses of scale 0 draw nothing. The fields are the ranks of reeds: above the lines 4',
+between them 8', below them 16'. SMuFL names all 20 combinations (`accdnRH3Ranks...`, U+E8A0 to
+U+E8B3); which one it is follows from the dots above, between (left, centre, right) and below.
+
+| seen | marks | files |
+|---|---:|---:|
+| above (Piccolo) | 20 | 3 |
+| below (Bassoon) | 10 | 9 |
+| one between (Clarinet) | 9 | 6 |
+| left and right between (TwoChoirs) | 11 | 8 |
+| above and one between (Oboe) | 4 | 3 |
+| all but the centre (Master) | 2 | 2 |
+
+As expressions and as articulations. MuseScore 4.7.5 drops `<accordion-registration>`. It keeps
+`<symbol>` with the SMuFL name as a staff text above the notes; `<other-direction smufl="...">` is larger but
+lies on the beams. Exported: `<symbol>` alone, since both in one direction would mean two signs.
+A circle with one line (2 files) is not read.
+
+#### 7.4.6 Endings drawn by hand
+
+A level line of 297 to 572 EVPU with an upright line down at its left end, often at the right end too;
+the number beside it is a text expression or missing. The ends follow as for a hairpin (7.4.2), but the
+line was placed by hand: it starts up to 0.36 measures before the barline and ends up to a quarter behind the next one.
+Its middle always lies in the measure it stands for. Read as `<ending>` only if
+
+- two such lines stand over neighbouring measures,
+- a backward repeat stands between them and none behind the second,
+- a number, where there is one, says 1 for the first and 2 for the second,
+- there is no stored ending.
+
+That holds in 15 files. Without numbers the count of the repeat (`BR`) says how
+often the first ending is played: 3 times gives `1,2` and `3`. The numbers are no longer words. Left as they were:
+two files where both lines have the number 1 and a repeat of their own, one pair without a repeat, one
+single line with `1,3`.
+
+**Prolonged endings.** In 9 files a level line of 508 without the upright end lies over the last measure
+before the next stored ending, and the stored ending before it is flagged for its first
+measure only. NotePad 2012 draws that bracket up to the same place. The line moves the stop there.
+
+MuseScore 4.7.5 plays a repeat twice unless it has `times`, whatever its endings say, so these
+repeats get the number of the last pass.
+
+#### 7.4.7 Shapes of articulations
+
+`IX` +32 and +34 name a shape where `playFlags` has 0x2 or 0x4. Words in a text font: section 8, `IX`. Also read:
+
+- a number in a frame is a rehearsal mark at the note (7.4.3): 281 marks in 29 files, rising from
+  the start of the piece to its end; parts of one piece that lack one have it as an expression. `a2` in a frame is framed words (20, 3 files).
+- one character of a music font is that character: `0xD9`, a trill (6 in 3 files; NotePad exports
+  a trill for all 6).
+- registers (7.4.5) and signs drawn with lines (7.4.4).
+
+A letter above 0x7F in a font with the Cyrillic character set is that letter (`0xE0` + `2` is `а2`, 21 marks in 3 files);
+NotePad shows `02`.
+
+A flag with shape number 0 draws nothing, and nothing is exported for it. Of 571 notes with such a sign on the side
+that counts, 555 have the same signs in NotePad's export as here. On 9 NotePad has a fermata or a bow
+more, on 7 this converter a staccato more; 3 of these are a definition with a dot on one side and
+an empty shape on the other (NotePad writes the dot in 4 of 7 such places, in one of two sister files).
 
 ### 7.5 Barlines, repeats, shapes
 
@@ -1330,7 +1396,7 @@ Kind music, status partly. 7323 files. Record 36 to 48 (usually 48) bytes. Key: 
 | 22 | 2 | u16 | playFlags | 0x40 changes playback; 0x20 durations are percent; 0x08 velocities are percent, else added; 0x02 / 0x04 main / alt is a shape; 0x01 not known (set for staccato, tenuto, fingerings) [not fully known] | the duration, velocity and start words are non-zero only with 0x40 (18,261 definitions, none without); shape words agree with 0x02/0x04 in 99 %, 3051 |
 | 28 | 2 | s16 | xAlt | horizontal shift of the alternative sign, EVPU | as xMain: alt on 1,193 of 1,310 downstem notes, 71 |
 | 30 | 2 | s16 | yAlt | vertical shift of the alternative sign, EVPU [not fully known] | place beside xAlt |
-| 32 | 2 | u16 | shape | SD number drawn instead of charMain (playFlags 0x02); some draw a word | converter; values, 3024 |
+| 32 | 2 | u16 | shape | SD number drawn instead of charMain (playFlags 0x02); 0 draws nothing; spec 7.4.7 | converter; values, 3024 |
 | 34 | 2 | u16 | shapeAlt | SD number drawn instead of charAlt (playFlags 0x04) | values, 3024 |
 | 36 | 2 | s16 | startTop | start shift of the top note, EDU; percent with playFlags 0x10 [records of 48 bytes; not fully known] | values; all but 8 are 0 |
 | 38 | 2 | s16 | startBottom | start shift of the bottom note, EDU: -256 for the arpeggio [records of 48 bytes; not fully known] | values: only the arpeggio sign has it, 3039 |
@@ -3976,7 +4042,7 @@ only where an assignment names them. Entry counts include entries no frame reach
 | `IX` (others) | playFlags (+22), bits 0x8 (463), 0x10 (11), 0x20 (1329), 0x40 (1866) | 1866 | c | what the other playback words mean |
 | `IX` (others) | xAlt (+28) | 355 | d | placement or look |
 | `IX` (others) | yAlt (+30) | 1316 | d | placement or look |
-| `IX` (others) | shape (+32) | 235 | part | shapes that draw a word; other drawings have no element |
+| `IX` (others) | shape (+32) | 235 | part | words, framed numbers, accordion registers, one music-font character, signs drawn with lines (spec 7.4.7) |
 | `IX` (others) | shapeAlt (+34) | 241 | part | as shape |
 | `IX` (others) | startTop (+36) | 18 | c | playback detail |
 | `IX` (others) | startBottom (+38) | 262 | c | playback detail |

@@ -198,7 +198,7 @@ class Sheet:
         origin = (0, 0, 0, 0, 0, 0, 1000, 1000, 0, 0, 0)
         steps: list[tuple[str, tuple[int, ...]]] = []
         if framed:
-            steps += [("so", origin), ("lw", (256,)), ("sd", (18, 0)), ("re", (96, 96)), ("st", ())]
+            steps += [("so", origin), *_PEN, ("re", (96, 96)), ("st", ())]
         steps += [("so", origin), ("sf", (1, 18, 0)), *(("dc", (ord(c),)) for c in words)]
         self._drawing(number, [*steps, ("st", ())])
 
@@ -207,10 +207,32 @@ class Sheet:
         origin = (0, 0, 0, 0, 0, 0, 1000, 1000, 0, 0, 0)
         self._drawing(number, [("so", origin), *(("rl", line) for line in lines), ("st", ())])
 
+    def drawn_bracket(self, number: int, width: int, *, closed: bool = False) -> None:
+        """Shape expression `number`: a line with an upright end down at the left, or at both."""
+        self._drawing(number, _bracket(width, closed=closed))
+
+    def drawn_barline(self, number: int) -> None:
+        """Shape expression `number`: two upright lines through the staff."""
+        steps = [step for x in (-4, 15) for step in (_origin(x, 46), ("rl", (0, -91)), ("st", ()))]
+        self._drawing(number, steps)
+
+    def drawn_register(self, number: int, *dots: tuple[int, int]) -> None:
+        """Shape expression `number`: a circle with two level lines, and dots at these places."""
+        steps = [_origin(-50, 50), *_PEN, ("el", (100, -100)), ("st", ())]
+        for y in (17, -17):
+            steps += [_origin(-45, y), ("rl", (90, 0)), ("st", ())]
+        for x, y in dots:
+            steps += [_origin(x - 12, y + 12), ("el", (24, -24)), ("fs", ())]
+        self._drawing(number, steps)
+
     def _drawing(self, number: int, steps: Sequence[tuple[str, tuple[int, ...]]]) -> None:
-        """`DO` with its shape: `SD` names the list of instructions `sL` and their data `sb`."""
-        piece, shape = self.piece, 600 + number
-        piece.other("DO", number, shape, 0, 0, 0, 0, 0x0800)
+        """`DO` with its shape."""
+        self.piece.other("DO", number, 600 + number, 0, 0, 0, 0, 0x0800)
+        self._drawn_shape(600 + number, steps)
+
+    def _drawn_shape(self, shape: int, steps: Sequence[tuple[str, tuple[int, ...]]]) -> None:
+        """`SD` names the list of instructions `sL` and their data `sb`."""
+        piece = self.piece
         piece.other("SD", shape, shape, shape, 0, 0, 0, 0)
         codes = [(ord(code[0]) << 8 | ord(code[1]), len(data)) for code, data in steps]
         piece.other("sL", shape, *(w for code, n in codes for w in (code, piece.pair(n, 0))))
@@ -231,6 +253,17 @@ class Sheet:
             self.piece.other("IX", number, char, size, 0, 0, 0, 0x5018, char, size, 0, 0, 16, play,
                              *[0] * 12)  # fmt: skip
         entry.detail("IM", number, 0, 0, y, 0)
+
+    def framed_sign(self, entry: Entry, number: int, text: str) -> None:
+        """Articulation `number`: a shape, characters in a rectangle."""
+        steps = [_origin(-36, 36), *_PEN, ("re", (72, -72)), ("st", ())]
+        steps += [_origin(-9, -15), ("sf", (1, 12, 0))]
+        shape = 800 + number
+        self._drawn_shape(shape, [*steps, *(("dc", (ord(c),)) for c in text), ("st", ())])
+        size = 24 << 8
+        self.piece.other("IX", number, 62, size, 0, 0, 0, 0x101A, 62, size, 0, 0, 16, 7,
+                         0, 0, 0, 0, shape, shape, *[0] * 6)  # fmt: skip
+        entry.detail("IM", number, 0, 0, 48, 0)
 
     def line(self, kind: int, start: Spot, end: Spot, *, flags: int = 0x8200) -> int:
         """A smart shape between two places in measures."""
@@ -350,3 +383,17 @@ def padded_words(words: Sequence[int]) -> list[int]:
 
 
 Builder = Callable[[Sheet], None]
+
+
+_PEN: tuple[tuple[str, tuple[int, ...]], ...] = (("lw", (256,)), ("sd", (18, 0)))
+"""Width and dash of a line; a rectangle or an ellipse without them is not seen."""
+
+
+def _origin(x: int, y: int) -> tuple[str, tuple[int, ...]]:
+    """The start of an object at a point, in its real size."""
+    return "so", (x, y, 0, 0, 0, 0, 1000, 1000, 0, 0, 0)
+
+
+def _bracket(width: int, *, closed: bool) -> list[tuple[str, tuple[int, ...]]]:
+    steps = [_origin(width, 24), ("rl", (-width, 0)), ("rl", (0, -60)), ("st", ())]
+    return [*steps, _origin(width, 24), ("rl", (0, -60)), ("st", ())] if closed else steps

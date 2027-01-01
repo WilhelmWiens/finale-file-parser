@@ -131,6 +131,8 @@ class _Part:
             elif tag == "metronome":
                 value = " ".join(_TYPES.get(e.text or "", e.text or ".") for e in kind)
                 self.once(f"m{measure} {value}", "metronome")
+            elif tag == "symbol":
+                self.facts[tag].append(f"{where} {_words(kind.text)}")
             elif tag in ("segno", "coda"):
                 self.once(f"m{measure} sign {tag}", "jump")
         for sound in element.findall("sound"):

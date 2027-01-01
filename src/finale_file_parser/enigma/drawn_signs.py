@@ -4,6 +4,8 @@
     two steep lines, `V` or `^`         as an articulation a strong accent; as an expression the
                                         strokes of the pick, `V` down and `^` up
     two flat lines, `>`                 an accent; with a level line under it also a tenuto
+    two upright lines as high as the    a double barline inside the measure, before the next note
+    staff, side by side
 
 In the mandolin parts that draw both, `V` stands on the beat (37 of 39) and `^` after it (28 of 29).
 NotePad 2012 draws all of these and exports none.
@@ -15,13 +17,15 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from fractions import Fraction
 
-from finale_file_parser.ir import Event, Expression, Measure, Part, Sign, Voice
+from finale_file_parser.enigma.drawing import Drawing, read_drawing
+from finale_file_parser.ir import Event, Expression, Measure, MidBarline, Part, Sign, Voice
 
-__all__ = ["ACCENT", "ACCENT_TENUTO", "BREATH", "POINT_DOWN", "POINT_UP", "drawn_sign",
-           "with_drawn_signs"]  # fmt: skip
+__all__ = ["ACCENT", "ACCENT_TENUTO", "BREATH", "DOUBLE_BARLINE", "POINT_DOWN", "POINT_UP",
+           "drawn_sign", "with_drawn_signs"]  # fmt: skip
 
 BREATH, POINT_UP, POINT_DOWN = "breath", "point-up", "point-down"
 ACCENT, ACCENT_TENUTO = "accent", "accent-tenuto"
+DOUBLE_BARLINE = "double-barline"
 
 _START, _LINE = "so", "rl"
 _PLAIN = frozenset({"so", "rm", "rl", "st", "lw", "sd", "sr", "er", "gr", "go"})
@@ -32,12 +36,17 @@ _SHORT, _TALL = 22, 50
 _NARROW = 20
 _WIDE = 45
 _LEVEL = 2
+_STAFF_HIGH = (84, 120)
+_SIDE_BY_SIDE = (4, 30)
 
 Line = tuple[float, float]
 
 
 def drawn_sign(shape: Iterable[tuple[str, Sequence[int]]]) -> str:
     """The name of the sign a shape draws with lines, "" where it has none."""
+    shape = list(shape)
+    if _is_double_barline(read_drawing(shape)):
+        return DOUBLE_BARLINE
     lines: list[Line] = []
     x = y = 1.0
     for code, data in shape:
@@ -64,6 +73,19 @@ def drawn_sign(shape: Iterable[tuple[str, Sequence[int]]]) -> str:
     if not under:
         return ACCENT
     return ACCENT_TENUTO if abs(under[0][1]) <= _LEVEL and abs(under[0][0]) <= _WIDE else ""
+
+
+def _is_double_barline(drawing: Drawing) -> bool:
+    if drawing.other or drawing.rectangles or drawing.ellipses or len(drawing.lines) != 2:  # noqa: PLR2004
+        return False
+    one, two = drawing.lines
+    low, high = _STAFF_HIGH
+    near, far = _SIDE_BY_SIDE
+    return (
+        all(abs(n.across) <= _LEVEL and low <= abs(n.up) <= high for n in (one, two))
+        and near <= abs(one.x - two.x) <= far
+        and abs(one.y - two.y) <= _WIDE
+    )
 
 
 def _steep(line: Line) -> bool:
@@ -93,12 +115,30 @@ def with_drawn_signs(part: Part) -> Part:
     for measure, here in zip(part.measures, marks, strict=True):
         clean = _without_marks(measure) if here else measure
         for kind, place in here:
-            if kind in names:
+            if kind == DOUBLE_BARLINE:
+                clean = _with_barline(clean, place)
+            elif kind in names:
                 group, name = names[kind]
                 sign = Sign(group, name, text="tick" if kind == BREATH else "")
                 clean = _with_sign(clean, sign, place, after=kind == BREATH)
         measures.append(clean)
     return replace(part, measures=tuple(measures))
+
+
+def _with_barline(measure: Measure, place: Fraction) -> Measure:
+    """A double barline before the first note or rest that starts at or after `place`; none where
+    that is the end of the measure, whose own barline stands there."""
+    starts = set()
+    for voice in measure.voices:
+        onset = voice.offset
+        for event in voice.events:
+            starts.add(onset)
+            onset += event.duration
+    at = min((start for start in starts if start >= place), default=Fraction(0))
+    if not at or any(line.offset == at for line in measure.mid_barlines):
+        return measure
+    lines = sorted((*measure.mid_barlines, MidBarline(at, "light-light")))
+    return replace(measure, mid_barlines=tuple(lines))
 
 
 def _marks(measure: Measure) -> list[tuple[str, Fraction]]:

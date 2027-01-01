@@ -21,12 +21,14 @@ from finale_file_parser.ir import (
     Layout,
     Lyric,
     Measure,
+    MidBarline,
     PageGeometry,
     PageText,
     Part,
     PartGroup,
     Pitch,
     Score,
+    Sign,
     SlurEnd,
     SystemGeometry,
     TextRun,
@@ -1706,3 +1708,38 @@ def test_a_tuplet_counted_in_another_value_states_it() -> None:
     assert root.findtext(".//time-modification/normal-type") == "eighth"
     assert root.findtext(".//tuplet/tuplet-actual/tuplet-type") == "eighth"
     assert root.findtext(".//tuplet/tuplet-normal/tuplet-number") == "1"
+
+
+def test_a_barline_inside_the_measure_stands_before_its_note() -> None:
+    line = MidBarline(QUARTER, "light-light")
+    measure = _tree(_score(_note(), _note(), mid_barlines=(line,))).find("./part/measure")
+    tags = [child.tag for child in measure if child.tag in ("note", "barline")]
+    assert tags == ["note", "barline", "note"]
+    barline = measure.find("barline")
+    assert barline.get("location") == "middle"
+    assert barline.findtext("bar-style") == "light-light"
+
+
+def test_a_register_is_a_symbol_from_a_staff_or_a_note() -> None:
+    name = "accdnRH3RanksOboe"
+    mark = Expression(text="", category="", register=name, offset=QUARTER)
+    root = _tree(_score(_note(), _note(), expressions=(mark,)))
+    assert [e.text for e in root.iter("symbol")] == [name]
+    assert root.findtext(".//direction/offset") == "1"
+    root = _tree(_score(_note(signs=(Sign("register", "register", text=name),))))
+    assert [e.text for e in root.iter("symbol")] == [name]
+    assert root.find(".//notations") is None
+
+
+def test_a_framed_number_on_a_note_is_a_rehearsal_mark() -> None:
+    def found(sign: Sign) -> list[tuple[str, str | None, str | None]]:
+        kinds = _tree(_score(_note(signs=(sign,)))).iterfind(".//direction-type/*")
+        return [(kind.tag, kind.text, kind.get("enclosure")) for kind in kinds]
+
+    square, circle = (
+        Sign("rehearsal", "rehearsal", type=t, text="4") for t in ("rectangle", "circle")
+    )
+    words = Sign("words", "words", type="rectangle", text="a2")
+    assert found(square) == [("rehearsal", "4", None)]
+    assert found(circle) == [("rehearsal", "4", "circle")]
+    assert found(words) == [("words", "a2", "rectangle")]

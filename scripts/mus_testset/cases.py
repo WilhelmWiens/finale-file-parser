@@ -461,6 +461,44 @@ def drawn_signs(s: Sheet) -> None:
 
 
 @case(measures=4)
+def drawn_barline_and_registers(s: Sheet) -> None:
+    """Drawings: a double barline before the last quarter, registers of an accordion, and the
+    number of a rehearsal mark as an articulation."""
+    s.drawn_barline(41)
+    s.drawn_register(42, (0, 34))
+    s.drawn_register(43, (-20, 0), (20, 0), (0, -34))
+    first, *_ = s.play(1, 1, "C5:2. D5:4")
+    for measure in (2, 3, 4):
+        s.play(1, measure, "C5:2 D5:2")
+    s.framed_sign(first, 21, "12")
+    s.drawn_mark((1, 1, 2600), 41)
+    s.drawn_mark((1, 2, 0), 42)
+    s.drawn_mark((1, 3, 2048), 43)
+    s.drawn_mark((1, 4, 3900), 41)
+    s.expect("bar", "m1 middle light-light")
+    s.expect("rehearsal", "m1.s1@0 12")
+    s.expect("symbol", "m2.s1@0 accdnRH3RanksPiccolo", "m3.s1@2 accdnRH3RanksTremoloLower8ve")
+
+
+@case(measures=5)
+def drawn_endings(s: Sheet) -> None:
+    """A first and a second ending drawn by hand: a line, and the number as a text."""
+    for measure in range(1, 6):
+        s.play(1, measure, "C5:1")
+    s.piece.turn_on("MS", 1, 10, 0x08)
+    _backward(s, 3)
+    s.piece.expression(31, b"1.")
+    s.piece.expression(32, b"2.")
+    s.drawn_bracket(41, 400, closed=True)
+    s.drawn_bracket(42, 400)
+    for measure, text, drawing in ((3, 31, 41), (4, 32, 42)):
+        s.text_mark((1, measure, 0), text)
+        s.drawn_mark((1, measure, 0), drawing)
+    s.expect("bar", "m1 repeat forward", "m3 repeat backward")
+    s.expect("ending", "m3 start 1 '1.'", "m3 stop 1", "m4 start 2 '2.'", "m4 discontinue 2")
+
+
+@case(measures=4)
 def lines(s: Sheet) -> None:
     """Octave line, trill line, dashed and solid lines, a line with a hook."""
     for measure in range(1, 5):

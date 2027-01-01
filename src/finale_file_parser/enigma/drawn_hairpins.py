@@ -17,7 +17,7 @@ from fractions import Fraction
 
 from finale_file_parser.ir import DrawnHairpin, Expression, Measure, Part, Wedge
 
-__all__ = ["drawn_hairpin", "with_drawn_hairpins"]
+__all__ = ["MeasurePage", "drawn_hairpin", "with_drawn_hairpins"]
 
 _START, _MOVE, _LINE, _DONE = "so", "rm", "rl", "st"
 _SCALE_AT = 6
@@ -111,7 +111,7 @@ def with_drawn_hairpins(part: Part, spaces: dict[int, int]) -> Part:
     marks = [_marks(measure) for measure in part.measures]
     if not any(marks):
         return part
-    page = _Page(part.measures, spaces)
+    page = MeasurePage(part.measures, spaces)
     found = {
         (*span, mark.kind)
         for index, here in enumerate(marks)
@@ -187,7 +187,7 @@ def _wedge_spans(measures: Sequence[Measure]) -> list[Span]:
     return out
 
 
-class _Page:
+class MeasurePage:
     """Where the measures of a part lie in their systems."""
 
     def __init__(self, measures: Sequence[Measure], spaces: dict[int, int]) -> None:
@@ -210,9 +210,20 @@ class _Page:
             self._system.append(system)
             at += self._width[-1]
 
+    def width(self, index: int) -> int:
+        return self._width[index]
+
+    def left(self, index: int) -> int:
+        """Where measure `index` starts in its system."""
+        return self._left[index]
+
+    def at(self, index: int, offset: Fraction) -> Fraction:
+        """Where in its system `offset` into measure `index` lies."""
+        return self._left[index] + offset / self._length[index] * self._width[index]
+
     def span(self, place: Place, mark: DrawnHairpin) -> tuple[Place, Place] | None:
         index, offset = place
-        x = self._left[index] + offset / self._length[index] * self._width[index]
+        x = self.at(index, offset)
         start = self._place(index, x + mark.left, ends=False)
         end = self._place(index, x + mark.right, ends=True)
         return (start, end) if start < end else None

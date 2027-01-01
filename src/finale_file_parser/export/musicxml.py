@@ -1345,6 +1345,13 @@ def _append_expression_list(
     """
     places = [_direction_offset(item, divisions, onsets, total) for item in expressions]
     for expression, at in zip(_one_tempo_each(expressions, places), places, strict=True):
+        if expression.register:
+            direction = ET.SubElement(element, "direction", placement="above")
+            _put_register(direction, expression.register)
+            if at:
+                ET.SubElement(direction, "offset").text = str(at)
+            _put_staff(direction, staff)
+            expression = replace(expression, register="")
         kind = _direction_type(expression)
         if expression.tempo:
             _put_tempo_direction(element, kind, at, staff, expression)
@@ -1807,6 +1814,8 @@ def _append_staff_body(
     _append_lines(element, measure, divisions, late=False, staff=staff)
     _append_octave_shifts(element, measure, divisions, late=False, staff=staff)
     clefs = list(measure.mid_clefs)
+    # A barline goes through the staff at its place, whichever voice it is written in.
+    barlines = {line.offset: line.style for line in measure.mid_barlines if staff in (None, 1)}
     for index, voice in enumerate(measure.voices):
         if index:
             # Voices are written in sequence, so the cursor must be rewound to the start of the
@@ -1823,6 +1832,9 @@ def _append_staff_body(
             # A clef change goes before the first note of the first voice at or after it.
             while not index and clefs and clefs[0].offset <= cursor:
                 _append_mid_clef(element, clefs.pop(0), staff)
+            if cursor in barlines:
+                barline = ET.SubElement(element, "barline", location="middle")
+                ET.SubElement(barline, "bar-style").text = barlines.pop(cursor)
             _append_event(element, event, voice, divisions, staff)
             cursor += event.duration
         while not index and clefs:
@@ -1969,7 +1981,7 @@ def _append_event(
     for harmony in event.harmonies:
         _append_harmony(element, harmony, staff)
     _append_expression_list(element, event.expressions, staff)
-    _append_sign_words(element, event, staff)
+    _append_sign_directions(element, event, staff)
     if event.is_rest:
         _append_note(element, event, voice, divisions, pitch=None, chord=False, staff=staff)
         return
@@ -2035,16 +2047,31 @@ def _in_parentheses(event: Event) -> bool:
     return not event.is_rest and {"(", ")"} <= texts
 
 
-def _append_sign_words(element: ET.Element, event: Event, staff: int | None) -> None:
-    """The signs of a note that MusicXML has no element for, as words over or under it."""
+def _append_sign_directions(element: ET.Element, event: Event, staff: int | None) -> None:
+    """The signs of a note that MusicXML has no notation for, as directions at it: words, the
+    number of a rehearsal mark, an accordion register."""
     enclosed = _in_parentheses(event)
     for sign in event.signs:
-        if sign.kind != "words" or (enclosed and sign.text in ("(", ")")):
+        if sign.kind not in _SIGNS_AS_DIRECTIONS or (enclosed and sign.text in ("(", ")")):
             continue
         direction = ET.SubElement(element, "direction", placement=sign.placement or "above")
-        kind = ET.SubElement(direction, "direction-type")
-        ET.SubElement(kind, "words").text = sign.text
+        if sign.kind == "register":
+            _put_register(direction, sign.text)
+        else:
+            plain = not sign.type or (sign.kind == "rehearsal" and sign.type == "rectangle")
+            frame = {} if plain else {"enclosure": sign.type}
+            kind = ET.SubElement(direction, "direction-type")
+            ET.SubElement(kind, sign.kind, frame).text = sign.text
         _put_staff(direction, staff)
+
+
+_SIGNS_AS_DIRECTIONS = frozenset({"words", "rehearsal", "register"})
+
+
+def _put_register(direction: ET.Element, name: str) -> None:
+    """An accordion register by its SMuFL name. MuseScore 4.7 drops `<accordion-registration>`;
+    both together would say that the sign is printed twice."""
+    ET.SubElement(ET.SubElement(direction, "direction-type"), "symbol").text = name
 
 
 def _append_note(
@@ -2171,7 +2198,7 @@ def _append_note(
     wavy = () if chord else event.wavy_lines
     drawn_fermatas = () if chord else event.fermatas
     tuplets = () if chord else event.tuplets
-    signs = tuple(sign for sign in signs if sign.kind != "words")
+    signs = tuple(sign for sign in signs if sign.kind not in _SIGNS_AS_DIRECTIONS)
     drawn = (signs, slurs, ornaments, wavy, drawn_fermatas, tuplets)
     if tie_start or tie_end or arpeggio or slides or any(drawn):
         notations = ET.SubElement(note, "notations")

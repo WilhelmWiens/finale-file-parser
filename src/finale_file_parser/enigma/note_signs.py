@@ -192,8 +192,10 @@ def _signs(definition: _Definition, stem: _Stem, offset: int) -> list[Sign]:
     main_shape = bool(definition.play & _MAIN_IS_SHAPE)
     alt_shape = bool(definition.play & _ALT_IS_SHAPE)
     drawing = definition.drawings[alternative]
-    if drawing in _DRAWINGS and (alt_shape if alternative else main_shape):
-        return [Sign("articulation", name, placement, form) for name, form in _DRAWINGS[drawing]]
+    if drawing and (alt_shape if alternative else main_shape):
+        found = _drawn_signs(drawing, placement)
+        if found:
+            return found
     drawn = definition.alt if alternative else definition.main
     if main_shape:
         # Only the other form of the same sign stands in for it (marcato down for up).
@@ -217,6 +219,26 @@ def _signs(definition: _Definition, stem: _Stem, offset: int) -> list[Sign]:
         side = "" if kind in ("fermata", "arpeggiate") else placement
         out.append(Sign(kind=kind, name=name, placement=side, type=form, text=text))
     return out
+
+
+def _drawn_signs(drawing: str, placement: str) -> list[Sign]:
+    """The signs of a shape (`mus_document._artic_drawing`), none where it has no name."""
+    if drawing in _DRAWINGS:
+        return [Sign("articulation", name, placement, form) for name, form in _DRAWINGS[drawing]]
+    kind, _, text = drawing.partition(":")
+    if kind == "register":
+        return [Sign("register", "register", text=text)]
+    if kind == "character":
+        return [
+            Sign(group, name, placement, text=written)
+            for group, name, written in _TABLE.get(int(text), ())
+            if group == "ornament"
+        ]
+    if kind in ("rectangle", "circle"):
+        # A number is a rehearsal mark, as in an expression (spec 7.4.3); `a2` is words.
+        role = "rehearsal" if text.rstrip(".").isdigit() or len(text) == 1 else "words"
+        return [Sign(role, role, type=kind, text=text)]
+    return []
 
 
 _DRAWINGS = {
