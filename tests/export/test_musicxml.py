@@ -1322,17 +1322,71 @@ def test_a_small_staff_and_a_first_staff_below_the_systems_top() -> None:
         SystemGeometry(first_measure=3, staff_height=80),
         staff_tops=((1, 20),),
     )
-    assert root.findtext("part/measure/print/system-layout/system-distance") == "88"
+    assert root.findtext("part/measure/print/system-layout/system-distance") == "85.67"
 
 
-def test_the_staff_distance_is_the_mean_over_the_systems() -> None:
+def test_a_reduced_system_keeps_its_distances_in_its_own_tenths() -> None:
+    root = _with_systems(
+        SystemGeometry(first_measure=1, bottom_stored=-200, percent=50),
+        SystemGeometry(first_measure=2, top_stored=-60, above_stored=-36, percent=50),
+        SystemGeometry(first_measure=3, percent=50),
+        staff_tops=((1, 0), (2, 240)),
+    )
+    # the room above, 96 EVPU, is stored unreduced: 192 at half size, and 200 - 96 below
+    found = root.findtext("part/measure/print/system-layout/system-distance")
+    assert found is not None and round(float(found), 1) == round((192 + 104) / 2.4, 1)
+    assert root.findtext("defaults/staff-layout/staff-distance") == "60"
+
+
+def test_systems_laid_out_anew_have_the_default_distances() -> None:
+    root = _with_systems(
+        SystemGeometry(first_measure=1, percent=50),
+        staff_tops=((1, 12),),
+        new_system=SystemGeometry(
+            first_measure=0, top_stored=-60, bottom_stored=-144, above_stored=-24
+        ),
+    )
+    line, page = root.findall("part/measure/print")
+    # above: 60 + 24, twice as many at half size, and 12; below: 144 - 96
+    assert line.findtext("system-layout/system-distance") == "95"
+    assert page.findtext("system-layout/top-system-distance") == "75"
+    assert root.findtext("defaults/system-layout/system-distance") == "95"
+
+
+def test_the_staff_distance_is_the_usual_one() -> None:
     root = _with_systems(
         SystemGeometry(first_measure=1),
         SystemGeometry(first_measure=2, percent=50, staff_tops=((1, 0), (2, 192))),
         staff_tops=((1, 0), (2, 240), (3, 432)),
     )
-    # 144 and 96 EVPU in the first system, 96 at half size in the second: 60, 40 and 80 tenths
-    assert root.findtext("defaults/staff-layout/staff-distance") == "60"
+    # 144 and 96 EVPU in the first system, 96 in the second: 60, 40 and 40 tenths
+    assert root.findtext("defaults/staff-layout/staff-distance") == "40"
+
+
+def test_a_staff_with_another_distance_says_it_where_a_system_starts() -> None:
+    def part(name: str, gaps: tuple[tuple[int, int], ...] = ()) -> Part:
+        measures = tuple(
+            Measure(number=n, voices=(), new_system=n == 2)  # two systems of a bar
+            for n in (1, 2)
+        )
+        return Part(id=name, name=name, measures=measures, staff_gaps=gaps)
+
+    layout = Layout(
+        page=PageGeometry(height=3168, width=2448),
+        systems=(SystemGeometry(first_measure=1), SystemGeometry(first_measure=2)),
+        staff_tops=((1, 0), (2, 192), (3, 384)),
+    )
+    parts = (part("P1"), part("P2", ((1, 96), (2, 240))), part("P3", ((1, 96), (2, 96))))
+    root = ET.fromstring(to_musicxml(Score(parts=parts, layout=layout)).decode())
+    found = [
+        (p.get("id"), m.get("number"), m.findtext("print/staff-layout/staff-distance"))
+        for p in root.iter("part")
+        for m in p.iter("measure")
+        if m.find("print/staff-layout") is not None
+    ]
+    assert found == [("P2", "2", "100")]
+    bare = ET.fromstring(to_musicxml(Score(parts=parts, layout=layout), layout=False).decode())
+    assert bare.find(".//staff-layout") is None
 
 
 def test_distances_are_left_out_where_the_breaks_are_not_the_files_systems() -> None:

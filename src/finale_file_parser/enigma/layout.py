@@ -7,6 +7,7 @@ Units stay EVPU, 288 to the inch; turning them into tenths is the exporter's cho
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Sequence
 from dataclasses import replace
 
@@ -19,6 +20,7 @@ __all__ = [
     "measure_widths",
     "multi_rests",
     "read_layout",
+    "staff_gaps",
     "staff_sizes",
     "system_numbers",
     "system_ranges",
@@ -550,6 +552,7 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
         else None,
         page_text=texts,
         staff_tops=_staff_tops(gaps[0]) if gaps else (),
+        new_system=_new_system(document),
     )
 
 
@@ -593,6 +596,35 @@ def staff_sizes(
         if changes:
             out[staff] = tuple(changes)
     return out
+
+
+def _new_system(document: EnigmaDocument) -> SystemGeometry | None:
+    for record in document.options.of_tag("defaultSystem"):
+        return SystemGeometry(
+            first_measure=0,
+            top_stored=_int(record, "top"),
+            bottom_stored=_int(record, "bottom"),
+            above_stored=_int(record, "distance"),
+        )
+    return None
+
+
+def staff_gaps(
+    document: EnigmaDocument, layout: Layout | None, staves: Sequence[int]
+) -> dict[int, tuple[tuple[int, int], ...]]:
+    """By staff, `Part.staff_gaps`: `(first measure, EVPU)` of every system with a staff above."""
+    if layout is None or not layout.systems:
+        return {}
+    ranges = layout.flow or system_ranges(layout.systems, measure_spaces(document), layout.page)
+    out: dict[int, list[tuple[int, int]]] = {}
+    for number, (start, _) in enumerate(ranges):
+        tops = _geometry(layout.systems, number).staff_tops or layout.staff_tops
+        shown = [top for top in tops if top[0] in staves]
+        if start:
+            for (_, upper), (staff, lower) in itertools.pairwise(shown):
+                gap = lower - upper - _NOMINAL_STAFF_HEIGHT
+                out.setdefault(staff, []).append((start, gap))
+    return {staff: tuple(gaps) for staff, gaps in out.items()}
 
 
 def _int_attr(record: Record, name: str) -> int:

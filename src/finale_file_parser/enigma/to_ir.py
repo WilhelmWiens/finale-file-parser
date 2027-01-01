@@ -47,6 +47,7 @@ from finale_file_parser.enigma.layout import (
     measure_widths,
     multi_rests,
     read_layout,
+    staff_gaps,
     staff_sizes,
     system_numbers,
 )
@@ -490,8 +491,9 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
     ]
     layout = read_layout(document)
     drawn = staff_sizes(document, layout, staves)
+    gaps = staff_gaps(document, layout, staves)
     parts = [
-        replace(part, staff_sizes=drawn.get(staff, ()))
+        replace(part, staff_sizes=drawn.get(staff, ()), staff_gaps=gaps.get(staff, ()))
         for staff, part in zip(staves, parts, strict=True)
     ]
     heights = lyric_heights(document)
