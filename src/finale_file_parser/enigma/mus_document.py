@@ -103,6 +103,7 @@ from finale_file_parser.enigma.mus_rows import MusRowRecord, MusRows, read_mus_r
 from finale_file_parser.enigma.music import MAX_DURATION_EDU
 from finale_file_parser.enigma.noteheads import notehead_records
 from finale_file_parser.enigma.staff_measures import floating_records
+from finale_file_parser.enigma.staff_styles import blank_layer_records, with_styled_staves
 from finale_file_parser.enigma.text import plain_text, staff_names
 from finale_file_parser.enigma.text_fonts import (
     any_reading_chosen,
@@ -504,7 +505,7 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     2011 binary *is* the ETF layout -- so only the byte order and the framing
     differ, and the field decoders above are shared rather than reimplemented.
     """
-    rows = read_mus_rows(path)
+    rows = with_styled_staves(read_mus_rows(path))
     legacy = _is_3x(path)
     if not any(tag == "GF" for tag, _, _ in rows.details):
         # No frame holds means nothing places music on a staff. Three corpus
@@ -2614,6 +2615,7 @@ def _rows_details(
     out.extend(_rows_groups(rows))
     out.extend(notehead_records(rows))
     out.extend(floating_records(rows))
+    out.extend(blank_layer_records(rows))
     out.extend(cross_staff_records(rows))
     return out
 

@@ -10,6 +10,13 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2027-01-01 — DECIDED: staff styles hide notes and transpose whole staves, no more
+
+`Sy` puts a staff style on a run of bars (spec 7.12). Blank notation becomes `print-object="no"`; the notes sound on. A transposition is
+read only where the style covers the whole staff: MuseScore 4.7.5 passes over a `<transpose>` inside a part and would play the written
+notes. Slashes and bar repeats are decoded but not written: no file has slashes, and the only bar repeat stands on bar 1, where
+MuseScore would replace the notes. Ossias show bars that are exported at their own place, and stay out.
+
 ## 2027-01-01 — DECIDED: signs drawn with lines are read by their lines
 
 Breath marks, pick strokes, accents and strong accents that somebody drew instead of taking them from a font (spec 7.4.4), about 1,000
