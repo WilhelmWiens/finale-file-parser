@@ -30,6 +30,7 @@ from enum import Enum
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.text import plain_text
 from finale_file_parser.enigma.text_fonts import symbol_font_of_text
+from finale_file_parser.enigma.text_style import TextStyle, font_names, text_style
 
 __all__ = ["Lyric", "LyricKind", "Syllabic", "lyrics_by_entry", "verse_syllables"]
 
@@ -101,8 +102,8 @@ class Lyric:
     line: int = 0
     """0 for the verse's own line; 1, 2 ... for further lines of the same verse under this note."""
 
-    font: str = ""
-    """The font of a verse set in a music-symbol font (`New_1`: number-notation glyphs), else ''."""
+    style: TextStyle = TextStyle()
+    """How the verse is set."""
 
 
 def verse_syllables(document: EnigmaDocument, kind: LyricKind, number: int) -> tuple[str, ...]:
@@ -122,12 +123,13 @@ def lyrics_by_entry(document: EnigmaDocument) -> dict[int, tuple[Lyric, ...]]:
     outside its verse are dropped rather than guessed at -- a verse can be
     shortened after the notes are entered, which leaves the index dangling.
     """
-    cache: dict[tuple[LyricKind, int], tuple[tuple[str, bool], ...]] = {}
+    cache: _Verses = {}
+    fonts = font_names(document)
     out: dict[int, list[Lyric]] = {}
     for tag, kind_name in _LYRIC_DETAILS.items():
         kind = LyricKind(kind_name)
         for record in document.details.of_tag(tag):
-            resolved = _resolve(document, record, kind, cache)
+            resolved = _resolve(document, record, kind, cache, fonts)
             if resolved is None:
                 continue
             entnum, lyric = resolved
@@ -225,11 +227,16 @@ def with_extension_ends(
     }
 
 
+_Verses = dict[tuple[LyricKind, int], tuple[tuple[tuple[str, bool], ...], TextStyle]]
+"""The syllables of each verse and how it is set."""
+
+
 def _resolve(
     document: EnigmaDocument,
     record: Record,
     kind: LyricKind,
-    cache: dict[tuple[LyricKind, int], tuple[tuple[str, bool], ...]],
+    cache: _Verses,
+    fonts: dict[int, str],
 ) -> tuple[int, Lyric] | None:
     number = field_int(record.fields.get("lyricNumber"))
     index = field_int(record.fields.get("syll"))
@@ -240,8 +247,8 @@ def _resolve(
         return None
     key = (kind, number)
     if key not in cache:
-        cache[key] = _tokenise(document, kind, number)
-    syllables = cache[key]
+        cache[key] = (_tokenise(document, kind, number), _verse_style(document, *key, fonts))
+    syllables, style = cache[key]
     if not 1 <= index <= len(syllables):
         return None
     text, continues = syllables[index - 1]
@@ -257,14 +264,20 @@ def _resolve(
             field_int(record.fields.get("horzOff")) or 0,
             field_int(record.fields.get("vertOff")) or 0,
         ),
-        font=_verse_font(document, kind, number),
+        style=style,
     )
 
 
-def _verse_font(document: EnigmaDocument, kind: LyricKind, number: int) -> str:
-    """The symbol font a verse is set in, else ''."""
+def _verse_style(
+    document: EnigmaDocument, kind: LyricKind, number: int, fonts: dict[int, str]
+) -> TextStyle:
+    """How a verse is set, by its first syllable; a symbol font (`New_1`) keeps its name here,
+    for its letters mean nothing in another one."""
     record = document.texts.get(kind.value, number)
-    return symbol_font_of_text(record.text) if record is not None else ""
+    if record is None:
+        return TextStyle()
+    style = text_style(record.text, fonts)
+    return style._replace(font=symbol_font_of_text(record.text) or style.font)
 
 
 def _syllabic(after_hyphen: bool, before_hyphen: bool) -> Syllabic:

@@ -28,6 +28,7 @@ from finale_file_parser.enigma.layout import (
     measure_widths,
     multi_rests,
     read_layout,
+    staff_sizes,
     system_ranges,
 )
 from finale_file_parser.enigma.mus_document import (
@@ -43,7 +44,7 @@ def _words(*values: int, order: str = "<") -> bytes:
     return b"".join(struct.pack(f"{order}h" if v < 0 else f"{order}H", v) for v in values)
 
 
-def _document(*others: Record) -> EnigmaDocument:
+def _document(*others: Record, details: tuple[Record, ...] = ()) -> EnigmaDocument:
     empty: tuple[Record, ...] = ()
     return EnigmaDocument(
         version="test",
@@ -51,7 +52,7 @@ def _document(*others: Record) -> EnigmaDocument:
         mappings=Pool(records=empty),
         options=OptionsPool(records=empty),
         others=OthersPool(records=others),
-        details=DetailsPool(records=empty),
+        details=DetailsPool(records=details),
         entries=EntriesPool(records=empty),
         texts=TextsPool(records=empty),
     )
@@ -765,3 +766,35 @@ def test_a_3x_file_with_listed_systems_is_page_fitted_for_any_staff_count() -> N
     )
     assert _page_stack(gaps, page) is None
     assert _page_stack(gaps, page, listed=True) == 500
+
+
+def test_a_staff_size_is_that_in_the_system_times_the_systems_own() -> None:
+    def system(n: int, percent: int) -> Record:
+        return _rec("staffSystemSpec", n, firstMeasure=n * 4 - 3, nextMeasure=0, percent=percent)
+
+    small = tuple(
+        Record(
+            tag="staffSize",
+            attrs={"cmper1": str(n), "cmper2": "7"},
+            text="",
+            fields={"percent": "75"},
+        )
+        for n in (1, 2)
+    )
+    document = _document(
+        _page_record(),
+        system(1, 100),
+        system(2, 100),
+        system(3, 80),
+        system(4, 100),
+        details=small,
+    )
+    found = staff_sizes(document, read_layout(document), [7, 8])
+    assert found == {7: ((1, 75), (9, 80), (13, 100)), 8: ((9, 80), (13, 100))}
+
+
+def test_staves_of_one_size_have_none() -> None:
+    document = _document(
+        _page_record(), _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=0, percent=85)
+    )
+    assert staff_sizes(document, read_layout(document), [1]) == {}

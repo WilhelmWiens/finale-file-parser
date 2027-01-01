@@ -47,6 +47,7 @@ from finale_file_parser.enigma.layout import (
     measure_widths,
     multi_rests,
     read_layout,
+    staff_sizes,
 )
 from finale_file_parser.enigma.lines import lines_by_measure
 from finale_file_parser.enigma.location import effective_keys, locate_entries, unkeyed_staves
@@ -482,6 +483,11 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         for staff, part in zip(staves, parts, strict=True)
     ]
     layout = read_layout(document)
+    drawn = staff_sizes(document, layout, staves)
+    parts = [
+        replace(part, staff_sizes=drawn.get(staff, ()))
+        for staff, part in zip(staves, parts, strict=True)
+    ]
     parts = [_with_layout(part, layout, measure_widths(document, layout)) for part in parts]
     spaces = measure_spaces(document)
     parts = [with_drawn_signs(with_drawn_hairpins(part, spaces)) for part in parts]
@@ -501,6 +507,8 @@ def build_score(document: EnigmaDocument, *, hidden_staves: bool = False) -> Sco
         lyricist=info.get("lyricist", ""),
         arranger=info.get("arranger", ""),
         layout=layout,
+        text_font=_default_font(document, "text"),
+        lyric_font=_default_font(document, "lyric"),
         metadata={k: v for k, v in info.items() if k not in _SCORE_INFO},
     )
 
@@ -552,6 +560,15 @@ def _with_layout(part: Part, layout: Layout | None, widths: dict[int, int]) -> P
             for measure in part.measures
         ),
     )
+
+
+def _default_font(document: EnigmaDocument, kind: str) -> tuple[str, int, bool]:
+    """The `text` or `lyric` default: name, points, whether those are fixed."""
+    for record in document.options.of_tag("defaultFonts"):
+        points = field_int(record.fields.get(f"{kind}Size"))
+        fixed = record.fields.get(f"{kind}Fixed") == "1"
+        return str(record.fields.get(f"{kind}Font", "")), points or 0, fixed
+    return "", 0, False
 
 
 def _fold_rest_runs(parts: list[Part], document: EnigmaDocument) -> list[Part]:
@@ -1442,7 +1459,11 @@ def _event(
                 extend=lyric.extend,
                 extend_length=lyric.extend_length,
                 extend_events=lyric.extend_events,
-                font=lyric.font,
+                font=lyric.style.font,
+                size=lyric.style.size,
+                fixed=lyric.style.fixed,
+                bold=lyric.style.bold,
+                italic=lyric.style.italic,
             )
             for lyric in sorted(lyrics, key=lambda item: item.number)
         ),

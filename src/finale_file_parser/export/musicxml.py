@@ -13,6 +13,7 @@ import math
 import re
 import statistics
 import xml.etree.ElementTree as ET
+from collections import Counter
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
@@ -143,7 +144,9 @@ def _units(score: Score, *, grand_staff: bool) -> list[_Unit]:
     return units
 
 
-def to_musicxml(score: Score, *, layout: bool = True, grand_staff: bool = True) -> bytes:
+def to_musicxml(
+    score: Score, *, layout: bool = True, grand_staff: bool = True, staff_sized_text: bool = False
+) -> bytes:
     """Render `score` as a MusicXML document.
 
     With `layout` (the default) the page layout the file records is written too: paper size,
@@ -152,6 +155,10 @@ def to_musicxml(score: Score, *, layout: bool = True, grand_staff: bool = True) 
 
     With `grand_staff` (the default) a piano brace pair whose second staff is unnamed is written
     as one part of two staves, as Finale NotePad does; without it every staff is its own part.
+
+    The sizes of words and lyrics are points on the paper, as MusicXML has them and NotePad writes
+    them. MuseScore 4.7 takes them as points at its own default staff size and scales them with
+    the staff once more; `staff_sized_text` writes the sizes that come out right there.
 
     Raises:
         ExportError: a duration has no MusicXML note type, or the divisions
@@ -164,6 +171,8 @@ def to_musicxml(score: Score, *, layout: bool = True, grand_staff: bool = True) 
         dropped = _append_credits(root, score.layout, score)
     else:
         dropped = []
+    fonts = _Fonts(score, layout=layout, staff_sized=staff_sized_text)
+    fonts.append_defaults(root)
 
     units = _units(score, grand_staff=grand_staff)
     _append_part_list(root, score, units)
@@ -177,6 +186,7 @@ def to_musicxml(score: Score, *, layout: bool = True, grand_staff: bool = True) 
         _append_system_distances(first_part, score.layout)
     if dropped and score.layout is not None:
         _append_page_words(root, score, units, dropped)
+    fonts.finish(root)
 
     ET.indent(root, space="  ")
     # Text from a `.mus` can carry control bytes no XML 1.0 document may hold; one would make the
@@ -212,12 +222,7 @@ def _staff_scale(layout: Layout) -> float:
     """How large the staff is drawn compared with the nominal 96 EVPU: its own height, the page
     reduction and the first system's own reduction (1.0 when the file records none of them)."""
     page = layout.page.percent if layout.page else 100
-    # NotePad takes the reduction of the last system the file fixes the start of, as it takes the
-    # last page's: file 4465 85 ... 100 exports at 100, file 7189
-    #  85 ... 85 and a trailing unplaced record at 100 at 85. The first system's
-    # percent fits 572 of 575 files, this one 573 (file 3367 fits neither).
-    placed = [s for s in layout.systems if s.first_measure]
-    system = (placed or list(layout.systems))[-1].percent if layout.systems else 100
+    system = layout.system_percent
     return _staff_height(layout) / _STAFF_HEIGHT * page * system / 10_000 or 1.0
 
 
@@ -460,7 +465,9 @@ def _append_credits(
                     words.set("default-x", _number(x))
                     words.set("default-y", _number(y))
                 # Each piece states its size: MuseScore carries the one before on.
-                words.set("font-size", _number((run.size or text.size) * reduction))
+                words.set(
+                    "font-size", _number((run.size or text.size) * (1 if run.fixed else reduction))
+                )
                 for name, value in _style(run).items():
                     words.set(name, value)
                 if not index:
@@ -1211,8 +1218,14 @@ def _append_part(
     _cross_staves(element, {} if lower is None else {part.id: "1", lower.id: "2"})
     _renumber_voices(element)
     for number, each in ((None if lower is None else "1", part), ("2", lower)):
-        if each is not None and each.staff_lines is not None:
-            _append_staff_lines(element, each.staff_lines, number)
+        if each is not None:
+            sizes = dict(each.staff_sizes) if unit is not None else {}
+            for index, (bar, written) in enumerate(
+                zip(each.measures, element.findall("measure"), strict=True)
+            ):
+                size, lines = sizes.get(bar.number), None if index else each.staff_lines
+                if size is not None or lines is not None:
+                    _append_staff_details(written, number, lines=lines, size=size)
         if each is not None and each.clefs_hidden:
             for clef in element.iterfind("measure/attributes/clef"):
                 if clef.get("number") == number:
@@ -1301,16 +1314,22 @@ def _hide_barlines(part: ET.Element) -> None:
         style.text = "none"
 
 
-def _append_staff_lines(part: ET.Element, lines: int, number: str | None) -> None:
-    """`<staff-details>` with the staff's lines, in the attributes of the first measure.
+def _append_staff_details(
+    measure: ET.Element, number: str | None, *, lines: int | None = None, size: int | None = None
+) -> None:
+    """`<staff-details>` with the staff's lines and its size in percent.
 
     A display octave counts from the bottom line, so a reader has to know which line that is.
     """
-    attributes = part.find("measure/attributes")
+    attributes = measure.find("attributes")
     if attributes is None:
-        return
+        attributes = ET.Element("attributes")
+        measure.insert(1 if len(measure) and measure[0].tag == "print" else 0, attributes)
     details = ET.Element("staff-details", {"number": number} if number else {})
-    ET.SubElement(details, "staff-lines").text = str(lines)
+    if lines is not None:
+        ET.SubElement(details, "staff-lines").text = str(lines)
+    if size is not None:
+        ET.SubElement(details, "staff-size").text = str(size)
     after = ("transpose", "measure-style")
     at = next((i for i, child in enumerate(attributes) if child.tag in after), len(attributes))
     attributes.insert(at, details)
@@ -1499,7 +1518,95 @@ def _style(text: Expression | Jump | PageText | TextRun) -> dict[str, str]:
     """`font-style`, `font-weight` and `underline` of a text that is italic, bold or underlined."""
     italic = {"font-style": "italic"} if text.italic else {}
     weight = {"font-weight": "bold"} if text.bold else {}
-    return italic | weight | ({"underline": "1"} if text.underline else {})
+    font = {"font-family": text.font} if text.font else {}
+    return font | italic | weight | ({"underline": "1"} if text.underline else {})
+
+
+def _stored_size(text: Expression | Jump | TextRun | Lyric) -> str:
+    """The points as stored, with a mark where no reduction applies to them."""
+    return f"{text.size} fixed" if text.fixed else str(text.size)
+
+
+def _sized_style(text: Expression | Jump | TextRun) -> dict[str, str]:
+    """`_style` of words in a measure, with the stored points: `_Fonts.finish` scales them."""
+    return _style(text) | {"font-size": _stored_size(text)}
+
+
+_STAFF_SIZED = (20 / 72 * _MM_PER_INCH) / (_STAFF_HEIGHT / _EVPU_PER_INCH * _MM_PER_INCH)
+"""MuseScore's default staff (20 points high) over Finale's (24 points)."""
+
+
+_DEFAULT_POINTS = 12
+
+
+class _Fonts:
+    """The default fonts of a score, and the sizes its words and lyrics are written in."""
+
+    def __init__(self, score: Score, *, layout: bool, staff_sized: bool) -> None:
+        self.staff_sized = staff_sized
+        shown = _staff_scale(score.layout) if score.layout is not None else 1.0
+        self.scale = _STAFF_SIZED if staff_sized else shown if layout else 1.0
+        self.fixed_scale = _STAFF_SIZED / shown if staff_sized and layout else 1.0
+        font, points, fixed = score.text_font
+        self.text = (font, self._points(points or _DEFAULT_POINTS, fixed))
+        font, points, fixed = score.lyric_font
+        stored = self._points(points, fixed) if points else self.text[1]
+        self.stored_lyric = (font or self.text[0], stored)
+        used = Counter(
+            (lyric.font or self.stored_lyric[0], self._lyric_points(lyric))
+            for part in score.parts
+            for measure in part.measures
+            for voice in measure.voices
+            for event in voice.events
+            for lyric in event.lyrics
+            if lyric.text
+        )
+        self.has_lyrics = bool(used)
+        # The font most syllables have, so that few need one of their own.
+        self.lyric = used.most_common(1)[0][0] if used else self.stored_lyric
+
+    def _points(self, points: int, fixed: bool) -> str:
+        return _number(points * (self.fixed_scale if fixed else self.scale))
+
+    def _lyric_points(self, lyric: Lyric) -> str:
+        return self._points(lyric.size, lyric.fixed) if lyric.size else self.stored_lyric[1]
+
+    def _size_of(self, stored: str, default: str) -> str:
+        """The size of a text from what `_stored_size` noted."""
+        points, _, fixed = stored.partition(" ")
+        return self._points(int(points), bool(fixed)) if int(points or 0) else default
+
+    def append_defaults(self, root: ET.Element) -> None:
+        """`<word-font>` and `<lyric-font>`. The size of words is left out with `staff_sized`:
+        MuseScore would give it to measure numbers and page headers, which it does not scale."""
+        defaults = root.find("defaults")
+        if defaults is None:
+            defaults = ET.SubElement(root, "defaults")
+        for tag, (font, size) in (("word-font", self.text), ("lyric-font", self.lyric)):
+            look = {"font-family": font} if font else {}
+            if tag == "word-font" and not self.staff_sized or tag == "lyric-font":
+                look["font-size"] = size
+            if look and (tag == "word-font" or self.has_lyrics):
+                ET.SubElement(defaults, tag, look)
+
+    def finish(self, root: ET.Element) -> None:
+        """Scale the stored points, and leave out what the defaults say already."""
+        for words in root.iter("credit-words"):
+            if words.get("font-family") == self.text[0]:
+                del words.attrib["font-family"]
+        for part in root.iter("part"):
+            for words in part.iter("words"):
+                if "font-size" in words.attrib:
+                    words.set("font-size", self._size_of(words.attrib["font-size"], self.text[1]))
+                if words.get("font-family") == self.text[0]:
+                    del words.attrib["font-family"]
+            for text in part.iterfind(".//lyric/text"):
+                family = text.attrib.pop("font-family", "") or self.stored_lyric[0]
+                size = self._size_of(text.attrib.pop("font-size", ""), self.stored_lyric[1])
+                if family and family != self.lyric[0]:
+                    text.set("font-family", family)
+                if size != self.lyric[1]:
+                    text.set("font-size", size)
 
 
 def _runs(text: Expression | PageText) -> tuple[TextRun, ...]:
@@ -1507,24 +1614,27 @@ def _runs(text: Expression | PageText) -> tuple[TextRun, ...]:
     after they were read."""
     if "".join(run.text for run in text.runs) == text.text and text.runs:
         return text.runs
-    return (TextRun(text.text, text.bold, text.italic, text.underline),)
+    return (
+        TextRun(
+            text.text, text.bold, text.italic, text.underline, text.font, text.size, text.fixed
+        ),
+    )
 
 
 def _put_words(kind: ET.Element, text: Expression | PageText, frame: dict[str, str]) -> None:
     """`<words>`, one for each stretch of the same style."""
     for run in _joined(_runs(text)):
-        ET.SubElement(kind, "words", frame | _style(run)).text = run.text
+        ET.SubElement(kind, "words", frame | _sized_style(run)).text = run.text
 
 
 def _joined(runs: tuple[TextRun, ...]) -> list[TextRun]:
-    """`runs` without their sizes: words in a measure state none."""
+    """`runs` with neighbours of the same look in one piece."""
     out: list[TextRun] = []
     for run in runs:
-        plain = replace(run, size=0)
-        if out and replace(out[-1], text="") == replace(plain, text=""):
-            out[-1] = replace(plain, text=out[-1].text + run.text)
+        if out and replace(out[-1], text="") == replace(run, text=""):
+            out[-1] = replace(run, text=out[-1].text + run.text)
         else:
-            out.append(plain)
+            out.append(run)
     return out
 
 
@@ -1824,7 +1934,7 @@ def _append_jumps(element: ET.Element, jumps: list[Jump]) -> None:
         if jump.sign:
             ET.SubElement(kind, jump.sign)
         else:
-            ET.SubElement(kind, "words", _style(jump)).text = jump.words
+            ET.SubElement(kind, "words", _sized_style(jump)).text = jump.words
         if sound:
             ET.SubElement(direction, "sound", sound)
 
@@ -2457,6 +2567,12 @@ def _append_lyric(note: ET.Element, lyric: Lyric) -> None:
             text.text = part
             if lyric.font:
                 text.set("font-family", lyric.font)
+            if lyric.size:
+                text.set("font-size", _stored_size(lyric))
+            if lyric.italic:
+                text.set("font-style", "italic")
+            if lyric.bold:
+                text.set("font-weight", "bold")
     if lyric.extend_role:
         ET.SubElement(element, "extend", type=lyric.extend_role)
 

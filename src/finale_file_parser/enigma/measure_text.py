@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from finale_file_parser.enigma.document import EnigmaDocument, field_int
 from finale_file_parser.enigma.text import plain_text, text_block
-from finale_file_parser.enigma.text_style import text_runs, text_style
+from finale_file_parser.enigma.text_style import font_names, text_runs, text_style
 from finale_file_parser.ir import Expression
 
 __all__ = ["measure_texts_by_staff"]
@@ -27,6 +27,7 @@ def measure_texts_by_staff(
     document: EnigmaDocument,
 ) -> dict[tuple[int, int], tuple[Expression, ...]]:
     """The text blocks the score attaches, keyed by `(staff, measure)`, in document order."""
+    fonts = font_names(document)
     out: dict[tuple[int, int], list[Expression]] = {}
     for record in document.details.of_tag(_TAG):
         staff = field_int(record.attrs.get("cmper1"))
@@ -37,12 +38,12 @@ def measure_texts_by_staff(
         markup = text_block(document, block)
         text = " ".join(plain_text(markup).split()) if markup else ""
         if text:
-            style = text_style(markup or "")
+            style = text_style(markup or "", fonts)
             out.setdefault((staff, measure), []).append(
                 Expression(
                     text=text,
                     category=CATEGORY,
-                    runs=text_runs(markup or "", text),
+                    runs=text_runs(markup or "", text, fonts=fonts),
                     **style._asdict(),
                 )
             )

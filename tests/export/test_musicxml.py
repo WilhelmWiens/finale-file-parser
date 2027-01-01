@@ -778,7 +778,7 @@ def test_words_that_change_their_style_are_several_words() -> None:
         "part/measure/direction/direction-type"
     )
     assert [[(w.text, w.get("font-weight")) for w in kind] for kind in kinds] == [
-        [("Lento ", "bold"), ("ma non troppo", None)]
+        [("Lento ", "bold"), ("ma non ", None), ("troppo", None)]
     ]
 
 
@@ -788,7 +788,10 @@ def test_words_changed_after_their_runs_were_read_have_one_style() -> None:
     (words,) = _tree(_score(_note(), expressions=(mark,))).findall(
         "part/measure/direction/direction-type/words"
     )
-    assert (words.text, words.attrib) == ("Lento", {"font-weight": "bold", "underline": "1"})
+    assert (words.text, words.attrib) == (
+        "Lento",
+        {"font-weight": "bold", "underline": "1", "font-size": "12"},
+    )
 
 
 def test_a_rehearsal_mark_is_not_words() -> None:
