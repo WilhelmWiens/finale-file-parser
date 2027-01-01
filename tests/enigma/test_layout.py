@@ -28,6 +28,8 @@ from finale_file_parser.enigma.layout import (
     measure_widths,
     multi_rests,
     read_layout,
+    staff_gaps,
+    staff_hidden,
     staff_sizes,
     system_ranges,
 )
@@ -798,3 +800,57 @@ def test_staves_of_one_size_have_none() -> None:
         _page_record(), _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=0, percent=85)
     )
     assert staff_sizes(document, read_layout(document), [1]) == {}
+
+
+def _system(number: int, **fields: object) -> Record:
+    first = number * 4 - 3
+    return _rec("staffSystemSpec", number, firstMeasure=first, nextMeasure=first + 4, **fields)
+
+
+def _reduced(staff: int, system: int, percent: int) -> Record:
+    attrs = {"cmper1": str(system), "cmper2": str(staff)}
+    return Record(tag="staffSize", attrs=attrs, text="", fields={"percent": str(percent)})
+
+
+def test_a_system_with_a_list_of_its_own_hides_the_other_staves() -> None:
+    document = _document(
+        _page_record(),
+        *(_system(n) for n in (1, 2, 3)),
+        _rec("staffGap", 0, stack=560, tops="1:0,2:240,3:464"),
+        _rec("systemStaves", 2, stack=336, tops="1:0,3:240"),
+    )
+    layout = read_layout(document)
+    assert staff_hidden(document, layout, [1, 2, 3]) == {2: ((5, True), (9, False))}
+    assert staff_gaps(document, layout, [1, 2, 3]) == {
+        2: ((1, 144), (9, 144)),
+        3: ((1, 128), (5, 144), (9, 128)),
+    }
+
+
+def test_a_view_hides_the_staves_it_does_not_list() -> None:
+    document = _document(
+        _page_record(),
+        _system(1),
+        _rec("staffGap", 0, stack=560, tops="1:0,2:240,3:464", viewTops="1:0,3:220"),
+        details=(_reduced(1, 1, 75),),
+    )
+    layout = read_layout(document)
+    assert staff_hidden(document, layout, [1, 2, 3]) == {2: ((1, True),)}
+    # Staff 1 is 72 EVPU high; staff 2 stands where the score's own list has it.
+    gaps = staff_gaps(document, layout, [1, 2, 3])
+    assert gaps == {2: ((1, 168),), 3: ((1, 148),)}
+
+
+def test_systems_lists_come_before_the_views() -> None:
+    document = _document(
+        _page_record(),
+        _system(1),
+        _rec("staffGap", 0, stack=336, tops="1:0,2:240", viewTops="1:0"),
+        _rec("systemStaves", 1, stack=336, tops="1:0,2:240"),
+        details=(_reduced(2, 1, 80),),
+    )
+    layout = read_layout(document)
+    assert layout is not None
+    assert layout.view_tops == ()
+    assert layout.systems[0].last_percent == 80
+    assert staff_hidden(document, layout, [1, 2]) == {}

@@ -53,12 +53,13 @@ def _staff_height(stored: int) -> int:
     return stored if low <= stored <= high else _NOMINAL_STAFF_HEIGHT
 
 
-def _staff_tops(record: Record | None) -> tuple[tuple[int, int], ...]:
+def _staff_tops(record: Record | None, name: str = "tops") -> tuple[tuple[int, int], ...]:
     """The staves of an instrument list, each with the depth of its top line, from the top down."""
-    if record is None or not record.fields.get("tops"):
+    if record is None or not record.fields.get(name):
         return ()
-    slots = [slot.split(":") for slot in str(record.fields["tops"]).split(",")]
-    return tuple(sorted(((int(a), int(b)) for a, b in slots), key=lambda staff: staff[1]))
+    slots = [slot.split(":") for slot in str(record.fields[name]).split(",")]
+    tops = ((int(a), int(b)) for a, b in slots)
+    return tuple(sorted((top for top in tops if top[0]), key=lambda staff: staff[1]))
 
 
 def _systems(document: EnigmaDocument) -> tuple[SystemGeometry, ...]:
@@ -532,9 +533,15 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
     system_starts = sorted({m for start, end in ranges for m in (start, end) if m})
     # Every placed system has its own staff list (3.x `IU(n)`), so each one's height is known.
     listed = all(s.stack for s, (start, _) in zip(systems_fit, ranges, strict=False) if start)
+    staff_tops = _staff_tops(gaps[0]) if gaps else ()
+    view_tops = (
+        _staff_tops(gaps[0], "viewTops")
+        if gaps and not any(system.staff_tops for system in systems)
+        else ()
+    )
     return Layout(
         page=page,
-        systems=systems,
+        systems=_with_last_sizes(document, systems, view_tops or staff_tops),
         system_starts=tuple(system_starts),
         flow=tuple(flow or ()),
         page_starts=_page_starts(
@@ -551,7 +558,8 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
         if gaps and not gaps[0].fields.get("rows")
         else None,
         page_text=texts,
-        staff_tops=_staff_tops(gaps[0]) if gaps else (),
+        staff_tops=staff_tops,
+        view_tops=view_tops,
         new_system=_new_system(document),
     )
 
@@ -567,6 +575,30 @@ def system_numbers(document: EnigmaDocument, layout: Layout) -> dict[int, int]:
     return out
 
 
+def _with_last_sizes(
+    document: EnigmaDocument,
+    systems: tuple[SystemGeometry, ...],
+    usual: tuple[tuple[int, int], ...],
+) -> tuple[SystemGeometry, ...]:
+    sizes = _stored_sizes(document)
+    if not sizes:
+        return systems
+    return tuple(
+        replace(system, last_percent=sizes.get((tops[-1][0], number)) or _PERCENT)
+        if (tops := system.staff_tops or usual)
+        else system
+        for number, system in enumerate(systems, 1)
+    )
+
+
+def _stored_sizes(document: EnigmaDocument) -> dict[tuple[int, int], int]:
+    """The percent of each staff in a system that has one, by `(staff, system number)`."""
+    return {
+        (_int_attr(record, "cmper2"), _int_attr(record, "cmper1")): _int(record, "percent")
+        for record in document.details.of_tag("staffSize")
+    }
+
+
 def staff_sizes(
     document: EnigmaDocument, layout: Layout | None, staves: Sequence[int]
 ) -> dict[int, tuple[tuple[int, int], ...]]:
@@ -575,10 +607,7 @@ def staff_sizes(
     system's own, as far as that differs from the score's."""
     if layout is None or not layout.systems:
         return {}
-    stored = {
-        (_int_attr(record, "cmper2"), _int_attr(record, "cmper1")): _int(record, "percent")
-        for record in document.details.of_tag("staffSize")
-    }
+    stored = _stored_sizes(document)
     whole = layout.system_percent
     if not stored and all(system.percent == whole for system in layout.systems):
         return {}
@@ -612,19 +641,52 @@ def _new_system(document: EnigmaDocument) -> SystemGeometry | None:
 def staff_gaps(
     document: EnigmaDocument, layout: Layout | None, staves: Sequence[int]
 ) -> dict[int, tuple[tuple[int, int], ...]]:
-    """By staff, `Part.staff_gaps`: `(first measure, EVPU)` of every system with a staff above."""
+    """By staff, `Part.staff_gaps`: `(first measure, EVPU)` of every system with a staff above,
+    from the bottom line of that one at its own size in the system."""
     if layout is None or not layout.systems:
         return {}
+    sizes = _stored_sizes(document)
     ranges = layout.flow or system_ranges(layout.systems, measure_spaces(document), layout.page)
     out: dict[int, list[tuple[int, int]]] = {}
     for number, (start, _) in enumerate(ranges):
-        tops = _geometry(layout.systems, number).staff_tops or layout.staff_tops
-        shown = [top for top in tops if top[0] in staves]
+        tops = layout.tops_of(_geometry(layout.systems, number))
+        # The first staff of a view and those it leaves out stand where the score has them.
+        below = {staff for staff, _ in [top for top in tops if top[0] in staves][1:]}
+        left_out = layout.staff_tops if layout.view_tops else ()
         if start:
-            for (_, upper), (staff, lower) in itertools.pairwise(shown):
-                gap = lower - upper - _NOMINAL_STAFF_HEIGHT
-                out.setdefault(staff, []).append((start, gap))
+            for listed in (tops, left_out):
+                shown = [top for top in listed if top[0] in staves]
+                for (above, upper), (staff, lower) in itertools.pairwise(shown):
+                    if listed is tops or staff not in below:
+                        percent = sizes.get((above, number + 1)) or _PERCENT
+                        gap = lower - upper - _NOMINAL_STAFF_HEIGHT * percent // _PERCENT
+                        out.setdefault(staff, []).append((start, gap))
     return {staff: tuple(gaps) for staff, gaps in out.items()}
+
+
+def staff_hidden(
+    document: EnigmaDocument, layout: Layout | None, staves: Sequence[int]
+) -> dict[int, tuple[tuple[int, bool], ...]]:
+    """By staff, `Part.staff_hidden`: a system that lists its staves hides all the others, and so
+    does a view with a list of its own."""
+    if layout is None or not (
+        layout.view_tops or any(system.staff_tops for system in layout.systems)
+    ):
+        return {}
+    ranges = layout.flow or system_ranges(layout.systems, measure_spaces(document), layout.page)
+    out = {}
+    for staff in staves:
+        changes: list[tuple[int, bool]] = []
+        before = False
+        for number, (start, _) in enumerate(ranges):
+            listed = _geometry(layout.systems, number).staff_tops or layout.view_tops
+            hidden = bool(listed) and staff not in {shown for shown, _ in listed}
+            if start and hidden != before:
+                changes.append((start, hidden))
+                before = hidden
+        if changes:
+            out[staff] = tuple(changes)
+    return out
 
 
 def _int_attr(record: Record, name: str) -> int:

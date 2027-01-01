@@ -249,7 +249,8 @@ def _system_distance(layout: Layout, index: int) -> float:
     """
     before = layout.systems[index - 1]
     below = before.bottom_stored * _system_scale(before) / _system_scale(layout.systems[index])
-    return _top_distance(layout, index) - (below + _STAFF_HEIGHT) * _STAFF_UNIT
+    staff = _STAFF_HEIGHT * before.last_percent / 100
+    return _top_distance(layout, index) - (below + staff) * _STAFF_UNIT
 
 
 _SAME_DISTANCE = 0.5
@@ -1261,12 +1262,14 @@ def _append_part(
     for number, each in ((None if lower is None else "1", part), ("2", lower)):
         if each is not None:
             sizes = dict(each.staff_sizes) if unit is not None else {}
+            hides = dict(each.staff_hidden) if unit is not None else {}
             for index, (bar, written) in enumerate(
                 zip(each.measures, element.findall("measure"), strict=True)
             ):
                 size, lines = sizes.get(bar.number), None if index else each.staff_lines
-                if size is not None or lines is not None:
-                    _append_staff_details(written, number, lines=lines, size=size)
+                hidden = hides.get(bar.number)
+                if size is not None or lines is not None or hidden is not None:
+                    _append_staff_details(written, number, lines=lines, size=size, hidden=hidden)
         if each is not None and each.clefs_hidden:
             for clef in element.iterfind("measure/attributes/clef"):
                 if clef.get("number") == number:
@@ -1356,9 +1359,15 @@ def _hide_barlines(part: ET.Element) -> None:
 
 
 def _append_staff_details(
-    measure: ET.Element, number: str | None, *, lines: int | None = None, size: int | None = None
+    measure: ET.Element,
+    number: str | None,
+    *,
+    lines: int | None = None,
+    size: int | None = None,
+    hidden: bool | None = None,
 ) -> None:
-    """`<staff-details>` with the staff's lines and its size in percent.
+    """`<staff-details>` with the staff's lines, its size in percent and whether the systems from
+    here on leave it out.
 
     A display octave counts from the bottom line, so a reader has to know which line that is.
     """
@@ -1367,6 +1376,8 @@ def _append_staff_details(
         attributes = ET.Element("attributes")
         measure.insert(1 if len(measure) and measure[0].tag == "print" else 0, attributes)
     details = ET.Element("staff-details", {"number": number} if number else {})
+    if hidden is not None:
+        details.set("print-object", "no" if hidden else "yes")
     if lines is not None:
         ET.SubElement(details, "staff-lines").text = str(lines)
     if size is not None:

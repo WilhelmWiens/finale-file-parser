@@ -98,3 +98,30 @@ def test_staves_come_in_the_order_of_their_vertical_offsets() -> None:
     used = [r for r in _rows_others(rows, {}) if r.tag == "instUsed"]
     ranked = sorted(used, key=lambda r: int(r.attrs["inci"]))
     assert [r.fields["inst"] for r in ranked] == ["12", "18"]
+
+
+def test_the_view_names_the_list_it_shows() -> None:
+    from finale_file_parser.enigma.mus_document import _rows_others
+
+    def rows(view: int) -> MusRows:
+        def slot(staff: int, offset: int) -> bytes:
+            return struct.pack("<HHHHi", staff, 0, 0, 0, offset) + bytes(12)
+
+        payloads = {
+            ("Iu", 0): slot(1, 0) + slot(5, -1680),
+            ("Iu", 65528): slot(1, 0) + slot(5, -220),
+            ("23", 65534): struct.pack("<6H", 60, 0, 0, 0, view, 0),
+        }
+        return MusRows(
+            others={
+                key: MusRowRecord(tag=key[0], cmper=key[1], payload=payload)
+                for key, payload in payloads.items()
+            }
+        )
+
+    def shown(view: int) -> object:
+        gap = next(r for r in _rows_others(rows(view), {}) if r.tag == "staffGap")
+        return gap.fields.get("viewTops")
+
+    assert shown(0) is None
+    assert shown(65528) == "1:0,5:220"

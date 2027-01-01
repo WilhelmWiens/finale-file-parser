@@ -123,3 +123,17 @@ def test_a_lyric_says_its_height() -> None:
         ("-80", None),
         ("42.5", "above"),
     ]
+
+
+def test_a_hidden_staff_is_marked_where_that_changes() -> None:
+    score = _score(bars=3)
+    part = replace(score.parts[0], staff_hidden=((1, True), (3, False)), staff_sizes=((3, 75),))
+    root = _tree(replace(score, parts=(part,)))
+    found = [
+        (m.get("number"), d.get("print-object"), d.findtext("staff-size"))
+        for m in root.iter("measure")
+        for d in m.iterfind("attributes/staff-details")
+    ]
+    assert found == [("1", "no", None), ("3", "yes", "75")]
+    bare = _tree(replace(score, parts=(part,)), layout=False)
+    assert bare.find(".//staff-details") is None

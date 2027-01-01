@@ -117,9 +117,7 @@ def _staves(score: Score, layout: Layout, system: SystemGeometry) -> list[tuple[
     """`(part index, depth of its top line)` for each part the system shows."""
     index = {part.id: i for i, part in enumerate(score.parts)}
     listed = [
-        (index[f"P{staff}"], top)
-        for staff, top in system.staff_tops or layout.staff_tops
-        if f"P{staff}" in index
+        (index[f"P{staff}"], top) for staff, top in layout.tops_of(system) if f"P{staff}" in index
     ]
     if listed:
         return listed
