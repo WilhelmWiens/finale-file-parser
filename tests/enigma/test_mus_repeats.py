@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+from dataclasses import replace
 
 import pytest
 
@@ -70,7 +71,10 @@ def _placed(
     for number, (text, font) in palette.items():
         entries["RT", number] = text.ljust(12, b"\0")
         entries["RS", number] = _words(10, 0, font, 24, 0, 0)
-    return list(jumps_by_measure(_document(entries, year)).get(20, ()))
+    jumps = jumps_by_measure(_document(entries, year)).get(20, ())
+    assert {jump.size for jump in jumps} <= {24}
+    assert {jump.font for jump in jumps} <= {"", "Times New Roman"}
+    return [replace(jump, size=0, font="") for jump in jumps]
 
 
 def test_a_sign_without_a_jump_names_its_own_measure() -> None:

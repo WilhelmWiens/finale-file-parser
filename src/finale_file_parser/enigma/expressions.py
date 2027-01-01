@@ -121,7 +121,13 @@ from fractions import Fraction
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.metronome import parse_metronome
 from finale_file_parser.enigma.text import plain_text
-from finale_file_parser.enigma.text_style import TextStyle, style_of_bits, text_runs, text_style
+from finale_file_parser.enigma.text_style import (
+    TextStyle,
+    font_names,
+    style_of_bits,
+    text_runs,
+    text_style,
+)
 from finale_file_parser.formats.dynamics import (
     DYNAMICS_CATEGORY,
     described_dynamic,
@@ -700,6 +706,7 @@ def _texts(document: EnigmaDocument) -> dict[int, _Text]:
     The markup is kept long enough to answer both questions it decides -- which
     font, and whether the label is an insert -- and then discarded.
     """
+    fonts = font_names(document)
     out: dict[int, _Text] = {}
     for record in document.texts.records:
         if record.tag != _TEXT or "part" in record.attrs:
@@ -711,12 +718,18 @@ def _texts(document: EnigmaDocument) -> dict[int, _Text]:
         bits = field_int(record.fields.get("style"))
         out[number] = _Text(
             printed=plain_text(markup),
-            runs=text_runs(markup, plain_text(markup)) if bits is None else (),
+            runs=text_runs(markup, plain_text(markup), fonts=fonts) if bits is None else (),
             in_music_font=bool(_MUSIC_FONT.search(markup)),
             is_rehearsal=bool(_REHEARSAL.search(markup)),
             symbol=record.fields.get("symbol") == "1",
             literal=record.fields.get("literal") == "1",
-            style=text_style(markup) if bits is None else style_of_bits(bits),
+            style=text_style(markup, fonts)
+            if bits is None
+            else style_of_bits(
+                bits,
+                str(record.fields.get("font", "")),
+                field_int(record.fields.get("size")) or 0,
+            ),
             metronome=_read_metronome(str(record.fields.get("metronome") or "")),
         )
     return out

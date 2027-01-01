@@ -157,7 +157,27 @@ class Lyric:
     """Horizontal shift in tenths of a staff space (negative = left), written as `relative-x`."""
 
     font: str = ""
-    """A music-symbol font the text is set in (`New_1`), written as `font-family`; else ''."""
+    """The font the text is set in, '' where the file does not say."""
+
+    size: int = 0
+    """Points, 0 where the file does not say."""
+
+    fixed: bool = False
+    """`size` is that on the paper: no reduction applies to it."""
+
+    bold: bool = False
+    italic: bool = False
+
+    track: tuple[str, int] = ("", 0)
+    """Which of the source's text lines it is from: `verse`, `chorus` or `section`, and its number
+    there (`number` can be another one)."""
+
+    lift: int = 0
+    """How much higher than its line the syllable stands, in the source's unit (negative = lower);
+    `y` includes it."""
+
+    y: float | None = None
+    """Tenths of its baseline above the staff's top line (negative = below)."""
 
     hidden: bool = False
     """Not printed: a placeholder that ends an extension line in a reader which ignores
@@ -473,7 +493,9 @@ class TextRun:
     bold: bool = False
     italic: bool = False
     underline: bool = False
+    font: str = ""
     size: int = 0
+    fixed: bool = False
     """Points; 0 where nothing is said."""
 
 
@@ -496,6 +518,9 @@ class Jump:
     bold: bool = False
     italic: bool = False
     underline: bool = False
+    font: str = ""
+    size: int = 0
+    fixed: bool = False
 
 
 _BEAT_QUARTERS = {"whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5, "16th": 0.25}
@@ -601,7 +626,11 @@ class Expression:
     bold: bool = False
     italic: bool = False
     underline: bool = False
-    """How `text` is set, by its first character (`enigma.text_style`)."""
+    font: str = ""
+    size: int = 0
+    fixed: bool = False
+    """How `text` is set, by its first character (`enigma.text_style`); size in points, 0 where
+    the file does not say."""
 
     runs: tuple[TextRun, ...] = ()
     """The pieces of `text` where its style changes on the way; empty where it does not."""
@@ -921,6 +950,10 @@ class Part:
     staff_lines: int | None = None
     """Lines of the staff, where they are not five."""
 
+    staff_sizes: tuple[tuple[int, int], ...] = ()
+    """`(measure, percent)` wherever a system starts that has the staff in another size than the
+    one before; the first is 100 unless it is listed."""
+
     clefs_hidden: bool = False
     barlines_hidden: bool = False
     """The staff prints no clefs, or no barlines but those of repeats."""
@@ -1087,6 +1120,8 @@ class PageText:
     bold: bool = False
     italic: bool = False
     underline: bool = False
+    font: str = ""
+    fixed: bool = False
     """How the text is set, by its first character."""
 
     runs: tuple[TextRun, ...] = ()
@@ -1125,6 +1160,18 @@ class Layout:
 
     page_text: tuple[PageText, ...] = ()
 
+    @property
+    def system_percent(self) -> int:
+        """The system reduction the whole score is scaled by: that of the last system the file
+        fixes the start of.
+
+        As NotePad takes the last page's: file 4465 85 ... 100 exports at 100, file 7189
+        85 ... 85 and a trailing unplaced record at 100 at 85. The first system's percent fits
+        572 of 575 files, this one 573 (file 3367 fits neither).
+        """
+        placed = [system for system in self.systems if system.first_measure]
+        return (placed or list(self.systems))[-1].percent if self.systems else 100
+
 
 @dataclass(frozen=True)
 class Score:
@@ -1144,6 +1191,10 @@ class Score:
     lyricist: str = ""
     arranger: str = ""
     layout: Layout | None = None
+    text_font: tuple[str, int, bool] = ("", 0, False)
+    """The font of a text that names none: name, points, whether those are fixed."""
+    lyric_font: tuple[str, int, bool] = ("", 0, False)
+    """The same for a verse."""
     metadata: dict[str, str] = field(default_factory=dict)
     """Anything a reader recovered that the IR does not model yet. Kept so
     information is not silently discarded on the way in -- the decision above

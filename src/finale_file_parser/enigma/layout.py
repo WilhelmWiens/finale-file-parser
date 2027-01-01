@@ -19,6 +19,8 @@ __all__ = [
     "measure_widths",
     "multi_rests",
     "read_layout",
+    "staff_sizes",
+    "system_numbers",
     "system_ranges",
 ]
 
@@ -481,6 +483,8 @@ def _runs(records: object) -> tuple[TextRun, ...]:
             bold=bool(_int(r, "bold")),
             italic=bool(_int(r, "italic")),
             underline=bool(_int(r, "underline")),
+            font=str(r.fields.get("font", "")),
+            fixed=bool(_int(r, "fixed")),
             size=_int(r, "size"),
         )
         for r in (records if isinstance(records, tuple) else ())
@@ -508,6 +512,8 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
             bold=bool(_int(r, "bold")),
             italic=bool(_int(r, "italic")),
             underline=bool(_int(r, "underline")),
+            font=str(r.fields.get("font", "")),
+            fixed=bool(_int(r, "fixed")),
             runs=_runs(r.fields.get("runs")),
         )
         for r in document.others.of_tag("pageCredit")
@@ -545,6 +551,52 @@ def read_layout(document: EnigmaDocument) -> Layout | None:
         page_text=texts,
         staff_tops=_staff_tops(gaps[0]) if gaps else (),
     )
+
+
+def system_numbers(document: EnigmaDocument, layout: Layout) -> dict[int, int]:
+    """The number of the system each measure stands in, as far as the file fixes the systems."""
+    ranges = layout.flow or system_ranges(layout.systems, measure_spaces(document), layout.page)
+    last = max(measure_spaces(document), default=0)
+    out: dict[int, int] = {}
+    for number, (start, end) in enumerate(ranges, 1):
+        if start:
+            out.update(dict.fromkeys(range(start, end or last + 1), number))
+    return out
+
+
+def staff_sizes(
+    document: EnigmaDocument, layout: Layout | None, staves: Sequence[int]
+) -> dict[int, tuple[tuple[int, int], ...]]:
+    """By staff, the measures where its size changes and the percent from there on: that of the
+    staff in the system (`LP`, one record for a system and a staff; 100 without one) times the
+    system's own, as far as that differs from the score's."""
+    if layout is None or not layout.systems:
+        return {}
+    stored = {
+        (_int_attr(record, "cmper2"), _int_attr(record, "cmper1")): _int(record, "percent")
+        for record in document.details.of_tag("staffSize")
+    }
+    whole = layout.system_percent
+    if not stored and all(system.percent == whole for system in layout.systems):
+        return {}
+    ranges = layout.flow or system_ranges(layout.systems, measure_spaces(document), layout.page)
+    out = {}
+    for staff in staves:
+        changes: list[tuple[int, int]] = []
+        before = _PERCENT
+        for number, (start, _) in enumerate(ranges, 1):
+            system = _geometry(layout.systems, number - 1)
+            percent = round((stored.get((staff, number)) or _PERCENT) * system.percent / whole)
+            if start and percent != before:
+                changes.append((start, percent))
+                before = percent
+        if changes:
+            out[staff] = tuple(changes)
+    return out
+
+
+def _int_attr(record: Record, name: str) -> int:
+    return field_int(record.attrs.get(name)) or 0
 
 
 def _page_stack(

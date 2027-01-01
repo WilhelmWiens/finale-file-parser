@@ -81,7 +81,11 @@ def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[Jump, ...]]:
         if not words and not sign and not sound:
             continue
         bits = field_int(definition.fields.get("style")) if definition is not None else None
-        style = style_of_bits(bits or 0)
+        style = style_of_bits(
+            bits or 0,
+            str(definition.fields.get("font", "")) if definition is not None else "",
+            (field_int(definition.fields.get("size")) or 0) if definition is not None else 0,
+        )
         moves = record.fields.get("jump") in ("to", "stop")
         marks = bool(sign) and record.fields.get("jump") == "mark"
         out.setdefault(measure, []).append(
@@ -93,6 +97,9 @@ def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[Jump, ...]]:
                 bold=style.bold,
                 italic=style.italic,
                 underline=style.underline,
+                font=style.font,
+                size=style.size,
+                fixed=style.fixed,
             )
         )
     return {measure: tuple(items) for measure, items in out.items()}

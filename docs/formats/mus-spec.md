@@ -445,7 +445,7 @@ command is one the converter reads):
 |---|---|
 | `^font(name,N)` | font. The low byte of N is the Windows character set (204 = Cyrillic) |
 | `^size(n)` | point size |
-| `^efx(style)` | style: `plain`, `bold`, `italic`, `underline`, `absolute` (fixed size, inferred); several add up, `plain` ends them. `^nfx(n)` is the same by number (bits as `DT` style) |
+| `^efx(style)` | style: `plain`, `bold`, `italic`, `underline`, `absolute` (fixed size); several add up, `plain` ends them. `^nfx(n)` is the same by number (bits as `DT` style) |
 | `^baseline(n)`, `^superscript(n)` | shift the baseline, EVPU |
 | `^tracking(n)` | letter spacing |
 | `^title()`, `^composer()`, `^copyright()`, `^description()` | insert the File Info text |
@@ -1380,9 +1380,9 @@ Kind music, status partly. 7361 files. Record 12 to 108 (usually 24) bytes. Key:
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
 | 0 | 1 | u8 | fontNumber | FN number (low byte of the word) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003] | exists in FN: 209,561 of 209,561 |
-| 1 | 1 | u8 | fontSize | point size (high byte of the word) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003] | NotePad font-size = this times the page reduction (12 to 10.2, 14 to 11.9, 16 to 13.6 on 85 % pages) |
+| 1 | 1 | u8 | fontSize | point size (high byte of the word) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003] | NotePad font-size = this times the reduction of page, system and staff (12 to 10.2, 14 to 11.9, 16 to 13.6 on 85 % pages) |
 | 0 | 2 | u16 | text | number of the text block TX with the words [versions 2004, 2004b, 2005, 2006] | converter; 2012 copy |
-| 2 | 2 | u16 | style | bit 0 bold, bit 1 italic, bit 2 underline, inferred: 0x40 fixed size (`absolute` of the named form) [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003; not fully known] | NotePad font-weight 21,128 of 21,155, font-style 21,155 of 21,155 |
+| 2 | 2 | u16 | style | bit 0 bold, bit 1 italic, bit 2 underline, 0x40 fixed size (`absolute` of the named form): no reduction applies [versions 3.5, 3.7, 97, 98, 2000, 2001, 2002, 2003; not fully known] | NotePad font-weight 21,128 of 21,155, font-style 21,155 of 21,155 |
 | 4 | 2 | u16 | value | playback value; meaning by the playback type. A text that is only `#` prints this number (2 files) | NotePad tempo 944 of 945, dynamics (value / 0.9) 7,330 of 7,449 |
 | 6 | 2 | u16 | aux | tempo: beat length in EDU (1024 = quarter) | NotePad tempo = value * aux / 1024: 944 of 945 |
 | 10 | 1 | u8 | playType | 0 none, 1 tempo, 2 key velocity, 3 transposition in semitones, 0xB0 controller, 0xC0 program change, 0xD0 channel pressure, 0xE0 pitch wheel; 4, 7 and 14 not known [not fully known] | NotePad tempo and dynamics as above; value 12 or -12 on octave signs, 45 / 48 on pizz. and arco |
@@ -2632,9 +2632,9 @@ Kind layout, status partly. 6649 files. Record 10 bytes. Key: tag low byte = cho
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | s16 | y | baseline from the top staff line, EVPU, negative = below. The three levels add up; on a resized staff the sum shrinks with it | NotePad default-y, staves of normal size: 911 of 932 (section table 51), 6649 |
+| 0 | 2 | s16 | y | baseline, EVPU, negative = below. The three levels and the y of the syllable's own record add up; from the top staff line that is (sum - 48) x staff percent / 100 | NotePad default-y, staves of normal size: 911 of 932 (section table 51), 6649 |
 
-Height above the middle staff line = (sum - 48) x staff percent / 100: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bc`. 2012 tag 1014: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
+Height above the top staff line = (sum - 48) x staff percent / 100; with the syllable's own y equal to NotePad on all but 2 of 400 files: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bc`. 2012 tag 1014: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
 
 #### `#s` (details): section lyric baseline
 
@@ -2644,9 +2644,9 @@ Kind layout, status partly. 6649 files. Record 10 bytes. Key: tag low byte = sec
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | s16 | y | baseline from the top staff line, EVPU, negative = below. The three levels add up; on a resized staff the sum shrinks with it | NotePad default-y, staves of normal size: 412 of 418 (verse table 10), 6649 |
+| 0 | 2 | s16 | y | baseline, EVPU, negative = below. The three levels and the y of the syllable's own record add up; from the top staff line that is (sum - 48) x staff percent / 100 | NotePad default-y, staves of normal size: 412 of 418 (verse table 10), 6649 |
 
-Height above the middle staff line = (sum - 48) x staff percent / 100: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bs`. 2012 tag 1015: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
+Height above the top staff line = (sum - 48) x staff percent / 100; with the syllable's own y equal to NotePad on all but 2 of 400 files: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bs`. 2012 tag 1015: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
 
 #### `#v` (details): verse lyric baseline
 
@@ -2656,9 +2656,9 @@ Kind layout, status partly. 6649 files. Record 10 bytes. Key: tag low byte = ver
 
 | offset | size | type | name | meaning | evidence (files) |
 |---|---|---|---|---|---|
-| 0 | 2 | s16 | y | baseline from the top staff line, EVPU, negative = below. The three levels add up; on a resized staff the sum shrinks with it | NotePad default-y, staves of normal size: 22,191 of 23,038 (wrong table 5 to 48 %), 6649 |
+| 0 | 2 | s16 | y | baseline, EVPU, negative = below. The three levels and the y of the syllable's own record add up; from the top staff line that is (sum - 48) x staff percent / 100 | NotePad default-y, staves of normal size: 22,191 of 23,038 (wrong table 5 to 48 %), 6649 |
 
-Height above the middle staff line = (sum - 48) x staff percent / 100: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bv`. 2012 tag 1016: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
+Height above the top staff line = (sum - 48) x staff percent / 100; with the syllable's own y equal to NotePad on all but 2 of 400 files: on resized verse staves 2,550 of 2,655 (control unscaled 61). Where a system value exists the sum fits 2,979 of 3,142 verses (62 without it), where a staff value exists 259 of 290 (37 without it). Word 1 is -1 (202,610) or 0 (31,461), not known. 3.5 keeps the values in `Bv`. 2012 tag 1016: the records of all numbers joined into one; word 0 of number n is word 5*(n-1) there.
 
 #### `77` (others): page format for parts (inferred)
 

@@ -49,7 +49,7 @@ from __future__ import annotations
 import math
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 
 from finale_file_parser.enigma.cross_staff import cross_staff_records
@@ -116,7 +116,13 @@ from finale_file_parser.enigma.text_fonts import (
     read_run,
     remap_cyrillic_fonts,
 )
-from finale_file_parser.enigma.text_style import TextStyle, style_of_bits, text_runs, text_style
+from finale_file_parser.enigma.text_style import (
+    TextStyle,
+    printed_font,
+    style_of_bits,
+    text_runs,
+    text_style,
+)
 from finale_file_parser.enigma.timesig import TimeSignature
 from finale_file_parser.formats.dynamics import dynamic_for
 from finale_file_parser.ir import MetronomeMark, TextRun
@@ -569,6 +575,10 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
         )
     )
     others += tuple(drum_records(rows, _font_names(rows), lambda raw: _decode(raw, fallback)))
+    others += tuple(
+        Record(tag="fontNumber", attrs={"cmper": str(number)}, text="", fields={"name": name})
+        for number, name in _font_names(rows).items()
+    )
 
     def build(records: list[Record], credits: tuple[Record, ...] = ()) -> EnigmaDocument:
         return EnigmaDocument(
@@ -593,8 +603,11 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     } - {""}
     full = _texts_with_credits(rows, texts, names, fallback, _header_file_info(path, fallback))
     info = {r.attrs.get("type", ""): r.text for r in full if r.tag == "fileInfo"}
-    credits = _credit_records(_page_blocks(rows, texts, fallback), info) + _credit_records(
-        _page_blocks(rows, texts, fallback, later=True), info, later=True
+    names_of_fonts = _font_names(rows)
+    credits = _credit_records(
+        _page_blocks(rows, texts, fallback), info, fonts=names_of_fonts
+    ) + _credit_records(
+        _page_blocks(rows, texts, fallback, later=True), info, later=True, fonts=names_of_fonts
     )
     return build(full, tuple(credits))
 
@@ -630,6 +643,8 @@ def _text_repeats(rows: MusRows, fallback: str, year: int | None = None) -> tupl
                     fields["symbols"] = str(int(symbols))
                 if style is not None and len(style.payload) >= _RS_STYLE + 2:
                     fields["style"] = str(_u16(style.payload, _RS_STYLE, rows.byte_order))
+                    fields["font"] = fonts.get(font or 0, "")
+                    fields["size"] = str(_u16(style.payload, 6, rows.byte_order))
                     if symbols and raw in _REPEAT_SIGNS:
                         fields["sign"] = _REPEAT_SIGNS[raw]
                 out.append(
@@ -1071,6 +1086,7 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
     """
     texts = _linked_expression_texts(rows, texts)
     charsets = _font_charsets(rows)
+    names = _font_names(rows)
     out = list(texts)
     for (tag, cmper), record in rows.others.items():
         if tag != "DT" or not (raw := _inline_expression_text(record.payload)):
@@ -1082,7 +1098,11 @@ def _with_expression_texts(rows: MusRows, texts: list[Record], fallback: str) ->
             text = _decode(raw, fallback).strip()
         if text:
             # The style word (bold, italic) of words that are in the row itself.
-            style = {"style": str(_u16(record.payload, 2, rows.byte_order))}
+            style = {
+                "style": str(_u16(record.payload, 2, rows.byte_order)),
+                "font": names.get(font, ""),
+                "size": str(_u16(record.payload, 0, rows.byte_order) >> 8),
+            }
             out.append(
                 Record(tag="expression", attrs={"number": str(cmper)}, text=text, fields=style)
             )
@@ -1352,6 +1372,7 @@ def _page_blocks(
         for (tag, cmper), record in rows.others.items()
         if tag == "TX"
     }
+    names = _font_names(rows)
     out: list[_PageBlock] = []
     for (tag, cmper), record in rows.others.items():
         if tag != "pT":
@@ -1395,7 +1416,7 @@ def _page_blocks(
                     bottom=bool(_u16(record.payload, at + 10, rows.byte_order) & _PAGE_AT_BOTTOM),
                     last=0 if last in (0, 0xFFFF) else last,
                     parity=_parity(_u16(record.payload, at + 10, rows.byte_order)),
-                    style=text_style(raw),
+                    style=text_style(raw, names),
                 )
             )
     return out
@@ -1458,7 +1479,9 @@ def _page_blocks_3x(rows: MusRows, fallback: str, *, later: bool) -> list[_PageB
                     first=(2 if only_later else 0) if cmper == 0 else 1,
                     bottom=not from_top,
                     baseline=True,
-                    style=style_of_bits(_u16(slot, _HS_STYLE, rows.byte_order)),
+                    style=style_of_bits(
+                        _u16(slot, _HS_STYLE, rows.byte_order), fonts.get(slot[4], ""), slot[5]
+                    ),
                 )
             )
     return out
@@ -1513,21 +1536,28 @@ def _filled(block: _PageBlock, info: dict[str, str]) -> tuple[str, str]:
     return " ".join(plain_text(raw).split()), raw
 
 
+_STYLE_BITS = ("bold", "italic", "underline", "fixed")
+
+
 def _run_records(runs: tuple[TextRun, ...]) -> tuple[Record, ...]:
     return tuple(
         Record(
             tag="textRun",
             attrs={},
             text=run.text,
-            fields={"size": str(run.size)}
-            | {name: "1" for name in TextStyle._fields if getattr(run, name)},
+            fields={"size": str(run.size), "font": run.font}
+            | {name: "1" for name in _STYLE_BITS if getattr(run, name)},
         )
         for run in runs
     )
 
 
 def _credit_records(
-    blocks: list[_PageBlock], info: dict[str, str], *, later: bool = False
+    blocks: list[_PageBlock],
+    info: dict[str, str],
+    *,
+    later: bool = False,
+    fonts: Mapping[int, str],
 ) -> list[Record]:
     """A `pageCredit` per text block of page 1 that has words to show.
 
@@ -1562,10 +1592,15 @@ def _credit_records(
                     else {}
                 )
                 | ({"baseline": "1"} if block.baseline else {})
-                | {name: "1" for name, on in block.style._asdict().items() if on}
+                | {name: "1" for name in _STYLE_BITS if getattr(block.style, name)}
+                | ({"font": block.style.font} if block.style.font else {})
                 | (
                     {"runs": _run_records(runs)}
-                    if (runs := text_runs(raw, text, size=block.size or _DEFAULT_CREDIT_SIZE))
+                    if (
+                        runs := text_runs(
+                            raw, text, size=block.size or _DEFAULT_CREDIT_SIZE, fonts=fonts
+                        )
+                    )
                     else {}
                 ),
             )
@@ -1988,7 +2023,28 @@ _ROWS_TIME_OPTIONS = "19"
 def _rows_options(rows: MusRows, legacy_3x: bool = False) -> list[Record]:
     """The document-wide options the row reader can translate: the clef table, and whether 4/4
     and 2/2 are printed as `C` and cut `C`."""
-    return _clef_options(rows, legacy_3x) + _time_options(rows)
+    return _clef_options(rows, legacy_3x) + _time_options(rows) + _font_options(rows)
+
+
+_ROWS_FONT_OPTIONS = "24"
+_FONT_SLOTS = {"text": 8, "lyric": 9}
+
+
+def _font_options(rows: MusRows) -> list[Record]:
+    """Option 24: the default fonts, six bytes each (number, points, style); slot 8 is the one of
+    text blocks, slot 9 that of verses."""
+    record = rows.others.get((_ROWS_FONT_OPTIONS, OPTIONS_CMPER))
+    if record is None or len(record.payload) < 6 * (max(_FONT_SLOTS.values()) + 1):
+        return []
+    names = _font_names(rows)
+    fields: dict[str, str | tuple[str, ...] | Record | tuple[Record, ...]] = {}
+    for kind, slot in _FONT_SLOTS.items():
+        number, points = (_u16(record.payload, 6 * slot + at, rows.byte_order) for at in (0, 2))
+        fields[f"{kind}Font"] = printed_font(names.get(number, "")) if number else ""
+        fields[f"{kind}Size"] = str(points)
+        bits = _u16(record.payload, 6 * slot + 4, rows.byte_order)
+        fields[f"{kind}Fixed"] = str(int(style_of_bits(bits).fixed))
+    return [Record(tag="defaultFonts", attrs={}, text="", fields=fields)]
 
 
 def _time_options(rows: MusRows) -> list[Record]:
@@ -2571,6 +2627,23 @@ def _rows_others(
     return out
 
 
+_LYRIC_HEIGHTS = {"\x80": "verse", "\x90": "chorus", "\xa0": "section"}
+_LYRIC_HEIGHTS_35 = {"Bv": "verse", "Bc": "chorus", "Bs": "section"}
+_LYRIC_HEIGHT_SLOT = 10
+
+
+def _lyric_heights(tag: str, payload: bytes, order: ByteOrder) -> Iterator[tuple[str, int, int]]:
+    """The lines of lyrics a record gives a height, as kind, number and height: one
+    in the tags 0x80nn, 0x90nn
+    and 0xA0nn, all of a kind in `Bv`, `Bc` and `Bs` of 3.5."""
+    if tag in _LYRIC_HEIGHTS_35:
+        for slot in range(len(payload) // _LYRIC_HEIGHT_SLOT):
+            height = _i16(payload, slot * _LYRIC_HEIGHT_SLOT, order)
+            yield _LYRIC_HEIGHTS_35[tag], slot + 1, height
+    elif tag[0] in _LYRIC_HEIGHTS and len(payload) >= 2:  # noqa: PLR2004
+        yield _LYRIC_HEIGHTS[tag[0]], ord(tag[1]), _i16(payload, 0, order)
+
+
 def _rows_details(
     rows: MusRows,
     dropped: set[int],
@@ -2591,6 +2664,13 @@ def _rows_details(
     measures = {cmper for (tag, cmper) in rows.others if tag == "MS"}
     existing = {cmper for (tag, cmper) in rows.others if tag == "FR"}
     for (tag, cmper1, cmper2), record in rows.details.items():
+        if tag == "LP" and len(record.payload) >= 2:  # noqa: PLR2004
+            attrs = {"cmper1": str(cmper1), "cmper2": str(cmper2)}
+            percent = str(_u16(record.payload, 0, rows.byte_order))
+            out.append(Record(tag="staffSize", attrs=attrs, text="", fields={"percent": percent}))
+        for kind, number, height in _lyric_heights(tag, record.payload, rows.byte_order):
+            attrs = {"cmper1": str(cmper1), "cmper2": str(cmper2), "inci": str(number)}
+            out.append(Record(tag=f"{kind}Height", attrs=attrs, text="", fields={"y": str(height)}))
         if tag != "GF":
             continue
         if measures and cmper2 not in measures:

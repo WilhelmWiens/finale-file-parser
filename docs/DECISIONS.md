@@ -3242,6 +3242,33 @@ system's first staff, in EVPU, and the stored signs:
 - **Evidence:** 822 files against NotePad: page starts right in 784 (773 before). Over all files the breaks agree better in 111 and worse in 17, 14 after
   the sign was kept. Most of those are explained by the next entry. A slack of 1.01 gives 779.
 
+## 2027-01-01 — DECIDED: fonts and text sizes are written, and the sizes can be MuseScore's
+
+- **Where from:** `^font` / `^size` / `^efx` of the markup (by name or number), `DT` word 0 up to 2003, `RS` for text repeats, `HS` for 3.x page
+  texts, option 24 slots 8 and 9 for texts and verses that say nothing. Written as `<word-font>`, `<lyric-font>`, `font-family`, `font-size`.
+- **Size:** points times page, system and staff reduction (`<scaling>`); 0x40 / `absolute` is a size on the paper, which nothing reduces.
+  400 files against NotePad: page texts 1,543 of 1,543, default fonts 399 of 400, families 99.9 %, sizes of words and syllables 87 % (the
+  others stand on a system or staff with a reduction of its own).
+- **No font name** for music-symbol fonts and for fonts with Russian letters on Latin keys: the text is written as the letters it shows.
+- **`<lyric-font>` is the font most syllables have**, not the stored default: NotePad repeats the font at every syllable.
+- **`staff_sized_text`:** MuseScore 4.7.5 takes the points of words and lyrics as points at its default staff and scales them with the staff
+  again (7.5 points on a 5.3 mm staff are drawn as 5.7, with NotePad's file too). With the option the sizes are points x 20/24, and a fixed size
+  is divided by the reduction. The plugin uses it; the default stays plain MusicXML.
+
+## 2027-01-01 — DECIDED: `<staff-size>` is the staff's size in the system times the system's own
+
+- `LP(system, staff)` in percent, times the system's percent over that of `<scaling>`, written where it changes. NotePad has it in 1,049 files.
+  Equal in 56 of 66 such files of 400; the others change size on pages Finale had not laid out.
+- MuseScore ignores the element; the plugin sets the size on the staff.
+
+## 2027-01-01 — DECIDED: every syllable says its height (`default-y`)
+
+- The stored heights of its verse, chorus or section for the document, the staff and the staff in one system (0x80nn, 0x90nn, 0xA0nn; `Bv`,
+  `Bc`, `Bs` in 3.5) plus the syllable's own shift: (sum - 48) x staff percent / 240 tenths from the top line. Above
+  the staff with `placement="above"`, as NotePad. 400 files against NotePad:
+  19,667 of 20,355 syllables found in both, all others but 2 in files 3323 and 2235 (not explained).
+- MuseScore spaces verses by the height of the font, whatever the file says; the plugin sets its verse spacing from these heights.
+
 ## 2027-01-01 — DECIDED: an unnamed page starts at the first system that was not laid out
 
 - A page spec with first system 0 is a page Finale had not laid out yet. The systems of such pages store no first measure either, so the page
