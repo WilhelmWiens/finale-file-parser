@@ -2023,7 +2023,32 @@ _ROWS_TIME_OPTIONS = "19"
 def _rows_options(rows: MusRows, legacy_3x: bool = False) -> list[Record]:
     """The document-wide options the row reader can translate: the clef table, and whether 4/4
     and 2/2 are printed as `C` and cut `C`."""
-    return _clef_options(rows, legacy_3x) + _time_options(rows) + _font_options(rows)
+    return (
+        _clef_options(rows, legacy_3x)
+        + _time_options(rows)
+        + _font_options(rows)
+        + _system_options(rows)
+    )
+
+
+_ROWS_SYSTEM_MARGINS = "17"
+_ROWS_SYSTEM_DISTANCE = "01"
+
+
+def _system_options(rows: MusRows) -> list[Record]:
+    """Options 17 and 01: margins of and distance between the systems Finale lays out anew."""
+    margins = rows.others.get((_ROWS_SYSTEM_MARGINS, OPTIONS_CMPER))
+    spacing = rows.others.get((_ROWS_SYSTEM_DISTANCE, OPTIONS_CMPER))
+    if margins is None or spacing is None:
+        return []
+    if len(margins.payload) < 8 or len(spacing.payload) < 10:  # noqa: PLR2004
+        return []
+    fields = {
+        "top": str(_i16(margins.payload, 0, rows.byte_order)),
+        "bottom": str(_i16(margins.payload, 6, rows.byte_order)),
+        "distance": str(_i16(spacing.payload, 8, rows.byte_order)),
+    }
+    return [Record(tag="defaultSystem", attrs={}, text="", fields=dict(fields))]
 
 
 _ROWS_FONT_OPTIONS = "24"

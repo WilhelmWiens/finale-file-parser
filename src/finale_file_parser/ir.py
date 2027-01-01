@@ -954,6 +954,10 @@ class Part:
     """`(measure, percent)` wherever a system starts that has the staff in another size than the
     one before; the first is 100 unless it is listed."""
 
+    staff_gaps: tuple[tuple[int, int], ...] = ()
+    """`(measure, EVPU)` for every system that shows the staff below another one: the room from the
+    bottom line of a full staff there to this staff, before any reduction."""
+
     clefs_hidden: bool = False
     barlines_hidden: bool = False
     """The staff prints no clefs, or no barlines but those of repeats."""
@@ -1157,6 +1161,9 @@ class Layout:
 
     staff_tops: tuple[tuple[int, int], ...] = ()
     """The same as `SystemGeometry.staff_tops` for every system without a list of its own."""
+
+    new_system: SystemGeometry | None = None
+    """What the source gives a system it lays out anew."""
 
     page_text: tuple[PageText, ...] = ()
 

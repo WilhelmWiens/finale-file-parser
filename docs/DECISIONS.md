@@ -3283,9 +3283,16 @@ system's first staff, in EVPU, and the stored signs:
 - Files 5272 and 5280 store 3 x 512 in 2 x 384. The bar is then 1/16 too short, and MuseScore 4.7.5 does not open a bar with such a group.
   NotePad writes 3 in 2. Read so where `refNum` is over 1 and `refDur` is 3/4 of `symbolicDur`.
 
-## 2027-01-01 — DECIDED: the staff distance is the mean of the stored gaps
+## 2027-01-01 — DECIDED: distances shrink with the system, only the room above it does not
 
-- `<staff-distance>` in `<defaults>` is the mean, over all systems, of `(top of the lower staff - top of the upper - 96) / 2.4`, divided by
-  the system's own percent, from the staff lists (`Iu`). Before, it was the median step of the score's list, and missing in many files.
-- NotePad writes the first gap of the score's list there and the real ones in every `<print>` (68 and 80 in file 4401, a system at 85 %).
-  MuseScore takes only one value, and with the mean a page is as high as in Finale.
+- **Replaces** "the staff distance is the mean of the stored gaps" of the same day, which divided the gaps by the system's percent. That was wrong:
+  staves and their distances are stored before the reduction and shrink together (spec 7.8), so in tenths nothing is divided. In 76 files
+  with a reduction NotePad's values hold the undivided gap 2,277 times of 2,441, and only the divided one 15 times.
+- **Between staves:** `(top of the lower - top of the upper - 96) / 2.4`, the usual one in `<defaults>`, others as `<staff-layout>` where a system
+  starts, per staff, as NotePad.
+- **Above a system:** `(first staff - (top + above) / (percent x staff height / 96)) / 2.4`, and below the system before `- bottom - 96` of it.
+  First systems with a reduction: NotePad's value in 95 % (before 45 %), later ones 93 % (48 %), at the top of a page 98.5 % (29 %).
+- **Systems laid out anew** (more or fewer breaks than stored systems) have the distances of options 17 and 01 and the score's reduction.
+  Before, they had none, and MuseScore started every page as low as the first.
+- All distances of 400 files within 5 tenths of NotePad's: 2,544 of 2,948, before 2,245. Left: 3.x files where NotePad writes its default for
+  every staff (2688, 3024, 1314), staves of 82 EVPU (0468 and its kind), 1660, 3323.
