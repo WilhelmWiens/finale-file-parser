@@ -348,10 +348,12 @@ def _page_starts(
 ) -> tuple[int, ...]:
     """The first measure of each page after the first.
 
-    A page spec names its first system, or leaves it to Finale (0). Then the page begins where
-    the one before it ran out of room: systems are added while their staves, their own spacing
-    above and the page's text height allow. A 3.x file (`legacy`) stores one page spec only;
-    Finale adds the pages the systems need, and so do we.
+    A page spec names its first system, or leaves it to Finale (0): a page Finale had not laid
+    out when the file was saved. Neither had it the systems of that page, which name no first
+    measure, so the page begins at the first such system; when every system is laid out there is
+    no such page. Later pages begin where the one before ran out of room: systems are added
+    while their staves, their own spacing above and the page's text height allow. A 3.x file
+    (`legacy`) stores one page spec only; Finale adds the pages the systems need, and so do we.
     """
     specs = sorted(document.others.of_tag("pageSpec"), key=_cmper)
     starts: list[int] = []
@@ -360,6 +362,20 @@ def _page_starts(
         named = _int(record, "firstSystem")
         if index and named:
             system = named
+        elif (
+            index
+            and not legacy
+            and 0 < system <= len(systems)
+            and systems[system - 1].first_measure
+        ):
+            unplaced = (
+                number
+                for number, later in enumerate(systems[system:], system + 1)
+                if not later.first_measure
+            )
+            if not (following := next(unplaced, None)):
+                continue
+            system = following
         elif (
             index
             and (

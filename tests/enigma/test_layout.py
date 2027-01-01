@@ -359,132 +359,67 @@ def test_a_system_without_a_stored_end_stops_where_its_measures_fill_the_line() 
     assert ranges == [(1, 5), (5, None)]  # the last system is not justified: no end to infer
 
 
-def test_pages_with_no_stored_first_system_take_as_many_systems_as_fit() -> None:
-    # one staff; a system takes its top 100 (the lowest staff's own height is not counted) and the
-    # page offers 3367 - 144 - 144 = 3079, so 30 fit
-    systems = [
-        _rec("staffSystemSpec", n, firstMeasure=n, nextMeasure=n + 1, percent=100, top=-100)
-        for n in range(1, 41)
-    ]
+def _unplaced_pages(
+    count: int, *, placed: int = 1, specs: int = 3, **system: int
+) -> tuple[int, ...]:
+    """Page starts of `count` one-bar systems on pages of 3367 with margins of 144, of which Finale
+    had laid out the first `placed`; only the first page names its system."""
+    bottom = system.pop("page_bottom", 144)
+    margins = {"top": -144, "left": 144, "bottom": bottom, "right": -144}
     document = _document(
-        _page_record(top=-144, left=144, bottom=144, right=-144),
-        _rec(
-            "pageSpec",
-            2,
-            height=3367,
-            width=2381,
-            firstSystem=0,
-            top=-144,
-            left=144,
-            bottom=144,
-            right=-144,
+        _page_record(**margins),
+        *(
+            _rec("pageSpec", n, height=3367, width=2381, firstSystem=0, **margins)
+            for n in range(2, specs + 1)
         ),
         _rec("staffGap", 0, stack=96),
-        *systems,
+        *(
+            _rec(
+                "staffSystemSpec",
+                n,
+                firstMeasure=n if n <= placed else 0,
+                nextMeasure=n + 1,
+                percent=100,
+                **system,
+            )
+            for n in range(1, count + 1)
+        ),
     )
     layout = read_layout(document)
     assert layout is not None
-    assert layout.page_starts == (31,)
+    return layout.page_starts
+
+
+def test_an_unnamed_page_begins_at_the_first_system_not_laid_out() -> None:
+    # there is room for 30 systems, but Finale had laid out a first page of five
+    assert _unplaced_pages(20, placed=5, specs=2, top=-100) == (6,)
+
+
+def test_an_unnamed_page_after_the_last_laid_out_system_does_not_exist() -> None:
+    # 40 systems are more than fit, yet Finale has them all on the first page
+    assert _unplaced_pages(40, placed=40, specs=2, top=-100) == ()
+
+
+def test_pages_not_laid_out_take_as_many_systems_as_fit() -> None:
+    # one staff; a system takes its top 100 (the lowest staff's own height is not counted) and the
+    # page offers 3367 - 144 - 144 = 3079, so 30 fit
+    assert _unplaced_pages(41, top=-100) == (2, 32)
 
 
 def test_a_system_takes_its_top_and_its_bottom_margin() -> None:
     # 100 + 300 each: 7 systems fit in 3079
-    systems = [
-        _rec(
-            "staffSystemSpec",
-            n,
-            firstMeasure=n,
-            nextMeasure=n + 1,
-            percent=100,
-            top=-100,
-            bottom=-300,
-        )
-        for n in range(1, 41)
-    ]
-    document = _document(
-        _page_record(top=-144, left=144, bottom=144, right=-144),
-        _rec(
-            "pageSpec",
-            2,
-            height=3367,
-            width=2381,
-            firstSystem=0,
-            top=-144,
-            left=144,
-            bottom=144,
-            right=-144,
-        ),
-        _rec("staffGap", 0, stack=96),
-        *systems,
-    )
-    layout = read_layout(document)
-    assert layout is not None
-    assert layout.page_starts == (8,)
+    assert _unplaced_pages(41, top=-100, bottom=-300) == (2, 9)
 
 
 def test_a_negative_bottom_margin_gives_a_page_more_room() -> None:
     # 400 a system: 3367 - 144 + 288 = 3511 holds 8, with the margin taken away it would be 7
-    systems = [
-        _rec(
-            "staffSystemSpec",
-            n,
-            firstMeasure=n,
-            nextMeasure=n + 1,
-            percent=100,
-            top=-100,
-            bottom=-300,
-        )
-        for n in range(1, 13)
-    ]
-    document = _document(
-        _page_record(top=-144, left=144, bottom=-288, right=-144),
-        _rec("pageSpec", 2, height=3367, width=2381, firstSystem=0, top=-144, bottom=-288),
-        _rec("staffGap", 0, stack=96),
-        *systems,
-    )
-    layout = read_layout(document)
-    assert layout is not None
-    assert layout.page_starts == (9,)
+    assert _unplaced_pages(13, top=-100, bottom=-300, page_bottom=-288) == (2, 10)
 
 
 def test_the_last_systems_stay_on_a_page_that_holds_their_stored_heights() -> None:
     # margins 10 and 300: 9 systems (2790) fit in 3079, 12 (3720) do not
-    def starts(count: int) -> tuple[int, ...]:
-        systems = [
-            _rec(
-                "staffSystemSpec",
-                n,
-                firstMeasure=n,
-                nextMeasure=n + 1,
-                percent=100,
-                top=-10,
-                bottom=-300,
-            )
-            for n in range(1, count + 1)
-        ]
-        later = _rec(
-            "pageSpec",
-            2,
-            height=3367,
-            width=2381,
-            firstSystem=0,
-            top=-144,
-            left=144,
-            bottom=144,
-            right=-144,
-        )
-        document = _document(
-            _page_record(top=-144, left=144, bottom=144, right=-144),
-            later,
-            _rec("staffGap", 0, stack=96),
-            *systems,
-        )
-        layout = read_layout(document)
-        assert layout is not None
-        return layout.page_starts
-
-    assert starts(9) == ()
-    assert starts(12) == (10,)
+    assert _unplaced_pages(10, top=-10, bottom=-300) == (2,)
+    assert _unplaced_pages(13, top=-10, bottom=-300) == (2, 11)
 
 
 def test_page_margins_come_from_the_second_page_when_there_is_one() -> None:

@@ -3240,8 +3240,16 @@ system's first staff, in EVPU, and the stored signs:
   below zero gives more room (5115, 6919). This replaces the
   sum with "the larger of two gaps" and its slack of 1.0, and the special rule for the last systems, which the new sum contains.
 - **Evidence:** 822 files against NotePad: page starts right in 784 (773 before). Over all files the breaks agree better in 111 and worse in 17, 14 after
-  the sign was kept. Not explained: 0655, 1132, 1134, 1135, 2257, 2270 (NotePad starts a page although one more line would fit),
-  4534, 5978, 6077 (it takes one line more than fits), 4829 and its copy 6888, 5532, 6956. A slack of 1.01 gives 779.
+  the sign was kept. Most of those are explained by the next entry. A slack of 1.01 gives 779.
+
+## 2027-01-01 — DECIDED: an unnamed page starts at the first system that was not laid out
+
+- A page spec with first system 0 is a page Finale had not laid out yet. The systems of such pages store no first measure either, so the page
+  starts at the first of them, whatever room is left before it. Where all systems are laid out the page does not exist. Filling (the entry
+  above) is used only from the page after that on.
+- **Evidence:** 1,033 files have such pages. Page starts agree with NotePad in 950 (904 by filling alone): 47 better, one worse (4521, where the
+  first page holds two systems more than were laid out). In nearly all of the other 83 the lines themselves differ.
+- Not explained: 2528, 4883, 6541 (NotePad puts five systems on the later pages where six or seven fit), 5299 (a low system stays alone).
 
 ## 2027-01-01 — DECIDED: a triplet "in 2 dotted halves" of its value is a plain triplet
 
