@@ -336,13 +336,6 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
     )
 
 
-_PAGE_SLACK = 1.0
-"""A page takes one more system while the sum stays within this much of its height. With the
-gap between systems taken as the larger of the upper one's `bottom` and the lower one's `top`,
-the fit gives the right count on 293 of 324 pages whose first systems the file fixes (the
-earlier `top + above` sum at 0.96: 259 of 324; plateau 0.97-1.01)."""
-
-
 def _page_starts(
     document: EnigmaDocument,
     ranges: list[tuple[int, int | None]],
@@ -398,28 +391,23 @@ the pages that held their systems sum to at most 0.99 of it, those that did not 
 (60 of 61 pages; piece 4232 is the exception at 1.15)."""
 
 
-def _all_fit(
-    systems: tuple[SystemGeometry, ...], page: PageGeometry, stack: int, spec: Record
-) -> bool:
-    """Whether `systems` all stay on the 4.x page `spec`, between that page's own margins.
+def _system_height(system: SystemGeometry, page: PageGeometry, stack: int) -> float:
+    """What a system of a file from 4.x on takes of its page, in EVPU of the paper.
 
-    A system is as tall as its top margin (stored negative), the space above it, the lowest
-    staff's offset (the stack less that staff's own height) and its bottom margin.
+    Its top margin (stored negative), the space above it, the offset of its lowest staff (the
+    stack less that staff's own height) and its bottom margin.
     """
-    top, _, bottom, _ = _margins(spec)
-    used = sum(
+    return (
         (
             (system.stack or stack)
             - _NOMINAL_STAFF_HEIGHT
             - system.top_stored
             - system.bottom_stored
-            + system.above
+            - system.above_stored
         )
         * (page.percent * system.percent * system.staff_height)
         / (_PERCENT * _PERCENT * 96)
-        for system in systems
     )
-    return used <= page.height - top - bottom
 
 
 def _systems_per_page(
@@ -438,7 +426,6 @@ def _systems_per_page(
     """
     if page is None or stack is None or not page.height or not systems:
         return None
-    lead = systems[0]
     if legacy:
         top, _, bottom, _ = page.fit_margins or (page.top, 0, page.bottom, 0)
         room = (page.height - top - bottom) * _LEGACY_SLACK
@@ -455,28 +442,16 @@ def _systems_per_page(
         # piece 3632, piece 5354): which staves it keeps is not stored, but NotePad puts one such
         # system on each page in every file whose systems Finale flows itself (14 of 14).
         return count or (1 if flowed else None)
-    scale = page.percent * lead.percent * lead.staff_height / (_PERCENT * _PERCENT * 96)
-    # Only pages after the first are fitted, so the later pages' margins count (piece 6750: the
-    # first page's top is 351, the others' 204; six systems on page 1, not five).
-    top, _, bottom, _ = page.later_margins or (page.top, 0, page.bottom, 0)
-    room = (page.height - top - bottom) / scale * _PAGE_SLACK
+    # Each page is filled between its own margins, as they are stored for it.
+    top, _, bottom, _ = _margins(spec) if spec is not None else (page.top, 0, page.bottom, 0)
+    room = page.height - top - bottom
     used = 0.0
     count = 0
-    below = 0
     for system in systems[first:]:
-        # The space between two systems is the larger of the upper one's `bottom` and the
-        # lower one's `top`; the first system of a page has its `top` alone.
-        size = (system.stack or stack) + max(system.top, below) + system.above
-        if used + size > room:
+        used += _system_height(system, page, stack)
+        if used > room:
             break
-        used += size
-        below = system.bottom
         count += 1
-    # The system sum above can push the last systems onto a page of their own that Finale does
-    # not have: they stay where the page holds their stored heights.
-    rest = len(systems) - first
-    if spec is not None and max(count, 1) < rest and _all_fit(systems[first:], page, stack, spec):
-        return rest
     return max(count, 1)
 
 

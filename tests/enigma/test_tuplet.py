@@ -23,6 +23,7 @@ from finale_file_parser.enigma.tuplet import (
     Tuplet,
     entry_chain,
     place_tuplets,
+    read_tuplet,
     sounded_durations,
 )
 
@@ -302,3 +303,15 @@ def test_an_entry_that_lost_its_prev_stays_behind_the_one_that_leads_to_it() -> 
 def test_a_left_over_link_from_the_end_of_a_frame_does_not_move_another_chain() -> None:
     links = {1: (0, 3), 2: (3, 0), 3: (1, 2), 4: (9, 5), 5: (4, 1)}
     assert entry_chain(_linked(links, ends=(5, 2))).order == [1, 3, 2, 4, 5]
+
+
+@pytest.mark.parametrize(
+    ("count", "stored", "read"), [("2", "384", 512), ("1", "384", 384), ("2", "512", 512)]
+)
+def test_two_dotted_halves_of_the_value_are_two_of_the_value(
+    count: str, stored: str, read: int
+) -> None:
+    """Files 5272 and 5280: with the stored length the bar is too short."""
+    fields = {"symbolicNum": "3", "symbolicDur": "512", "refNum": count, "refDur": stored}
+    record = Record(tag="tupletDef", attrs={"entnum": "1"}, text="", fields=fields)
+    assert read_tuplet(record).reference_duration == read

@@ -360,8 +360,8 @@ def test_a_system_without_a_stored_end_stops_where_its_measures_fill_the_line() 
 
 
 def test_pages_with_no_stored_first_system_take_as_many_systems_as_fit() -> None:
-    # the instrument list holds one staff of 96; a system takes 96 + top 100 + above 0 = 196 and
-    # the page offers 3367 - 144 - 144 = 3079, so 15 fit (15 * 196 = 2940, 16 * 196 > 3079 * 1.01)
+    # one staff; a system takes its top 100 (the lowest staff's own height is not counted) and the
+    # page offers 3367 - 144 - 144 = 3079, so 30 fit
     systems = [
         _rec("staffSystemSpec", n, firstMeasure=n, nextMeasure=n + 1, percent=100, top=-100)
         for n in range(1, 41)
@@ -384,12 +384,11 @@ def test_pages_with_no_stored_first_system_take_as_many_systems_as_fit() -> None
     )
     layout = read_layout(document)
     assert layout is not None
-    assert layout.page_starts == (16,)
+    assert layout.page_starts == (31,)
 
 
-def test_the_space_between_systems_is_the_larger_of_the_upper_bottom_and_the_lower_top() -> None:
-    # a system takes 96 + max(top 100, the one above's bottom 300) = 396 after the first (196):
-    # 196 + 396 * 7 = 2968 <= 3079, and 8 more would need 3364: 8 systems fit, not 15
+def test_a_system_takes_its_top_and_its_bottom_margin() -> None:
+    # 100 + 300 each: 7 systems fit in 3079
     systems = [
         _rec(
             "staffSystemSpec",
@@ -420,12 +419,11 @@ def test_the_space_between_systems_is_the_larger_of_the_upper_bottom_and_the_low
     )
     layout = read_layout(document)
     assert layout is not None
-    assert layout.page_starts == (9,)
+    assert layout.page_starts == (8,)
 
 
 def test_the_last_systems_stay_on_a_page_that_holds_their_stored_heights() -> None:
-    # margins 10 and 300: the system sum (96 + 300 a system) takes 8 of 9, the stored heights
-    # (310 each, 2790 of 3079) all 9; 12 systems (3720) do not fit, so the old count stands
+    # margins 10 and 300: 9 systems (2790) fit in 3079, 12 (3720) do not
     def starts(count: int) -> tuple[int, ...]:
         systems = [
             _rec(
@@ -461,7 +459,7 @@ def test_the_last_systems_stay_on_a_page_that_holds_their_stored_heights() -> No
         return layout.page_starts
 
     assert starts(9) == ()
-    assert starts(12) == (9,)
+    assert starts(12) == (10,)
 
 
 def test_page_margins_come_from_the_second_page_when_there_is_one() -> None:

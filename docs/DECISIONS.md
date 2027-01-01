@@ -3232,3 +3232,15 @@ system's first staff, in EVPU, and the stored signs:
 - `<offset>` is rounded to a 480th of a quarter note where the divisions allow finer places (1/64 of a quarter at most is lost). MuseScore
   4.7.5 rounds the place of a hairpin but not that of a text; with both between two steps the saved bar did not add up and the score was
   "damaged" when opened again (file 590). NotePad has the text at the start of the bar.
+
+## 2027-01-01 — DECIDED: pages of 4.x and later files are filled by the spec's sum (7.8)
+
+- A page that leaves its first system to Finale takes systems while the sum of `- top - bottom - above + depth of the lowest staff`, each
+  times page percent, system percent and staff height / 96, fits between that page's own margins. Stored signs, no slack. This replaces the
+  sum with "the larger of two gaps" and its slack of 1.0, and the special rule for the last systems, which the new sum contains.
+- **Evidence:** 822 files against NotePad: page starts right in 783 (773 before); 13 better, 3 worse (1134, 2257, 4829). A slack of 1.01 gives 779.
+
+## 2027-01-01 — DECIDED: a triplet "in 2 dotted halves" of its value is a plain triplet
+
+- Files 5272 and 5280 store 3 x 512 in 2 x 384. The bar is then 1/16 too short, and MuseScore 4.7.5 does not open a bar with such a group.
+  NotePad writes 3 in 2. Read so where `refNum` is over 1 and `refDur` is 3/4 of `symbolicDur`.
