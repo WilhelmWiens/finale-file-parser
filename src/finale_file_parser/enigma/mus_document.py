@@ -506,13 +506,12 @@ def _rows_document(path: str | os.PathLike[str]) -> EnigmaDocument:
     """
     rows = read_mus_rows(path)
     legacy = _is_3x(path)
-    if not any(tag == "GF" for tag, _, _ in rows.details) and not any(
-        tag == "IS" for tag, _ in rows.others
-    ):
-        # No frame holds means nothing places music, and without a staff there is nothing to
-        # build a score from. With staves it is a blank score: measures of rest, as NotePad
-        # writes it.
-        raise CorruptScoreError(f"{path} has no frame holds and no staves")
+    if not any(tag == "GF" for tag, _, _ in rows.details):
+        # No frame holds means nothing places music on a staff. Three corpus
+        # documents are like this, and all three also carry an empty entry pool:
+        # they are blank scores. Building one yields a Score with no parts,
+        # which is not valid MusicXML and is worse than saying so.
+        raise CorruptScoreError(f"{path} has no frame holds; the document carries no music")
     entries = _positioned_rests_as_rests(read_mus_entry_records(path))
     original = {int(record.attrs["entnum"]): record for record in entries}
     dead = _unrenderable_hidden(entries)
