@@ -3188,7 +3188,7 @@ with no entries, the only such case in the collection; Finale's file does hold t
 
 - An ending whose pass list nobody filled in and whose text is no number ("Coda", "3. Str.") kept the 1 Finale puts into every new one.
   MuseScore 4.7.5 then never plays it, because it arrives there on a later pass. It now has the last pass of the endings before it. Where
-  nothing repeats, or a new section began, it stays 1.
+  nothing repeats, a new section began, or a repeat stands right before or inside it, it stays 1 (2234 and 4816 lost bars otherwise).
 - NotePad 2012 writes 1, so the `repeats` column falls in these files. The printed text does not change.
 
 ## 2027-01-01 — FOUND: MuseScore does not play D.C., D.S., Fine and To Coda from MusicXML
