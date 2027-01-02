@@ -165,7 +165,7 @@ def auto_flow(
         start = measure
         while measure <= last:
             width = spaces.get(measure, 0) * scale
-            if used + width > room and measure > start:
+            if width and used + width > room and measure > start:
                 break
             used += width
             measure += 1
@@ -209,9 +209,11 @@ def _inferred_end(
     best: tuple[float, int] | None = None
     total = 0.0
     for measure in range(start, last + 1):
-        total += spaces.get(measure, 0) * system.stretch / _UNSTRETCHED * scale / area
+        width = spaces.get(measure, 0)
+        total += width * system.stretch / _UNSTRETCHED * scale / area
         miss = abs(total - _FILL)
-        if best is None or miss < best[0]:
+        # Bars folded into a rest drawn as one have no width: the line does not end before them.
+        if best is None or miss < best[0] or (not width and best[1] == measure):
             best = (miss, measure + 1)
         if total > _FILL + 0.3:
             break
@@ -251,6 +253,25 @@ def _margins(record: Record) -> tuple[int, int, int, int]:
         abs(_int(record, "bottom")),
         abs(_int(record, "right")),
     )
+
+
+def _own_margins(
+    pages: list[Record],
+) -> tuple[tuple[int, tuple[int, int, int, int]], ...]:
+    """Each page's own margins by its number, top and right turned from their stored sign. A spec
+    numbered 0 belongs to no page (17 files)."""
+    out = []
+    for record in pages:
+        prefix = "" if "top" in record.fields else "po"
+        names = [
+            prefix + (side.capitalize() if prefix else side)
+            for side in ("top", "left", "bottom", "right")
+        ]
+        if "stored" in record.fields or names[0] not in record.fields or not _cmper(record):
+            continue
+        top, left, bottom, right = (_int(record, name) for name in names)
+        out.append((_cmper(record), (-top, left, bottom, -right)))
+    return tuple(out)
 
 
 def _shown_top(record: Record) -> int:
@@ -314,6 +335,7 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
             line=(po[1], po[3]) if "poTop" in first.fields else None,
             text_margins=po if "poTop" in first.fields else None,
             fit_margins=fitted if "poTop" in first.fields else None,
+            own_margins=_own_margins(pages),
             default_margins=default_margins,
             default_bottom_sign=default_sign,
             mirrored=mirrored,
@@ -338,6 +360,7 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
         default_bottom_sign=default_sign,
         mirrored=mirrored,
         below_bottom=max(0, -_int(pages[1] if len(pages) > 1 else first, "bottom")),
+        own_margins=_own_margins(pages),
     )
 
 

@@ -362,6 +362,28 @@ def test_a_system_without_a_stored_end_stops_where_its_measures_fill_the_line() 
     assert ranges == [(1, 5), (5, None)]  # the last system is not justified: no end to infer
 
 
+def test_a_line_does_not_end_inside_a_rest_drawn_as_one() -> None:
+    def starts(rest: int, after: int, *, stored: bool) -> tuple[int, ...]:
+        systems = (
+            _rec("staffSystemSpec", 1, firstMeasure=1, nextMeasure=0, horzPercent=9000),
+            _rec("staffSystemSpec", 2, firstMeasure=0, nextMeasure=0, horzPercent=10000),
+        )
+        layout = read_layout(
+            _document(
+                _page_record(),
+                *(systems if stored else ()),
+                _rec("multiMeasRest", rest, nextMeas=after, width=500),
+                *[_rec("measSpec", n, width=500) for n in range(1, 9)],
+            )
+        )
+        assert layout is not None
+        return layout.system_starts
+
+    assert starts(4, 7, stored=True) == (1, 7)  # four widths fill the line
+    assert starts(4, 9, stored=True) == (1, 9)  # the piece ends with the rest
+    assert starts(3, 7, stored=False) == (1, 7)
+
+
 def _unplaced_pages(
     count: int, *, placed: int = 1, specs: int = 3, **system: int
 ) -> tuple[int, ...]:
@@ -854,3 +876,25 @@ def test_systems_lists_come_before_the_views() -> None:
     assert layout.view_tops == ()
     assert layout.systems[0].last_percent == 80
     assert staff_hidden(document, layout, [1, 2]) == {}
+
+
+def test_every_page_has_the_margins_of_its_own_number() -> None:
+    def spec(number: int, top: int, bottom: int = 68) -> Record:
+        return _rec(
+            "pageSpec", number, height=3368, width=2381, firstSystem=0, percent=90,
+            top=top, left=204, bottom=bottom, right=-204,
+        )  # fmt: skip
+
+    layout = read_layout(_document(spec(0, -204), spec(1, -351), spec(2, -204, -288)))
+    assert layout is not None and layout.page is not None
+    assert layout.page.own_margins == ((1, (351, 204, 68, 204)), (2, (204, 204, -288, 204)))
+
+
+def test_the_margins_of_a_3x_page_are_those_of_its_po() -> None:
+    record = _rec(
+        "pageSpec", 1, height=3368, width=2381, firstSystem=1,
+        poTop=-144, poLeft=216, poBottom=144, poRight=-144,
+    )  # fmt: skip
+    layout = read_layout(_document(record))
+    assert layout is not None and layout.page is not None
+    assert layout.page.own_margins == ((1, (144, 216, 144, 144)),)

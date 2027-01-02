@@ -933,9 +933,11 @@ that staff and measure:
    0x4000), else list 0. A staff missing in the system's own list is hidden there.
    `LP(n, staff)` resizes one staff.
 5. `XI(m)` folds measures into one multi-measure rest.
-6. Margins of pages without their own: option 16. If option 02 word 4 is 1, odd
-   pages use option 02 instead. In 3.x margins may be in `PO`, reductions in `PP`
-   and `SP`.
+6. Each page has the margins of the `PS` with its number (3.x: its `PO`), top and
+   right with the sign turned; a bottom margin below 0 lies outside the paper. `PS(0)`
+   belongs to no page (17 files). Margins of pages without their own: option 16. If
+   option 02 word 4 is 1, odd pages use option 02 instead. In 3.x reductions are in
+   `PP` and `SP`.
 7. The stored layout can be out of date. 7.8 says how to notice and what to do.
 
 ### 7.8 Spacing and page building

@@ -10,6 +10,15 @@ and resolved ones **DECIDED**.
 
 ---
 
+## 2027-01-01 — DECIDED: a line never ends inside a rest drawn as one (goal 3, round 25)
+
+- **Why:** the ends of systems the file leaves to Finale are worked out from the stored widths. The bars folded into a multi-measure
+  rest have width 0, so the line seemed full before them, and the next system started inside the rest. NotePad starts it after the
+  rest, or has no such system where the piece ends with it: 29 of the 31 places in 24 files; the other two are in lines it wraps anew.
+- **Tried, not taken:** the share of the line the file's own stored systems fill, in place of 0.92 for all files. In 166 files with
+  such open ends the starts are all right in 147 in place of 145 (three more, one less). In the other 18 NotePad's lines are
+  0.65 to 0.86 or 1.15 to 1.7 full, mostly where the stored stretch no longer belongs to the bars of the line.
+
 ## 2027-01-01 — DECIDED: staves a system or the view leaves out are marked hidden (goal 3, round 24)
 
 - **Written:** `<staff-details print-object="no"/>` where a system starts that leaves a staff out, `"yes"` where it comes back.
@@ -3310,3 +3319,13 @@ system's first staff, in EVPU, and the stored signs:
   Before, they had none, and MuseScore started every page as low as the first.
 - All distances of 400 files within 5 tenths of NotePad's: 2,544 of 2,948, before 2,245. Left: 3.x files where NotePad writes its default for
   every staff (2688, 3024, 1314), staves of 82 EVPU (0468 and its kind), 1660, 3323.
+
+## 2027-01-02 — DECIDED: every page has the margins of the page spec with its number
+
+- `<defaults>` keeps the document's default margins, as NotePad. A page whose `PS` (3.x: `PO`) has others gets them in the `<print>` it starts
+  with. Before, they were not written at all: in file 0086 the first line stood 6.8 staff spaces too high.
+- **Evidence:** the stored numbers, top and right with their sign turned, are NotePad's page margins within 1.6 tenths in all pages but those of
+  files NotePad writes at another scale (1635, 1649, 1737 and their kind). NotePad has own margins on pages of 2,934 files.
+- The number of the spec counts, not its place: 17 files have a spec numbered 0 before that of page 1. Pages after the last spec have the
+  default margins.
+- Page texts are set from the margins of their own page too.

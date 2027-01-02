@@ -1297,7 +1297,8 @@ def _with_systems(*systems: SystemGeometry, **kwargs: object) -> ET.Element:
     base = _laid_out_score()
     assert base.layout is not None
     layout = replace(base.layout, systems=systems, **kwargs)  # type: ignore[arg-type]
-    return _tree(replace(base, layout=layout))
+    root: ET.Element = _tree(replace(base, layout=layout))
+    return root
 
 
 def test_a_system_distance_counts_the_room_below_the_system_before() -> None:
@@ -1881,3 +1882,16 @@ def test_a_framed_number_on_a_note_is_a_rehearsal_mark() -> None:
     assert found(square) == [("rehearsal", "4", None)]
     assert found(circle) == [("rehearsal", "4", "circle")]
     assert found(words) == [("words", "a2", "rectangle")]
+
+
+def test_a_page_with_margins_of_its_own_has_them_in_its_print() -> None:
+    page = PageGeometry(
+        height=2880, width=2880, default_margins=(144, 144, 144, 144),
+        own_margins=((1, (288, 144, -24, 144)), (2, (144, 144, 144, 144))),
+    )  # fmt: skip
+    layout = Layout(page=page, systems=(SystemGeometry(first_measure=1),))
+    root = _tree(Score(parts=_laid_out_score().parts, layout=layout))
+    own = root.findall("part/measure/print/page-layout/page-margins")
+    assert [[edge.text for edge in margins] for margins in own] == [["60", "60", "120", "-10"]]
+    assert root.find("part/measure")[0].tag == "print"
+    assert root.findtext("defaults/page-layout/page-margins/top-margin") == "60"
