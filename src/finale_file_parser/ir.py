@@ -1044,6 +1044,11 @@ class PageGeometry:
     """Top, left, bottom, right margins the pages after the first are filled between (a 3.x
     file's `PO` of page 2)."""
 
+    own_margins: tuple[tuple[int, tuple[int, int, int, int]], ...] = ()
+    """Page number and top, left, bottom, right margins of every page with a page spec, in from
+    each edge of the paper; negative where the margin lies outside it. Other pages have the
+    default ones."""
+
 
 @dataclass(frozen=True)
 class SystemGeometry:

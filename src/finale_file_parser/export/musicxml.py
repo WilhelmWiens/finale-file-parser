@@ -185,6 +185,7 @@ def to_musicxml(
     if layout and score.layout is not None:
         _append_system_distances(root, score.layout)
         _append_staff_distances(root, units, score.layout)
+        _append_page_margins(root, score.layout)
     if dropped and score.layout is not None:
         _append_page_words(root, score, units, dropped)
     fonts.finish(root)
@@ -297,6 +298,52 @@ def _append_system_distances(root: ET.Element, layout: Layout) -> None:
         usual.text = _number(statistics.median_low(between))
         top = defaults.find("top-system-distance")
         defaults.insert(len(defaults) if top is None else list(defaults).index(top), usual)
+
+
+_SAME_MARGIN = 0.5
+"""Tenths a page's margin can differ from the usual one without being written."""
+
+
+def _append_page_margins(root: ET.Element, layout: Layout) -> None:
+    """The margins of every page that has others than `<defaults>`, in its `<print>`, as NotePad."""
+    page = layout.page
+    usual = root.findall("defaults/page-layout/page-margins")
+    if page is None or not usual:
+        return
+    per_paper = _TENTHS_PER_STAFF / (_STAFF_HEIGHT * _staff_scale(layout))
+    by_kind = {
+        margins.get("type"): [float(margins.findtext(f"{side}-margin") or 0) for side in _SIDES]
+        for margins in usual
+    }
+    own = dict(page.own_margins)
+    number = 0
+    for index, measure in enumerate(root.findall("part[1]/measure")):
+        printed = measure.find("print")
+        if index and (printed is None or printed.get("new-page") != "yes"):
+            continue
+        number += 1
+        if number not in own:
+            continue
+        top, left, bottom, right = own[number]
+        edges = [edge * per_paper for edge in (left, right, top, bottom)]
+        default = by_kind.get("both") or by_kind["odd" if number % 2 else "even"]
+        if all(abs(a - b) < _SAME_MARGIN for a, b in zip(edges, default, strict=True)):
+            continue
+        if printed is None:
+            printed = ET.Element("print")
+            measure.insert(0, printed)
+        page_layout = ET.Element("page-layout")
+        # MusicXML wants the size of the page wherever it has margins.
+        ET.SubElement(page_layout, "page-height").text = _number(page.height * per_paper)
+        ET.SubElement(page_layout, "page-width").text = _number(page.width * per_paper)
+        margins = ET.SubElement(page_layout, "page-margins", type="both")
+        for side, edge in zip(_SIDES, edges, strict=True):
+            ET.SubElement(margins, f"{side}-margin").text = _number(edge)
+        printed.insert(0, page_layout)
+
+
+_SIDES = ("left", "right", "top", "bottom")
+"""The order of `<page-margins>`."""
 
 
 def _append_staff_distances(root: ET.Element, units: list[_Unit], layout: Layout) -> None:

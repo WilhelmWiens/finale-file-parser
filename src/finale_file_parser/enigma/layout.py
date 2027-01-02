@@ -255,6 +255,25 @@ def _margins(record: Record) -> tuple[int, int, int, int]:
     )
 
 
+def _own_margins(
+    pages: list[Record],
+) -> tuple[tuple[int, tuple[int, int, int, int]], ...]:
+    """Each page's own margins by its number, top and right turned from their stored sign. A spec
+    numbered 0 belongs to no page (17 files)."""
+    out = []
+    for record in pages:
+        prefix = "" if "top" in record.fields else "po"
+        names = [
+            prefix + (side.capitalize() if prefix else side)
+            for side in ("top", "left", "bottom", "right")
+        ]
+        if "stored" in record.fields or names[0] not in record.fields or not _cmper(record):
+            continue
+        top, left, bottom, right = (_int(record, name) for name in names)
+        out.append((_cmper(record), (-top, left, bottom, -right)))
+    return tuple(out)
+
+
 def _shown_top(record: Record) -> int:
     """The top margin NotePad exports for a page spec.
 
@@ -316,6 +335,7 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
             line=(po[1], po[3]) if "poTop" in first.fields else None,
             text_margins=po if "poTop" in first.fields else None,
             fit_margins=fitted if "poTop" in first.fields else None,
+            own_margins=_own_margins(pages),
             default_margins=default_margins,
             default_bottom_sign=default_sign,
             mirrored=mirrored,
@@ -340,6 +360,7 @@ def _page(document: EnigmaDocument) -> PageGeometry | None:
         default_bottom_sign=default_sign,
         mirrored=mirrored,
         below_bottom=max(0, -_int(pages[1] if len(pages) > 1 else first, "bottom")),
+        own_margins=_own_margins(pages),
     )
 
 

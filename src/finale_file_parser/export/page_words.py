@@ -42,6 +42,9 @@ class BarStart:
 
 def margins(page: PageGeometry, number: int) -> tuple[int, int, int, int]:
     """Top, left, bottom, right margins page `number`'s text and systems are set from."""
+    for own, (top, left, bottom, right) in page.own_margins:
+        if own == number:
+            return abs(top), abs(left), abs(bottom), abs(right)
     if page.text_margins:
         return page.text_margins
     if number > 1 and page.later_margins:

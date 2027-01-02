@@ -876,3 +876,25 @@ def test_systems_lists_come_before_the_views() -> None:
     assert layout.view_tops == ()
     assert layout.systems[0].last_percent == 80
     assert staff_hidden(document, layout, [1, 2]) == {}
+
+
+def test_every_page_has_the_margins_of_its_own_number() -> None:
+    def spec(number: int, top: int, bottom: int = 68) -> Record:
+        return _rec(
+            "pageSpec", number, height=3368, width=2381, firstSystem=0, percent=90,
+            top=top, left=204, bottom=bottom, right=-204,
+        )  # fmt: skip
+
+    layout = read_layout(_document(spec(0, -204), spec(1, -351), spec(2, -204, -288)))
+    assert layout is not None and layout.page is not None
+    assert layout.page.own_margins == ((1, (351, 204, 68, 204)), (2, (204, 204, -288, 204)))
+
+
+def test_the_margins_of_a_3x_page_are_those_of_its_po() -> None:
+    record = _rec(
+        "pageSpec", 1, height=3368, width=2381, firstSystem=1,
+        poTop=-144, poLeft=216, poBottom=144, poRight=-144,
+    )  # fmt: skip
+    layout = read_layout(_document(record))
+    assert layout is not None and layout.page is not None
+    assert layout.page.own_margins == ((1, (144, 216, 144, 144)),)

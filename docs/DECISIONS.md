@@ -3319,3 +3319,13 @@ system's first staff, in EVPU, and the stored signs:
   Before, they had none, and MuseScore started every page as low as the first.
 - All distances of 400 files within 5 tenths of NotePad's: 2,544 of 2,948, before 2,245. Left: 3.x files where NotePad writes its default for
   every staff (2688, 3024, 1314), staves of 82 EVPU (0468 and its kind), 1660, 3323.
+
+## 2027-01-02 — DECIDED: every page has the margins of the page spec with its number
+
+- `<defaults>` keeps the document's default margins, as NotePad. A page whose `PS` (3.x: `PO`) has others gets them in the `<print>` it starts
+  with. Before, they were not written at all: in file 0086 the first line stood 6.8 staff spaces too high.
+- **Evidence:** the stored numbers, top and right with their sign turned, are NotePad's page margins within 1.6 tenths in all pages but those of
+  files NotePad writes at another scale (1635, 1649, 1737 and their kind). NotePad has own margins on pages of 2,934 files.
+- The number of the spec counts, not its place: 17 files have a spec numbered 0 before that of page 1. Pages after the last spec have the
+  default margins.
+- Page texts are set from the margins of their own page too.
