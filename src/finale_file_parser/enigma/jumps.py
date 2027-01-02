@@ -40,6 +40,8 @@ its words are emitted, its jumps and signs are not.
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 from finale_file_parser.enigma.document import EnigmaDocument, Record, field_int
 from finale_file_parser.enigma.text import plain_text
 from finale_file_parser.enigma.text_style import style_of_bits
@@ -49,6 +51,8 @@ __all__ = ["jumps_by_measure"]
 
 _ASSIGN = "textRepeatAssign"
 _TEXT = "textRepeatText"
+
+_EDU_PER_WHOLE = 4096
 
 _MAX_GLYPH = 2
 """A marking this short and not alphanumeric is a music-font character rather
@@ -88,12 +92,15 @@ def jumps_by_measure(document: EnigmaDocument) -> dict[int, tuple[Jump, ...]]:
         )
         moves = record.fields.get("jump") in ("to", "stop")
         marks = bool(sign) and record.fields.get("jump") == "mark"
+        # Words stand where they are drawn, whatever they do; signs mark the measure.
+        at = field_int(record.fields.get("at")) if words else None
         out.setdefault(measure, []).append(
             Jump(
                 words=words,
                 sign=sign,
                 sound=sound,
                 at_end=moves or (record.fields.get("atEnd") == "1" and not marks),
+                at=None if at is None else Fraction(at, _EDU_PER_WHOLE),
                 bold=style.bold,
                 italic=style.italic,
                 underline=style.underline,

@@ -2599,7 +2599,7 @@ Kind layout, status partly. 7224 files. Record 12 to 24 (usually 12) bytes. Key:
 | 4 | 2 | u16 | font | FN number | exists in FN: 78,652 of 78,652 |
 | 6 | 2 | u16 | fontSize | point size | NotePad font-size = this times the page reduction |
 | 8 | 2 | u16 | style | font style bits as in DT [not fully known] | NotePad font-weight and font-style: 519 of 519 |
-| 10 | 2 | u16 | flags | 0x01: placed from the right barline; 0x02, 0x40, 0x80 not known [not fully known] | x is 0 or negative with 0x01 in 194 of 240 placements, positive in 489 of 506 without; NotePad puts the words in the second half of the measure |
+| 10 | 2 | u16 | flags | x counts from: 0 the left barline, 0x01 the right barline, 0x02 the middle of the measure; 0x40, 0x80 not known [not fully known] | x is 0 or negative with 0x01 in 194 of 240 placements, positive in 489 of 506 without; NotePad puts the words in the second half of the measure |
 
 Word 5 (0, 1, 0x40, 0x80) is not known. 2012 tag 244: payload copied unchanged (96 % of the records that differ from their neighbour, shifted control 1 %; 7197 files).
 

@@ -1895,3 +1895,25 @@ def test_a_page_with_margins_of_its_own_has_them_in_its_print() -> None:
     assert [[edge.text for edge in margins] for margins in own] == [["60", "60", "120", "-10"]]
     assert root.find("part/measure")[0].tag == "print"
     assert root.findtext("defaults/page-layout/page-margins/top-margin") == "60"
+
+
+def test_jump_words_are_written_where_they_are_drawn() -> None:
+    sound = (("fine", "yes"),)
+    jumps = (
+        Jump("Fine", sound=sound, at_end=True, at=Fraction(1, 8)),
+        Jump("D.C.", at_end=True, at=Fraction(1, 4)),  # at the barline
+    )
+    measure = Measure(
+        number=1,
+        voices=(Voice(number=1, events=(_note(duration=Fraction(1, 8)),) * 2),),
+        directions=jumps,
+    )
+    bar = _tree(Score(parts=(Part(id="P1", name="Flute", measures=(measure,)),))).find(
+        "./part/measure"
+    )
+    assert [child.tag for child in bar] == ["attributes", "direction", "note", "note", "direction"]
+    fine, back = bar.findall("direction")
+    per_quarter = int(bar.findtext("attributes/divisions"))
+    assert int(fine.findtext("offset")) * 2 == per_quarter
+    assert fine.find("sound").get("fine") == "yes"
+    assert back.find("offset") is None
