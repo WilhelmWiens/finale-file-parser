@@ -2016,20 +2016,33 @@ def _append_measure(
     )
     # A two-staff part whose upper staff hides text repeats shows them from the lower one.
     jumps = measure.directions or (lower.directions if lower is not None else ())
-    _append_jumps(element, [jump for jump in jumps if not jump.at_end])
+    end = _music_end(measure, divisions)
+    early = [(jump, _jump_offset(jump, divisions, end)) for jump in jumps]
+    _append_jumps(element, [(jump, at) for jump, at in early if at is not None])
     _append_staff_body(element, measure, divisions, upper, tempos=True)
     if lower is not None:
         spent = _voice_end(measure.voices[-1], divisions) if measure.voices else 0
         _append_backup(element, spent)
         _append_staff_body(element, lower, divisions, 2)
 
-    _append_jumps(element, [jump for jump in jumps if jump.at_end])
+    _append_jumps(element, [(jump, 0) for jump, at in early if at is None])
     _append_barline(element, measure, "right")
 
 
-def _append_jumps(element: ET.Element, jumps: list[Jump]) -> None:
+def _jump_offset(jump: Jump, divisions: int, end: int) -> int | None:
+    """Where in the measure a text repeat is written, in divisions; None for after its music."""
+    if jump.at is not None:
+        at = jump.at * 4 * divisions
+        if at >= end:
+            return None
+        if at.denominator == 1:
+            return int(at)
+    return None if jump.at_end else 0
+
+
+def _append_jumps(element: ET.Element, jumps: list[tuple[Jump, int]]) -> None:
     """Text repeats: the segno or coda sign or the words, with what playback does there."""
-    for jump in jumps:
+    for jump, offset in jumps:
         sound = dict(jump.sound)
         if not jump.words and not jump.sign:
             ET.SubElement(element, "sound", sound)
@@ -2040,6 +2053,8 @@ def _append_jumps(element: ET.Element, jumps: list[Jump]) -> None:
             ET.SubElement(kind, jump.sign)
         else:
             ET.SubElement(kind, "words", _sized_style(jump)).text = jump.words
+        if offset:
+            ET.SubElement(direction, "offset").text = str(offset)
         if sound:
             ET.SubElement(direction, "sound", sound)
 

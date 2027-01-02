@@ -515,6 +515,10 @@ class Jump:
     at_end: bool = False
     """It stands at the end of the measure rather than at its start."""
 
+    at: Fraction | None = None
+    """Where in the measure the words are drawn, in whole notes from its start; None if not known
+    (then `at_end` says)."""
+
     bold: bool = False
     italic: bool = False
     underline: bool = False

@@ -3329,3 +3329,13 @@ system's first staff, in EVPU, and the stored signs:
 - The number of the spec counts, not its place: 17 files have a spec numbered 0 before that of page 1. Pages after the last spec have the
   default margins.
 - Page texts are set from the margins of their own page too.
+
+## 2027-01-02 — DECIDED: words of a text repeat stand at the note they are drawn at
+
+- "Fine", "D.S." and their kin were written at the end of the measure whenever they make a jump. Now they stand at the note drawn nearest to their
+  stored place (`RS` x, from 2004 on + `RU` x), by the measure's beat chart (`BC`); words set from the right barline, or without a chart, as before.
+  What they play does not change, and signs still mark the whole measure.
+- **Flag of `RS`:** 0 from the left barline, 1 from the right one, 2 from the middle of the measure: NotePad's `justify` in 697 of 700 words.
+- **Evidence:** the beat chart names the note NotePad draws nearest to the place in 741 of 954 measures; the others are mostly measures it spaces
+  anew. The beat NotePad itself writes is no measure: it puts signs from the start of a measure at its end, with the true place as `default-x`.
+- 214 files change (4522, where "Fine" belongs to the fermata on beat 3).

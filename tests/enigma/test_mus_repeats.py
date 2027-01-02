@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 
@@ -274,3 +275,33 @@ def test_option_09_switches_the_added_final_barline_off() -> None:
         )
         found = adapter._with_row_barlines(rows, tuple(adapter._rows_others(rows, {})), 2004)
         assert [r.fields["barline"] for r in found if r.tag == "measSpec"] == [last]
+
+
+@pytest.mark.parametrize(
+    ("x", "anchor", "at", "at_end"),
+    [
+        (30, 0, Fraction(0), True),  # from the left barline
+        (310, 0, Fraction(1, 2), True),
+        (590, 0, Fraction(1), True),  # the barline is nearer than any note
+        (-130, 2, Fraction(1, 4), True),  # from the middle of the bar
+        (-5, 1, None, True),  # from the right barline
+    ],
+)
+def test_words_stand_at_the_note_they_are_drawn_at(
+    x: int, anchor: int, at: Fraction | None, at_end: bool
+) -> None:
+    chart = _words(4096, 0, 540, 0, 0, 1)
+    for time, place in ((0, 0), (1024, 120), (2048, 240), (3072, 400)):
+        chart += _words(time, 0, place, 0, 0, 0)
+    document = _document(
+        {
+            ("MS", 20): _words(WIDTH, 0, 4, 1024, 0, 0),
+            ("BC", 20): chart,
+            ("RU", 20): _words(0, 2, 30, WORDS, 0, 0x0400),
+            ("RT", WORDS): b"Fine".ljust(12, b"\0"),
+            ("RS", WORDS): _words(x, 0, 2, 12, 0, anchor),
+        },
+        2001,
+    )
+    (jump,) = jumps_by_measure(document)[20]
+    assert (jump.at, jump.at_end) == (at, at_end)

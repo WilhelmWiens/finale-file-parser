@@ -662,7 +662,29 @@ _REPEAT_SIGNS = {b"%": "segno", b"\xde": "coda"}
 nothing else is a sign, and `%` or `Þ` never stands in another font)."""
 
 _REPEAT_ANCHORED_RIGHT = 0x01
-"""Bit of the last word of `RS`: the text is placed from the right barline of its measure."""
+_REPEAT_CENTERED = 0x02
+"""Bits of the last word of `RS`: the text is placed from the right barline of its measure, or
+from its middle; else from the left one (NotePad's `justify`: 697 of 700)."""
+
+
+def _beat_at(rows: MusRows, measure: int, place: float, width: int) -> int | None:
+    """The time in the measure, in EDU, of the note drawn nearest to `place` (EVPU from the left
+    barline), by the measure's beat chart; the measure's length if the right barline is nearer.
+    None without a chart."""
+    chart = rows.others.get(("BC", measure))
+    if chart is None or len(chart.payload) < 2 * _BEAT_ROW or width <= 0:
+        return None
+    order = rows.byte_order
+    # Clef and signatures stand before the first note: what the chart leaves of the width.
+    lead = max(0, width - _u16(chart.payload, 4, order))
+    places = [
+        (abs(_u16(chart.payload, at + 4, order) + lead - place), _u16(chart.payload, at, order))
+        for at in range(_BEAT_ROW, len(chart.payload) - _BEAT_ROW + 1, _BEAT_ROW)
+    ]
+    return min([*places, (abs(width - place), _u16(chart.payload, 0, order))])[1]
+
+
+_BEAT_ROW = 12
 
 
 def _text_repeat_assignments(
@@ -688,8 +710,15 @@ def _text_repeat_assignments(
             x = _i16(style.payload, 0, order)
             if year is not None and year >= _REPEAT_STAFF_LIST_YEAR:
                 x += _i16(payload, at, order)
-            if _u16(style.payload, 10, order) & _REPEAT_ANCHORED_RIGHT or x * 4 > width > 0:
+            anchor = _u16(style.payload, 10, order)
+            if anchor & _REPEAT_ANCHORED_RIGHT:
                 fields["atEnd"] = "1"
+            else:
+                place = x + width / 2 if anchor & _REPEAT_CENTERED else x
+                if place * 4 > width > 0:
+                    fields["atEnd"] = "1"
+                if (beat := _beat_at(rows, measure, place, width)) is not None:
+                    fields["at"] = str(beat)
         yield Record(
             tag="textRepeatAssign",
             attrs={"cmper": str(measure), "inci": str(inci)},
